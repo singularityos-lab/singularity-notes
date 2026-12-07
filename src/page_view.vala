@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
@@ -176,7 +176,7 @@ namespace Singularity.Apps.Notes {
         }
 
         private bool focus_inside() {
-            var root = get_root() as Gtk.Window;
+            var root = get_root() as Sit.Window;
             if (root == null) return false;
             var f = root.get_focus();
             while (f != null) {
@@ -590,11 +590,11 @@ namespace Singularity.Apps.Notes {
         }
 
         private void edit_date() {
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new Singularity.Widgets.ConfirmDialog(app, _("Page Date and Time"), "x-office-calendar",
                 _("Choose when this page was written."), _("Change"), Singularity.Widgets.ConfirmDialog.ActionStyle.SUGGESTED);
-            dialog.transient_for = get_root() as Gtk.Window;
-            var cal = new Gtk.Calendar();
+            dialog.transient_for = get_root() as Sit.Window;
+            var cal = new Sit.Calendar();
             var when = new DateTime.from_unix_local(created > 0 ? created : get_real_time() / 1000000);
             cal.select_day(when);
             dialog.custom_area.append(cal);
@@ -736,7 +736,7 @@ namespace Singularity.Apps.Notes {
                 filters.append(filter);
                 dialog.filters = filters;
             }
-            dialog.open.begin(get_root() as Gtk.Window, null, (o, r) => {
+            dialog.open.begin(get_root() as Sit.Window, null, (o, r) => {
                 try {
                     var file = dialog.open.end(r);
                     if (file != null) cb(file);
@@ -815,7 +815,7 @@ namespace Singularity.Apps.Notes {
             if (active_editor == null || note_id == "") return;
             var ed = active_editor;
             var eq = new Singularity.Equations.Equation.from_latex("");
-            EquationFiles.edit_and_save.begin(eq, notes_dir, note_id, get_root() as Gtk.Window, (o, r) => {
+            EquationFiles.edit_and_save.begin(eq, notes_dir, note_id, get_root() as Sit.Window, (o, r) => {
                 string? rel = EquationFiles.edit_and_save.end(r);
                 if (rel == null) {
                     if (EquationFiles.last_error != null && EquationFiles.last_error != "") status(EquationFiles.last_error);
@@ -844,7 +844,7 @@ namespace Singularity.Apps.Notes {
             string text = ed.selected_text().strip();
             if (text == "") text = ed.line_text(line);
             string uid = Uuid.string_random();
-            TaskBridge.ask(get_root() as Gtk.Window, text, title_entry.text.strip(), uid, () => {
+            TaskBridge.ask(get_root() as Sit.Window, text, title_entry.text.strip(), uid, () => {
                 ed.focus_line(line);
                 ed.toggle_tag(LinkedTasks.TAG_PREFIX + uid);
                 status(_("Task added to Tasks"));
@@ -859,7 +859,7 @@ namespace Singularity.Apps.Notes {
             if (whole) text = plain_text().strip();
             int start, end;
             bool sel = ed.selection_offsets(out start, out end);
-            TranslateBridge.open(get_root() as Gtk.Window, text, (result, replace) => {
+            TranslateBridge.open(get_root() as Sit.Window, text, (result, replace) => {
                 if (replace && sel) {
                     TextIter a, b;
                     ed.buffer.get_iter_at_offset(out a, start);
@@ -875,7 +875,7 @@ namespace Singularity.Apps.Notes {
         }
 
         public void open_reader() {
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             string body = "";
             foreach (var ed in editors()) {
                 for (int l = 0; l < ed.line_count(); l++) {
@@ -883,7 +883,7 @@ namespace Singularity.Apps.Notes {
                     if (t != "") body += t + "\n";
                 }
             }
-            var reader = new ImmersiveReader(app, get_root() as Gtk.Window, title_entry.text.strip() != "" ? title_entry.text.strip() : _("Untitled Page"), body);
+            var reader = new ImmersiveReader(app, get_root() as Sit.Window, title_entry.text.strip() != "" ? title_entry.text.strip() : _("Untitled Page"), body);
             reader.open_dialog();
         }
 

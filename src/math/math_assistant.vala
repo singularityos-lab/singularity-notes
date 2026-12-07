@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
@@ -6,11 +6,11 @@ namespace Singularity.Apps.Notes {
         private delegate void Runner();
 
         public static void open(RichEditor editor, string initial) {
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new Singularity.Widgets.AppDialog(app, true);
             dialog.set_title(_("Math Assistant"));
             dialog.set_default_size(580, 640);
-            dialog.transient_for = editor.view.get_root() as Gtk.Window;
+            dialog.transient_for = editor.view.get_root() as Sit.Window;
             var box = new Box(Orientation.VERTICAL, 12);
             box.margin_start = 20;
             box.margin_end = 20;

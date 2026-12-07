@@ -36,7 +36,7 @@ namespace Singularity.Apps.Notes {
             return Attachments.relative(note_id, target);
         }
 
-        public static async string? edit_and_save(Singularity.Equations.Equation eq, string notes_dir, string note_id, Gtk.Window? parent) {
+        public static async string? edit_and_save(Singularity.Equations.Equation eq, string notes_dir, string note_id, Sit.Window? parent) {
             last_error = "";
             if (!Singularity.Equations.Equation.editor_available()) {
                 last_error = _("Install the Formula app to write equations");

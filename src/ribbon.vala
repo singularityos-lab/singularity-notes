@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
@@ -156,7 +156,7 @@ namespace Singularity.Apps.Notes {
         private void choose_color(owned ColorChosen cb) {
             var d = new ColorDialog();
             d.with_alpha = false;
-            d.choose_rgba.begin(get_root() as Gtk.Window, null, null, (o, r) => {
+            d.choose_rgba.begin(get_root() as Sit.Window, null, null, (o, r) => {
                 try {
                     var c = d.choose_rgba.end(r);
                     cb("#%02x%02x%02x".printf((int) (c.red * 255), (int) (c.green * 255), (int) (c.blue * 255)));
@@ -167,7 +167,7 @@ namespace Singularity.Apps.Notes {
 
         private void choose_font() {
             var d = new FontDialog();
-            d.choose_family.begin(get_root() as Gtk.Window, null, null, (o, r) => {
+            d.choose_family.begin(get_root() as Sit.Window, null, null, (o, r) => {
                 try {
                     var fam = d.choose_family.end(r);
                     if (fam != null && ed() != null) ed().set_font(fam.get_name());
@@ -177,10 +177,10 @@ namespace Singularity.Apps.Notes {
         }
 
         private void new_custom_tag() {
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new Singularity.Widgets.ConfirmDialog(app, _("New Tag"), "notes-tag",
                 _("Give the tag a name. It is available in every page."), _("Create"), Singularity.Widgets.ConfirmDialog.ActionStyle.SUGGESTED);
-            dialog.transient_for = get_root() as Gtk.Window;
+            dialog.transient_for = get_root() as Sit.Window;
             var entry = new Entry();
             entry.placeholder_text = _("Tag Name");
             dialog.custom_area.append(entry);

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
@@ -121,8 +121,8 @@ namespace Singularity.Apps.Notes {
             return Path.build_filename(notes_dir(), Uri.unescape_string(path) ?? path);
         }
 
-        protected Gtk.Window? window() {
-            return get_root() as Gtk.Window;
+        protected Sit.Window? window() {
+            return get_root() as Sit.Window;
         }
     }
 
@@ -254,7 +254,7 @@ namespace Singularity.Apps.Notes {
             m.add_item(_("Remove Picture"), "edit-delete-symbolic", () => remove_requested());
         }
 
-        public static void open_external(string path, Gtk.Window? parent) {
+        public static void open_external(string path, Sit.Window? parent) {
             var launcher = new FileLauncher(File.new_for_path(path));
             launcher.launch.begin(parent, null, (o, r) => {
                 try {
@@ -309,7 +309,7 @@ namespace Singularity.Apps.Notes {
         }
 
         private void edit_alt() {
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new Singularity.Widgets.ConfirmDialog(app, _("Alt Text"), "insert-image",
                 _("Describe the picture for people who cannot see it."), _("Save"), Singularity.Widgets.ConfirmDialog.ActionStyle.SUGGESTED);
             dialog.transient_for = window();
