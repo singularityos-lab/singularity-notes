@@ -460,7 +460,7 @@ namespace Singularity.Apps.Notes {
                 cr.scale(scale, scale);
                 render_page(cr, i);
                 string target = n == 1 ? stem + ".png" : "%s-%d.png".printf(stem, i + 1);
-                if (surface.write_to_png(target) != Cairo.Status.SUCCESS) throw new IOError.FAILED(_("The picture could not be written"));
+                if (surface.write_to_png(target) != Cairo.Status.SUCCESS) throw new IOError.FAILED(_("Couldn't write the picture"));
                 files.add(target);
             }
             return files;

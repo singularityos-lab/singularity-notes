@@ -90,7 +90,7 @@ namespace Singularity.Apps.Notes {
             });
             l.session.closed.connect(() => {
                 links.unset(id);
-                status(_("The page is no longer shared"));
+                status(_("Page no longer shared"));
                 changed(id);
             });
             links[note_id] = l;

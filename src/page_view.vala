@@ -702,7 +702,7 @@ namespace Singularity.Apps.Notes {
             try {
                 active_editor.insert_block_at_cursor(InkObject.create_new(notes_dir, note_id, active_editor.available_width()));
             } catch (Error e) {
-                status(_("The drawing space could not be added"));
+                status(_("Couldn't add the drawing space"));
             }
         }
 
@@ -716,7 +716,7 @@ namespace Singularity.Apps.Notes {
                 active_editor.insert_block_at_cursor(InkObject.create_new(notes_dir, note_id, active_editor.available_width()));
                 InkTools.get_default().tool = InkTool.PEN;
             } catch (Error e) {
-                status(_("The drawing space could not be added"));
+                status(_("Couldn't add the drawing space"));
             }
         }
 

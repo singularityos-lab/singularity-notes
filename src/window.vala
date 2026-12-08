@@ -688,7 +688,7 @@ namespace Singularity.Apps.Notes {
                         info.share_path = "";
                         info.share_account = "";
                         app.notebooks.save();
-                        add_toast(new Toast(_("The notebook is no longer shared from here")));
+                        add_toast(new Toast(_("Notebook no longer shared")));
                     });
                 } else if (node.depth == 0) {
                     m.add_item(_("Share Notebook…"), "emblem-shared-symbolic", () => share_notebook(path, false));
@@ -893,7 +893,7 @@ namespace Singularity.Apps.Notes {
                 return;
             }
             string title = open_existing ? _("Open a Shared Notebook") : _("Share “%s”").printf(path);
-            string body = open_existing ? _("Pick the account and the folder that someone shared with you. Its pages appear here and stay in sync.")
+            string body = open_existing ? _("The account and folder shared with you. Pages stay in sync.")
                 : _("The notebook is kept in this folder of your cloud. Share the folder with other people in your cloud; everyone who opens it in Notes edits the same pages, synced every 30 seconds.");
             var dialog = new ConfirmDialog(app, title, "emblem-shared", body, open_existing ? _("Open") : _("Share"), ConfirmDialog.ActionStyle.SUGGESTED);
             dialog.transient_for = this;
@@ -1052,7 +1052,7 @@ namespace Singularity.Apps.Notes {
                 if (r == ConfirmDialog.Response.PRIMARY) {
                     if (!done(entry.text, old_entry != null ? old_entry.text : "")) {
                         entry.text = "";
-                        add_toast(new Toast(_("The password is not correct")));
+                        add_toast(new Toast(_("Wrong password")));
                         return;
                     }
                 }
@@ -1674,7 +1674,7 @@ namespace Singularity.Apps.Notes {
                     client.connect_to.end(r);
                 } catch (Error e) {
                     if (live_client == client) {
-                        add_toast(new Toast(_("Could not reach the live session: %s").printf(e.message)));
+                        add_toast(new Toast(_("Can't reach the live session: %s").printf(e.message)));
                         leave_live(false);
                     }
                 }
@@ -1889,7 +1889,7 @@ namespace Singularity.Apps.Notes {
             if (uri.has_prefix("section:")) {
                 string path = Uri.unescape_string(uri.substring(8)) ?? uri.substring(8);
                 if (valid_view("folder:" + path)) select_view("folder:" + path);
-                else add_toast(new Toast(_("The linked section no longer exists")));
+                else add_toast(new Toast(_("Linked section deleted")));
                 return;
             }
             string rest = uri.substring(5);
@@ -1900,7 +1900,7 @@ namespace Singularity.Apps.Notes {
                 rest = rest.substring(0, hash);
             }
             if (store.lookup(rest) == null) {
-                add_toast(new Toast(_("The linked page no longer exists")));
+                add_toast(new Toast(_("Linked page deleted")));
                 return;
             }
             show_note(rest);
@@ -2121,7 +2121,7 @@ namespace Singularity.Apps.Notes {
 
         private void delete_trash_forever(string id) {
             if (id == "") return;
-            var dialog = new ConfirmDialog(app, _("Delete Forever?"), "user-trash", _("The page and its attachments cannot be recovered."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+            var dialog = new ConfirmDialog(app, _("Delete Forever?"), "user-trash", _("Permanently deletes the page and its attachments."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dialog.transient_for = this;
             dialog.response.connect((r) => {
                 if (r == ConfirmDialog.Response.PRIMARY) {
@@ -2560,7 +2560,7 @@ namespace Singularity.Apps.Notes {
                     var got = yield Importer.import_file(f, store, folder);
                     count += got.size;
                 } catch (Error e) {
-                    add_toast(new Toast(_("%s could not be imported: %s").printf(f.get_basename(), e.message)));
+                    add_toast(new Toast(_("Can't import %s: %s").printf(f.get_basename(), e.message)));
                 }
             }
             if (count > 0) add_toast(new Toast(ngettext("%d page imported", "%d pages imported", count).printf(count)));

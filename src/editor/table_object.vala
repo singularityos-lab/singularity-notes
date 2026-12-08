@@ -248,7 +248,7 @@ namespace Singularity.Apps.Notes {
                 DirUtils.create_with_parents(dir, 0700);
                 FileUtils.set_contents(path, data.to_csv());
             } catch (Error e) {
-                status(_("The table could not be exported"));
+                status(_("Couldn't export the table"));
                 return;
             }
             AppInfo? app = null;
