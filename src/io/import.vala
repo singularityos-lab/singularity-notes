@@ -193,7 +193,7 @@ namespace Singularity.Apps.Notes {
         public static async Gee.List<ImportedNote> enex(string xml, Singularity.Notes.NoteStore store, string folder) throws Error {
             var list = new Gee.ArrayList<ImportedNote>();
             Xml.Doc* doc = Xml.Parser.read_memory(xml, xml.length, null, null, Xml.ParserOption.NOENT | Xml.ParserOption.NONET | Xml.ParserOption.HUGE | Xml.ParserOption.RECOVER | Xml.ParserOption.NOERROR | Xml.ParserOption.NOWARNING);
-            if (doc == null) throw new IOError.INVALID_DATA(_("The Evernote file could not be read"));
+            if (doc == null) throw new IOError.INVALID_DATA(_("Couldn't read the Evernote file"));
             Xml.Node* root = doc->get_root_element();
             for (Xml.Node* n = root != null ? root->children : null; n != null; n = n->next) {
                 if (n->type != Xml.ElementType.ELEMENT_NODE || n->name != "note") continue;

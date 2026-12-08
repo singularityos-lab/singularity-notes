@@ -1252,11 +1252,11 @@ namespace Singularity.Apps.Notes {
                             sb.append_len((string) data.get_data(), (ssize_t) data.get_size());
                             handler(sb.str.make_valid());
                         } catch (Error e) {
-                            status(_("The clipboard could not be read"));
+                            status(_("Couldn't read the clipboard"));
                         }
                     });
                 } catch (Error e) {
-                    status(_("The clipboard could not be read"));
+                    status(_("Couldn't read the clipboard"));
                 }
             });
         }
@@ -1315,7 +1315,7 @@ namespace Singularity.Apps.Notes {
                 try {
                     launcher.launch.end(r);
                 } catch (Error e) {
-                    status(_("The link could not be opened"));
+                    status(_("Couldn't open the link"));
                 }
             });
         }

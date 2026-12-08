@@ -102,7 +102,7 @@ namespace SingularityNotesWidget {
                 foreach (var n in store.all()) if (shown.size < capacity()) shown.add(n);
             }
             if (shown.size == 0) {
-                var empty = new Label(_("Notes you pin appear here"));
+                var empty = new Label(_("No pinned notes"));
                 empty.add_css_class("dim-label");
                 empty.wrap = true;
                 empty.vexpand = true;

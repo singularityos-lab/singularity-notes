@@ -24,7 +24,7 @@ namespace Singularity.Apps.Notes {
         public static async string? save(Singularity.Equations.Equation eq, string notes_dir, string note_id) {
             string target = Attachments.new_path(notes_dir, note_id, "equation-", "png");
             if (!(yield eq.render(16, 2.0)) || eq.texture == null) {
-                last_error = _("The equation could not be drawn. Install the Formula app.");
+                last_error = _("Drawing equations requires Formula.");
                 return null;
             }
             if (!eq.texture.save_to_png(target)) return null;

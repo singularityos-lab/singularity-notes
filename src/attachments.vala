@@ -39,7 +39,7 @@ namespace Singularity.Apps.Notes {
             string dir = dir_for(notes_dir, note_id);
             DirUtils.create_with_parents(dir, 0700);
             string target = unique_path(dir, "%s-%s.png".printf(stem, new DateTime.now_local().format("%Y%m%d-%H%M%S")));
-            if (!texture.save_to_png(target)) throw new IOError.FAILED(_("The picture could not be saved"));
+            if (!texture.save_to_png(target)) throw new IOError.FAILED(_("Couldn't save the picture"));
             return relative(note_id, target);
         }
 

@@ -130,7 +130,7 @@ namespace Singularity.Apps.Notes {
             try {
                 surface.doc.save(fresh);
             } catch (Error e) {
-                status(_("The drawing could not be saved"));
+                status(_("Couldn't save the drawing"));
                 return;
             }
             block.image = Attachments.relative(editor.note_id, fresh);
