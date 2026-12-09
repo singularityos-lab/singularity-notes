@@ -97,7 +97,7 @@ namespace Singularity.Apps.Notes {
             return l;
         }
 
-        public void share(string note_id, Gtk.Widget anchor) {
+        public void share(string note_id, Sit.Widget anchor) {
             var n = store().lookup(note_id);
             if (n == null) return;
             var l = links[note_id];
@@ -114,7 +114,7 @@ namespace Singularity.Apps.Notes {
             if (l != null) l.session.stop.begin();
         }
 
-        public void send(string note_id, Gtk.Widget anchor) {
+        public void send(string note_id, Sit.Widget anchor) {
             var n = store().lookup(note_id);
             if (n == null) return;
             var payload = new Json.Object();

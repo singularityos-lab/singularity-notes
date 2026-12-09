@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
@@ -368,7 +368,7 @@ namespace Singularity.Apps.Notes {
         }
 
         private void detach_children() {
-            var root = view.get_root() as Gtk.Window;
+            var root = view.get_root() as Sit.Window;
             if (root != null) {
                 var f = root.get_focus();
                 if (f != null && f != view && f.is_ancestor(view)) view.grab_focus();
@@ -1307,11 +1307,11 @@ namespace Singularity.Apps.Notes {
                 return;
             }
             if (href.has_prefix("attachments/")) {
-                ImageObject.open_external(Path.build_filename(notes_dir, Uri.unescape_string(href) ?? href), view.get_root() as Gtk.Window);
+                ImageObject.open_external(Path.build_filename(notes_dir, Uri.unescape_string(href) ?? href), view.get_root() as Sit.Window);
                 return;
             }
             var launcher = new UriLauncher(href);
-            launcher.launch.begin(view.get_root() as Gtk.Window, null, (o, r) => {
+            launcher.launch.begin(view.get_root() as Sit.Window, null, (o, r) => {
                 try {
                     launcher.launch.end(r);
                 } catch (Error e) {
@@ -1972,11 +1972,11 @@ namespace Singularity.Apps.Notes {
         public void request_link() {
             TextIter a, b;
             bool selected = buffer.get_selection_bounds(out a, out b);
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new Singularity.Widgets.ConfirmDialog(app, _("Add Link"), "insert-link",
                 selected ? _("Link the selected text to a web address.") : _("Insert a link to a web address."),
                 _("Add Link"), Singularity.Widgets.ConfirmDialog.ActionStyle.SUGGESTED);
-            dialog.transient_for = view.get_root() as Gtk.Window;
+            dialog.transient_for = view.get_root() as Sit.Window;
             var url = new Entry();
             url.placeholder_text = "https://";
             url.input_purpose = InputPurpose.URL;

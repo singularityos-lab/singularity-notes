@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Notes {
@@ -8,8 +8,8 @@ namespace Singularity.Apps.Notes {
             return Capabilities.available(Contracts.TASKS);
         }
 
-        public static void ask(Gtk.Window? parent, string text, string page_title, string uid, owned Closure done) {
-            var app = (Gtk.Application) GLib.Application.get_default();
+        public static void ask(Sit.Window? parent, string text, string page_title, string uid, owned Closure done) {
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new ConfirmDialog(app, _("Add to Tasks"), "checkbox-checked", _("The task appears in Tasks with its due date and reminder."),
                 _("Add Task"), ConfirmDialog.ActionStyle.SUGGESTED);
             dialog.transient_for = parent;
@@ -18,7 +18,7 @@ namespace Singularity.Apps.Notes {
             dialog.custom_area.append(entry);
             var when = new ChoiceButton.from_strings({ _("No Due Date"), _("Today"), _("Tomorrow"), _("This Week"), _("Next Week"), _("Choose a Date") });
             dialog.custom_area.append(when);
-            var cal = new Gtk.Calendar();
+            var cal = new Sit.Calendar();
             cal.visible = false;
             dialog.custom_area.append(cal);
             when.notify["selected"].connect(() => cal.visible = when.selected == 5);
@@ -158,8 +158,8 @@ namespace Singularity.Apps.Notes {
         public delegate void Apply(string text, bool replace);
         private delegate void Runner();
 
-        public static void open(Gtk.Window? parent, string text, owned Apply apply) {
-            var app = (Gtk.Application) GLib.Application.get_default();
+        public static void open(Sit.Window? parent, string text, owned Apply apply) {
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new AppDialog(app, true);
             dialog.set_title(_("Translate"));
             dialog.set_default_size(560, 460);
@@ -304,7 +304,7 @@ namespace Singularity.Apps.Notes {
         private int rate = 0;
         private CssProvider size_provider = new CssProvider();
 
-        public ImmersiveReader(Gtk.Application app, Gtk.Window? owner, string title, string text) {
+        public ImmersiveReader(Sit.Application app, Sit.Window? owner, string title, string text) {
             base(app, true);
             transient_for = owner;
             set_title(_("Immersive Reader"));

@@ -1,10 +1,10 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
     public class RecordingObject : NoteObject {
         public Block block;
-        private Gtk.MediaFile? media = null;
+        private Sit.MediaFile? media = null;
         private Label time_label;
         private Button play_button;
         private Scale seek;
@@ -91,7 +91,7 @@ namespace Singularity.Apps.Notes {
 
         private void ensure_media() {
             if (media != null) return;
-            media = Gtk.MediaFile.for_filename(resolve(block.image));
+            media = Sit.MediaFile.for_filename(resolve(block.image));
             media.notify["playing"].connect(() => {
                 play_button.icon_name = media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic";
                 play_button.tooltip_text = media.playing ? _("Pause") : _("Play");

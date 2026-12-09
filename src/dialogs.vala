@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Notes {
@@ -137,7 +137,7 @@ namespace Singularity.Apps.Notes {
         private ListBox list;
         private Entry entry;
 
-        public LinkPicker(Gtk.Application app, NotesWindow owner, Singularity.Notes.NoteStore store, Notebooks notebooks) {
+        public LinkPicker(Sit.Application app, NotesWindow owner, Singularity.Notes.NoteStore store, Notebooks notebooks) {
             base(app, true);
             this.store = store;
             this.notebooks = notebooks;
@@ -233,7 +233,7 @@ namespace Singularity.Apps.Notes {
         private Templates templates;
         private FlowBox grid;
 
-        public TemplatePicker(Gtk.Application app, Gtk.Window owner, Templates templates) {
+        public TemplatePicker(Sit.Application app, Sit.Window owner, Templates templates) {
             base(app, true);
             this.templates = templates;
             transient_for = owner;
@@ -309,7 +309,7 @@ namespace Singularity.Apps.Notes {
         private PageVersion? selected = null;
         private PlainFunc plain;
 
-        public VersionsDialog(Gtk.Application app, Gtk.Window owner, History history, string id, owned PlainFunc plain) {
+        public VersionsDialog(Sit.Application app, Sit.Window owner, History history, string id, owned PlainFunc plain) {
             base(app, true);
             this.plain = (owned) plain;
             transient_for = owner;
@@ -387,7 +387,7 @@ namespace Singularity.Apps.Notes {
     public class ExportDialog : AppDialog {
         public signal void chosen(ExportFormat format);
 
-        public ExportDialog(Gtk.Application app, Gtk.Window owner, string what) {
+        public ExportDialog(Sit.Application app, Sit.Window owner, string what) {
             base(app, true);
             transient_for = owner;
             set_title(_("Export “%s”").printf(what));

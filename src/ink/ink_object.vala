@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Notes {
 
@@ -26,10 +26,10 @@ namespace Singularity.Apps.Notes {
         }
 
         public void open(Widget anchor) {
-            var app = (Gtk.Application) GLib.Application.get_default();
+            var app = (Sit.Application) GLib.Application.get_default();
             var dialog = new Singularity.Widgets.ConfirmDialog(app, _("Correct Recognized Text"), "document-edit-symbolic",
                 _("Fix what Notes read. Notes learns your handwriting from each correction."), _("Correct"), Singularity.Widgets.ConfirmDialog.ActionStyle.SUGGESTED);
-            dialog.transient_for = anchor.get_root() as Gtk.Window;
+            dialog.transient_for = anchor.get_root() as Sit.Window;
             var view = new TextView();
             view.wrap_mode = WrapMode.WORD_CHAR;
             view.buffer.text = text;
@@ -242,7 +242,7 @@ namespace Singularity.Apps.Notes {
             add_controller(click);
             var eq = EquationFiles.load(resolve(block.image), block.alt);
             tooltip_text = _("Double-click to edit the equation");
-            update_property(Gtk.AccessibleProperty.LABEL, eq.speech != "" ? eq.speech : block.alt);
+            update_property(Sit.AccessibleProperty.LABEL, eq.speech != "" ? eq.speech : block.alt);
         }
 
         public string latex() {
@@ -267,7 +267,7 @@ namespace Singularity.Apps.Notes {
         public void edit() {
             if (editor == null) return;
             var eq = EquationFiles.load(resolve(block.image), block.alt);
-            EquationFiles.edit_and_save.begin(eq, editor.notes_dir, editor.note_id, get_root() as Gtk.Window, (o, r) => {
+            EquationFiles.edit_and_save.begin(eq, editor.notes_dir, editor.note_id, get_root() as Sit.Window, (o, r) => {
                 string? rel = EquationFiles.edit_and_save.end(r);
                 if (rel == null) {
                     if (EquationFiles.last_error != null && EquationFiles.last_error != "") status(EquationFiles.last_error);

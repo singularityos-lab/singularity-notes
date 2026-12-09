@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Notes {
@@ -2429,7 +2429,7 @@ namespace Singularity.Apps.Notes {
                         ex.cleanup();
                         add_toast(new Toast(_("Exported to %s").printf(file.get_basename())));
                     } catch (Error e) {
-                        if (!(e is Gtk.DialogError.DISMISSED)) add_toast(new Toast(_("The export failed: %s").printf(e.message)));
+                        if (!(e is Sit.DialogError.DISMISSED)) add_toast(new Toast(_("The export failed: %s").printf(e.message)));
                     }
                 });
             });
