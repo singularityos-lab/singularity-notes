@@ -205,7 +205,7 @@ namespace Singularity.Apps.Notes {
             string s = v.strip();
             if (s.has_prefix("#") && (s.length == 7 || s.length == 4)) return s;
             if (s.has_prefix("rgb")) {
-                var c = Gdk.RGBA();
+                var c = Sit.RGBA();
                 if (c.parse(s) && c.alpha > 0) return "#%02x%02x%02x".printf((int) Math.round(c.red * 255), (int) Math.round(c.green * 255), (int) Math.round(c.blue * 255));
             }
             return null;

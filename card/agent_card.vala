@@ -42,7 +42,7 @@ namespace Singularity.Apps.Notes {
             if (!styled) {
                 var css = new CssProvider ();
                 css.load_from_string (NoteRow.STYLE);
-                Sit.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css, STYLE_PROVIDER_PRIORITY_APPLICATION);
+                Sit.StyleContext.add_provider_for_display (Sit.Display.get_default (), css, STYLE_PROVIDER_PRIORITY_APPLICATION);
                 styled = true;
             }
             var list = new ListBox ();

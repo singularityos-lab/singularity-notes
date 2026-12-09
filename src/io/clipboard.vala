@@ -472,14 +472,14 @@ namespace Singularity.Apps.Notes {
             return ByteArray.free_to_bytes((owned) out_bytes);
         }
 
-        public Gdk.ContentProvider provider() {
-            Gdk.ContentProvider[] list = {};
-            list += new Gdk.ContentProvider.for_bytes(MIME, new Bytes(native().data));
-            list += new Gdk.ContentProvider.for_bytes("text/html", new Bytes(html().data));
+        public Sit.ContentProvider provider() {
+            Sit.ContentProvider[] list = {};
+            list += new Sit.ContentProvider.for_bytes(MIME, new Bytes(native().data));
+            list += new Sit.ContentProvider.for_bytes("text/html", new Bytes(html().data));
             var png = single_png();
-            if (png != null) list += new Gdk.ContentProvider.for_bytes("image/png", png);
-            list += new Gdk.ContentProvider.for_value(plain());
-            return new Gdk.ContentProvider.union(list);
+            if (png != null) list += new Sit.ContentProvider.for_bytes("image/png", png);
+            list += new Sit.ContentProvider.for_value(plain());
+            return new Sit.ContentProvider.union(list);
         }
 
         private static Gee.List<string> attachment_refs(Block b) {

@@ -29,7 +29,7 @@ namespace Singularity.Apps.Notes {
             play_button.tooltip_text = _("Play");
             play_button.clicked.connect(() => toggle_play());
             row.append(play_button);
-            var name = new Label(block.alt != "" ? block.alt : Path.get_basename(path));
+            var name = new Label(block.alt != "" ? block.alt : GLib.Path.get_basename(path));
             name.ellipsize = Pango.EllipsizeMode.END;
             name.xalign = 0;
             name.add_css_class("notes-file-name");

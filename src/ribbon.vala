@@ -229,7 +229,7 @@ namespace Singularity.Apps.Notes {
             sw.valign = Align.CENTER;
             string cc = color;
             sw.set_draw_func((a, cr, w, h) => {
-                var c = Gdk.RGBA();
+                var c = Sit.RGBA();
                 c.parse(cc);
                 cr.arc(w / 2.0, h / 2.0, 7, 0, 2 * Math.PI);
                 cr.set_source_rgba(c.red, c.green, c.blue, 1);
@@ -314,7 +314,7 @@ namespace Singularity.Apps.Notes {
                 var da = new DrawingArea();
                 da.set_size_request(16, 16);
                 da.set_draw_func((a, cr, w, h) => {
-                    var rgba = Gdk.RGBA();
+                    var rgba = Sit.RGBA();
                     rgba.parse(cc);
                     cr.arc(w / 2.0, h / 2.0, 7, 0, 2 * Math.PI);
                     cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, 1);

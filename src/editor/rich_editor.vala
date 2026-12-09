@@ -43,7 +43,7 @@ namespace Singularity.Apps.Notes {
                 return;
             }
             if (rule == "") return;
-            Gdk.Rectangle vis;
+            Sit.Rectangle vis;
             get_visible_rect(out vis);
             PageBackground.draw_rules(snapshot, rule, vis.x, vis.y, vis.width, vis.height, 0);
         }
@@ -55,9 +55,9 @@ namespace Singularity.Apps.Notes {
                 buffer.get_iter_at_line(out it, c.line);
                 int max = it.get_chars_in_line() - (c.line < buffer.get_line_count() - 1 ? 1 : 0);
                 buffer.get_iter_at_line_offset(out it, c.line, int.max(0, int.min(c.column, max)));
-                Gdk.Rectangle r;
+                Sit.Rectangle r;
                 get_iter_location(it, out r);
-                var rgba = Gdk.RGBA();
+                var rgba = Sit.RGBA();
                 if (!rgba.parse(c.color)) rgba.parse("#1c71d8");
                 snapshot.append_color(rgba, Graphene.Rect().init(r.x - 1, r.y, 2, int.max(r.height, 16)));
                 var layout = create_pango_layout(c.name);
@@ -70,14 +70,14 @@ namespace Singularity.Apps.Notes {
                 float ly = r.y - lh - 2;
                 if (ly < 0) ly = r.y + int.max(r.height, 16);
                 var bg = Graphene.Rect().init(r.x - 1, ly, lw + 8, lh + 2);
-                var rr = Gsk.RoundedRect();
+                var rr = Sit.RoundedRect();
                 rr.init_from_rect(bg, 4);
                 snapshot.push_rounded_clip(rr);
                 snapshot.append_color(rgba, bg);
                 snapshot.pop();
                 snapshot.save();
                 snapshot.translate(Graphene.Point().init(r.x + 3, ly + 1));
-                var white = Gdk.RGBA();
+                var white = Sit.RGBA();
                 white.parse("#ffffff");
                 snapshot.append_layout(layout, white);
                 snapshot.restore();
@@ -95,7 +95,7 @@ namespace Singularity.Apps.Notes {
     public class PageBackground {
         public const int SPACING = 28;
 
-        public static Gdk.RGBA? color_of(string name) {
+        public static Sit.RGBA? color_of(string name) {
             string spec;
             switch (name) {
                 case "yellow": spec = "#fff9db"; break;
@@ -107,13 +107,13 @@ namespace Singularity.Apps.Notes {
                 case "orange": spec = "#fff4e6"; break;
                 default: return null;
             }
-            var c = Gdk.RGBA();
+            var c = Sit.RGBA();
             c.parse(spec);
             return c;
         }
 
         public static void draw_rules(Snapshot snapshot, string rule, int x, int y, int w, int h, int offset) {
-            var c = Gdk.RGBA();
+            var c = Sit.RGBA();
             c.parse("#7aa7d9");
             c.alpha = 0.35f;
             int first = ((y - offset) / SPACING) * SPACING + offset;
@@ -273,7 +273,7 @@ namespace Singularity.Apps.Notes {
 
             var click = new GestureClick();
             click.released.connect((n, x, y) => {
-                if ((click.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK) != 0) on_click(x, y);
+                if ((click.get_current_event_state() & Sit.ModifierType.CONTROL_MASK) != 0) on_click(x, y);
             });
             view.add_controller(click);
             var motion = new EventControllerMotion();
@@ -282,7 +282,7 @@ namespace Singularity.Apps.Notes {
                 view.window_to_buffer_coords(TextWindowType.WIDGET, (int) x, (int) y, out bx, out by);
                 TextIter it;
                 string? href = view.get_iter_at_location(out it, bx, by) ? link_at(it) : null;
-                bool ctrl = (motion.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK) != 0;
+                bool ctrl = (motion.get_current_event_state() & Sit.ModifierType.CONTROL_MASK) != 0;
                 view.set_cursor_from_name(href != null && ctrl ? "pointer" : "text");
                 view.tooltip_text = href != null ? _("Ctrl+click to open %s").printf(describe_link(href)) : null;
             });
@@ -330,9 +330,9 @@ namespace Singularity.Apps.Notes {
             media.append(_("Play Recording from Here"), "note.play-here");
             extra.append_section(null, media);
             view.extra_menu = extra;
-            var drop = new DropTarget(typeof(Gdk.FileList), Gdk.DragAction.COPY);
+            var drop = new DropTarget(typeof(Sit.FileList), Sit.DragAction.COPY);
             drop.drop.connect((value, x, y) => {
-                var list = (Gdk.FileList) value.get_boxed();
+                var list = (Sit.FileList) value.get_boxed();
                 int bx, by;
                 view.window_to_buffer_coords(TextWindowType.WIDGET, (int) x, (int) y, out bx, out by);
                 TextIter it;
@@ -344,8 +344,8 @@ namespace Singularity.Apps.Notes {
             view.add_controller(drop);
         }
 
-        private static Gdk.RGBA rgba(string spec) {
-            var c = Gdk.RGBA();
+        private static Sit.RGBA rgba(string spec) {
+            var c = Sit.RGBA();
             c.parse(spec);
             return c;
         }
@@ -1307,7 +1307,7 @@ namespace Singularity.Apps.Notes {
                 return;
             }
             if (href.has_prefix("attachments/")) {
-                ImageObject.open_external(Path.build_filename(notes_dir, Uri.unescape_string(href) ?? href), view.get_root() as Sit.Window);
+                ImageObject.open_external(GLib.Path.build_filename(notes_dir, Uri.unescape_string(href) ?? href), view.get_root() as Sit.Window);
                 return;
             }
             var launcher = new UriLauncher(href);
@@ -1373,7 +1373,7 @@ namespace Singularity.Apps.Notes {
                 });
                 return;
             }
-            if (formats.contain_gtype(typeof(Gdk.Texture)) && !formats.contain_gtype(typeof(string))) {
+            if (formats.contain_gtype(typeof(Sit.Texture)) && !formats.contain_gtype(typeof(string))) {
                 GLib.Signal.stop_emission_by_name(view, "paste-clipboard");
                 clipboard.read_texture_async.begin(null, (o, r) => {
                     try {
@@ -1385,12 +1385,12 @@ namespace Singularity.Apps.Notes {
                 });
                 return;
             }
-            if (formats.contain_gtype(typeof(Gdk.FileList)) && !formats.contain_gtype(typeof(string))) {
+            if (formats.contain_gtype(typeof(Sit.FileList)) && !formats.contain_gtype(typeof(string))) {
                 GLib.Signal.stop_emission_by_name(view, "paste-clipboard");
-                clipboard.read_value_async.begin(typeof(Gdk.FileList), Priority.DEFAULT, null, (o, r) => {
+                clipboard.read_value_async.begin(typeof(Sit.FileList), Priority.DEFAULT, null, (o, r) => {
                     try {
                         var v = clipboard.read_value_async.end(r);
-                        var list = (Gdk.FileList) v.get_boxed();
+                        var list = (Sit.FileList) v.get_boxed();
                         foreach (var f in list.get_files()) insert_file(f);
                     } catch (Error e) {
                     }
@@ -1399,7 +1399,7 @@ namespace Singularity.Apps.Notes {
             }
         }
 
-        public void insert_texture(Gdk.Texture tex) {
+        public void insert_texture(Sit.Texture tex) {
             if (note_id == "") return;
             try {
                 string rel = Attachments.save_texture(notes_dir, note_id, tex);
@@ -1423,7 +1423,7 @@ namespace Singularity.Apps.Notes {
                 if (Attachments.is_image(path)) insert_block_at_cursor(RichText.image_block(file.get_basename() ?? "", rel, 0));
                 else {
                     var b = new Block(BlockKind.FILE);
-                    b.alt = file.get_basename() ?? Path.get_basename(rel);
+                    b.alt = file.get_basename() ?? GLib.Path.get_basename(rel);
                     b.image = rel;
                     insert_block_at_cursor(b);
                 }
@@ -1516,71 +1516,71 @@ namespace Singularity.Apps.Notes {
             view.grab_focus();
         }
 
-        private bool on_key(uint keyval, uint keycode, Gdk.ModifierType state) {
-            bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-            bool alt = (state & Gdk.ModifierType.ALT_MASK) != 0;
-            uint k = Gdk.keyval_to_lower(keyval);
-            if (ctrl && alt && k >= Gdk.Key.@1 && k <= Gdk.Key.@6) {
-                set_heading((int) (k - Gdk.Key.@0));
+        private bool on_key(uint keyval, uint keycode, Sit.ModifierType state) {
+            bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+            bool alt = (state & Sit.ModifierType.ALT_MASK) != 0;
+            uint k = Sit.keyval_to_lower(keyval);
+            if (ctrl && alt && k >= Sit.Key.@1 && k <= Sit.Key.@6) {
+                set_heading((int) (k - Sit.Key.@0));
                 return true;
             }
-            if (ctrl && shift && k == Gdk.Key.n) {
+            if (ctrl && shift && k == Sit.Key.n) {
                 set_heading(0);
                 return true;
             }
-            if (ctrl && !alt && k == Gdk.Key.b) {
+            if (ctrl && !alt && k == Sit.Key.b) {
                 toggle_style("bold");
                 return true;
             }
-            if (ctrl && !alt && k == Gdk.Key.i) {
+            if (ctrl && !alt && k == Sit.Key.i) {
                 toggle_style("italic");
                 return true;
             }
-            if (ctrl && !alt && k == Gdk.Key.u) {
+            if (ctrl && !alt && k == Sit.Key.u) {
                 toggle_style("underline");
                 return true;
             }
-            if (ctrl && k == Gdk.Key.minus) {
+            if (ctrl && k == Sit.Key.minus) {
                 toggle_style("strike");
                 return true;
             }
-            if (ctrl && shift && k == Gdk.Key.h) {
+            if (ctrl && shift && k == Sit.Key.h) {
                 set_highlight("yellow");
                 return true;
             }
-            if (ctrl && k == Gdk.Key.l && !shift) {
+            if (ctrl && k == Sit.Key.l && !shift) {
                 toggle_list(BlockKind.CHECK);
                 return true;
             }
-            if (ctrl && k == Gdk.Key.period) {
+            if (ctrl && k == Sit.Key.period) {
                 toggle_list(BlockKind.BULLET);
                 return true;
             }
-            if (ctrl && k == Gdk.Key.slash) {
+            if (ctrl && k == Sit.Key.slash) {
                 toggle_list(BlockKind.NUMBERED);
                 return true;
             }
-            if (ctrl && k == Gdk.Key.k) {
+            if (ctrl && k == Sit.Key.k) {
                 request_link();
                 return true;
             }
-            if (ctrl && !alt && !shift && k >= Gdk.Key.@0 && k <= Gdk.Key.@9) {
-                if (k == Gdk.Key.@0) {
+            if (ctrl && !alt && !shift && k >= Sit.Key.@0 && k <= Sit.Key.@9) {
+                if (k == Sit.Key.@0) {
                     clear_tags();
                     return true;
                 }
-                if (k == Gdk.Key.@1) {
+                if (k == Sit.Key.@1) {
                     toggle_list(BlockKind.CHECK);
                     return true;
                 }
-                var def = TagCatalog.get_default().by_shortcut(((char) ('0' + (k - Gdk.Key.@0))).to_string());
+                var def = TagCatalog.get_default().by_shortcut(((char) ('0' + (k - Sit.Key.@0))).to_string());
                 if (def != null) {
                     toggle_tag(def.id);
                     return true;
                 }
             }
-            if ((keyval == Gdk.Key.Tab || keyval == Gdk.Key.ISO_Left_Tab) && !ctrl) {
+            if ((keyval == Sit.Key.Tab || keyval == Sit.Key.ISO_Left_Tab) && !ctrl) {
                 TextIter c;
                 buffer.get_iter_at_mark(out c, buffer.get_insert());
                 int l = c.get_line();
@@ -1592,14 +1592,14 @@ namespace Singularity.Apps.Notes {
                 }
                 return false;
             }
-            if (alt && shift && (keyval == Gdk.Key.Right || keyval == Gdk.Key.Left)) {
-                change_indent(keyval == Gdk.Key.Right ? 1 : -1);
+            if (alt && shift && (keyval == Sit.Key.Right || keyval == Sit.Key.Left)) {
+                change_indent(keyval == Sit.Key.Right ? 1 : -1);
                 return true;
             }
-            if ((keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter) && !shift && !ctrl) {
+            if ((keyval == Sit.Key.Return || keyval == Sit.Key.KP_Enter) && !shift && !ctrl) {
                 return continue_list();
             }
-            if (keyval == Gdk.Key.BackSpace && !buffer.get_has_selection()) {
+            if (keyval == Sit.Key.BackSpace && !buffer.get_has_selection()) {
                 TextIter cursor;
                 buffer.get_iter_at_mark(out cursor, buffer.get_insert());
                 int line = cursor.get_line();
@@ -1629,7 +1629,7 @@ namespace Singularity.Apps.Notes {
                     }
                 }
             }
-            if (keyval == Gdk.Key.Delete && !buffer.get_has_selection()) {
+            if (keyval == Sit.Key.Delete && !buffer.get_has_selection()) {
                 TextIter cursor;
                 buffer.get_iter_at_mark(out cursor, buffer.get_insert());
                 if (cursor.ends_line() && cursor.get_line() + 1 < buffer.get_line_count() && object_at_line(cursor.get_line() + 1) != null) return true;

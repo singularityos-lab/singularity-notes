@@ -94,9 +94,9 @@ namespace Singularity.Apps.Notes {
             cells[r][c].grab_focus();
         }
 
-        private bool on_cell_key(int r, int c, uint keyval, Gdk.ModifierType state) {
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-            if (keyval == Gdk.Key.Tab || keyval == Gdk.Key.ISO_Left_Tab) {
+        private bool on_cell_key(int r, int c, uint keyval, Sit.ModifierType state) {
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+            if (keyval == Sit.Key.Tab || keyval == Sit.Key.ISO_Left_Tab) {
                 int cols = data.columns;
                 int idx = r * cols + c + (shift ? -1 : 1);
                 if (idx < 0) return true;
@@ -108,9 +108,9 @@ namespace Singularity.Apps.Notes {
                 focus_cell(idx / cols, idx % cols);
                 return true;
             }
-            if (keyval == Gdk.Key.Down || ((keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter) && !shift)) {
+            if (keyval == Sit.Key.Down || ((keyval == Sit.Key.Return || keyval == Sit.Key.KP_Enter) && !shift)) {
                 if (r + 1 < data.rows.size) focus_cell(r + 1, c);
-                else if (keyval != Gdk.Key.Down) {
+                else if (keyval != Sit.Key.Down) {
                     insert_row(data.rows.size);
                     focus_cell(data.rows.size - 1, c);
                 } else if (editor != null) {
@@ -118,7 +118,7 @@ namespace Singularity.Apps.Notes {
                 }
                 return true;
             }
-            if (keyval == Gdk.Key.Up) {
+            if (keyval == Sit.Key.Up) {
                 if (r > 0) focus_cell(r - 1, c);
                 else if (editor != null) editor.focus_before_object(this);
                 return true;
@@ -242,8 +242,8 @@ namespace Singularity.Apps.Notes {
 
         private void open_in_spreadsheet() {
             if (editor == null || editor.note_id == "") return;
-            string dir = Path.build_filename(notes_dir(), "attachments", editor.note_id);
-            string path = Path.build_filename(dir, "table-%s.csv".printf(Uuid.string_random().substring(0, 8)));
+            string dir = GLib.Path.build_filename(notes_dir(), "attachments", editor.note_id);
+            string path = GLib.Path.build_filename(dir, "table-%s.csv".printf(Uuid.string_random().substring(0, 8)));
             try {
                 DirUtils.create_with_parents(dir, 0700);
                 FileUtils.set_contents(path, data.to_csv());

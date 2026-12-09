@@ -527,7 +527,7 @@ namespace Singularity.Apps.Notes {
                 m.add_item(_("Open a Shared Notebook…"), "emblem-shared-symbolic", () => share_notebook("", true));
             });
             sidebar.box.append(add);
-            var drop = new DropTarget(typeof(string), Gdk.DragAction.MOVE);
+            var drop = new DropTarget(typeof(string), Sit.DragAction.MOVE);
             drop.drop.connect((v, x, y) => {
                 string s = v.get_string();
                 if (s.has_prefix("folder:")) move_folder(s.substring(7), "", -1);
@@ -558,7 +558,7 @@ namespace Singularity.Apps.Notes {
                     dot.valign = Align.CENTER;
                     string color = node.color;
                     dot.set_draw_func((a, cr, w, h) => {
-                        var c = Gdk.RGBA();
+                        var c = Sit.RGBA();
                         c.parse(color);
                         cr.arc(w / 2.0, h / 2.0, 4, 0, 2 * Math.PI);
                         cr.set_source_rgba(c.red, c.green, c.blue, 1);
@@ -584,14 +584,14 @@ namespace Singularity.Apps.Notes {
                 }
             }
             var click = new GestureClick();
-            click.button = Gdk.BUTTON_SECONDARY;
+            click.button = Sit.BUTTON_SECONDARY;
             click.pressed.connect((n, x, y) => Menus.popup(row, x, y, (m) => folder_menu(m, node)));
             row.add_controller(click);
             var drag = new DragSource();
-            drag.actions = Gdk.DragAction.MOVE;
-            drag.prepare.connect(() => new Gdk.ContentProvider.for_value("folder:" + node.path));
+            drag.actions = Sit.DragAction.MOVE;
+            drag.prepare.connect(() => new Sit.ContentProvider.for_value("folder:" + node.path));
             row.add_controller(drag);
-            var drop = new DropTarget(typeof(string), Gdk.DragAction.MOVE);
+            var drop = new DropTarget(typeof(string), Sit.DragAction.MOVE);
             drop.drop.connect((v, x, y) => {
                 string s = v.get_string();
                 if (s.has_prefix("folder:")) {
@@ -812,7 +812,7 @@ namespace Singularity.Apps.Notes {
             }
             row.clicked.connect(() => select_view(id));
             if (id == TRASH) {
-                var drop = new DropTarget(typeof(string), Gdk.DragAction.MOVE);
+                var drop = new DropTarget(typeof(string), Sit.DragAction.MOVE);
                 drop.drop.connect((v, x, y) => {
                     string s = v.get_string();
                     if (s.has_prefix("page:")) delete_note(s.substring(5));
@@ -822,7 +822,7 @@ namespace Singularity.Apps.Notes {
                 Menus.on_secondary(row, (m) => m.add_item(_("Empty Recycle Bin"), "user-trash-symbolic", () => confirm_empty_trash()));
             }
             if (id == QUICK) {
-                var drop = new DropTarget(typeof(string), Gdk.DragAction.MOVE);
+                var drop = new DropTarget(typeof(string), Sit.DragAction.MOVE);
                 drop.drop.connect((v, x, y) => {
                     string s = v.get_string();
                     if (s.has_prefix("page:")) move_note_to(s.substring(5), "");
@@ -1084,7 +1084,7 @@ namespace Singularity.Apps.Notes {
                     save(c, false);
                     new History(store.dir).forget(n.id);
                     foreach (string target in NoteAttachments.links(plain[n.id])) {
-                        string p = Path.build_filename(store.dir, target);
+                        string p = GLib.Path.build_filename(store.dir, target);
                         FileUtils.unlink(OcrIndex.cache_path(p));
                     }
                 }
@@ -1328,7 +1328,7 @@ namespace Singularity.Apps.Notes {
                 if (closed && children > 0) skip_level = level;
                 attach_row_dnd(row);
                 var click = new GestureClick();
-                click.button = Gdk.BUTTON_SECONDARY;
+                click.button = Sit.BUTTON_SECONDARY;
                 click.pressed.connect((nn, x, y) => {
                     var note = store.lookup(nid);
                     if (note != null) Menus.popup(row, x, y, (m) => page_menu(m, note));
@@ -1372,11 +1372,11 @@ namespace Singularity.Apps.Notes {
 
         private void attach_row_dnd(NoteRow row) {
             var drag = new DragSource();
-            drag.actions = Gdk.DragAction.MOVE;
+            drag.actions = Sit.DragAction.MOVE;
             string id = row.note.id;
-            drag.prepare.connect((x, y) => new Gdk.ContentProvider.for_value("page:" + id));
+            drag.prepare.connect((x, y) => new Sit.ContentProvider.for_value("page:" + id));
             row.add_controller(drag);
-            var drop = new DropTarget(typeof(string), Gdk.DragAction.MOVE);
+            var drop = new DropTarget(typeof(string), Sit.DragAction.MOVE);
             drop.drop.connect((v, x, y) => {
                 string s = v.get_string();
                 if (!s.has_prefix("page:") || !manual_order) return false;
@@ -2266,7 +2266,7 @@ namespace Singularity.Apps.Notes {
                     var d = Dir.open(src_dir);
                     string? name;
                     while ((name = d.read_name()) != null) {
-                        File.new_for_path(Path.build_filename(src_dir, name)).copy(File.new_for_path(Path.build_filename(dst_dir, name)), FileCopyFlags.OVERWRITE);
+                        File.new_for_path(GLib.Path.build_filename(src_dir, name)).copy(File.new_for_path(GLib.Path.build_filename(dst_dir, name)), FileCopyFlags.OVERWRITE);
                     }
                     body = body.replace("attachments/" + id + "/", "attachments/" + copy.id + "/");
                     if (source_locked) {
@@ -2275,7 +2275,7 @@ namespace Singularity.Apps.Notes {
                         var sealed_files = new Gee.ArrayList<string>();
                         while ((locked_name = dd.read_name()) != null) if (locked_name.has_suffix(LockedFiles.SUFFIX)) sealed_files.add(locked_name);
                         foreach (string ln in sealed_files) {
-                            string src = Path.build_filename(dst_dir, ln);
+                            string src = GLib.Path.build_filename(dst_dir, ln);
                             if (app.locks.decrypt_file(n.folder, src, src.substring(0, src.length - LockedFiles.SUFFIX.length))) FileUtils.unlink(src);
                         }
                     }
@@ -2396,11 +2396,11 @@ namespace Singularity.Apps.Notes {
             if (!locked) return store.dir;
             foreach (var p in pages) {
                 foreach (string target in NoteAttachments.links(p.body)) {
-                    string cached = Path.build_filename(app.locked_files.root, target);
-                    string plain = Path.build_filename(store.dir, target);
+                    string cached = GLib.Path.build_filename(app.locked_files.root, target);
+                    string plain = GLib.Path.build_filename(store.dir, target);
                     if (!FileUtils.test(cached, FileTest.EXISTS) && FileUtils.test(plain, FileTest.IS_REGULAR)) {
                         try {
-                            DirUtils.create_with_parents(Path.get_dirname(cached), 0700);
+                            DirUtils.create_with_parents(GLib.Path.get_dirname(cached), 0700);
                             File.new_for_path(plain).copy(File.new_for_path(cached), FileCopyFlags.OVERWRITE);
                         } catch (Error e) {
                         }
@@ -2514,9 +2514,9 @@ namespace Singularity.Apps.Notes {
             page.flush();
             var pages = export_pages(false);
             if (pages.size == 0) return;
-            string dir = Path.build_filename(Environment.get_user_cache_dir(), "singularity-notes", "share");
+            string dir = GLib.Path.build_filename(Environment.get_user_cache_dir(), "singularity-notes", "share");
             DirUtils.create_with_parents(dir, 0700);
-            string path = Path.build_filename(dir, Attachments.clean_name(pages[0].display_title()) + ".pdf");
+            string path = GLib.Path.build_filename(dir, Attachments.clean_name(pages[0].display_title()) + ".pdf");
             try {
                 var ex = new Exporter(export_dir(pages));
                 ex.pages.add_all(pages);
@@ -2599,7 +2599,7 @@ namespace Singularity.Apps.Notes {
             var found = new Gee.ArrayList<string>();
             if (current_id == "" || store.lookup(current_id) == null) return {};
             found.add(Singularity.Migration.portable_path(File.new_for_path(store.path_for(current_id))));
-            collect(File.new_for_path(Path.build_filename(store.dir, "attachments", current_id)), found);
+            collect(File.new_for_path(GLib.Path.build_filename(store.dir, "attachments", current_id)), found);
             return found.to_array();
         }
 

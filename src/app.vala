@@ -45,10 +45,10 @@ namespace Singularity.Apps.Notes {
         protected override void startup() {
             base.startup();
             NotesIntents.install(this);
-            IconTheme.get_for_display(Gdk.Display.get_default()).add_resource_path("/dev/sinty/notes/icons");
+            IconTheme.get_for_display(Sit.Display.get_default()).add_resource_path("/dev/sinty/notes/icons");
             var provider = new CssProvider();
             provider.load_from_string(CSS + NoteRow.STYLE);
-            StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, STYLE_PROVIDER_PRIORITY_USER + 1);
+            StyleContext.add_provider_for_display(Sit.Display.get_default(), provider, STYLE_PROVIDER_PRIORITY_USER + 1);
             var schemas = SettingsSchemaSource.get_default();
             if (schemas != null && schemas.lookup("dev.sinty.notes", true) != null) settings = new GLib.Settings("dev.sinty.notes");
             store = Singularity.Notes.NoteStore.get_default();
@@ -319,7 +319,7 @@ namespace Singularity.Apps.Notes {
                         sb.append("[%s](%s)\n".printf(RichText.escape(f.get_basename() ?? ""), rel));
                         if (Attachments.is_pdf(path)) {
                             int page = 1;
-                            foreach (string img in Attachments.pdf_printout(store.dir, n.id, Path.build_filename(store.dir, rel))) {
+                            foreach (string img in Attachments.pdf_printout(store.dir, n.id, GLib.Path.build_filename(store.dir, rel))) {
                                 sb.append("![%s](%s)\n".printf(RichText.escape(_("%s, page %d").printf(f.get_basename(), page++)), img));
                             }
                         }
@@ -681,7 +681,7 @@ namespace Singularity.Apps.Notes {
             string locale_dir = "/usr/share/locale";
             try {
                 string exe = FileUtils.read_link("/proc/self/exe");
-                locale_dir = Path.build_filename(Path.get_dirname(Path.get_dirname(exe)), "share", "locale");
+                locale_dir = GLib.Path.build_filename(GLib.Path.get_dirname(GLib.Path.get_dirname(exe)), "share", "locale");
             } catch (Error e) {
             }
             Intl.bindtextdomain("singularity-notes", locale_dir);

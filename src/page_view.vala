@@ -151,22 +151,22 @@ namespace Singularity.Apps.Notes {
             var keys = new EventControllerKey();
             keys.propagation_phase = PropagationPhase.CAPTURE;
             keys.key_pressed.connect((kv, code, state) => {
-                bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-                bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-                uint k = Gdk.keyval_to_lower(kv);
-                if (ctrl && k == Gdk.Key.z && !shift) {
+                bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
+                bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+                uint k = Sit.keyval_to_lower(kv);
+                if (ctrl && k == Sit.Key.z && !shift) {
                     undo();
                     return true;
                 }
-                if (ctrl && (k == Gdk.Key.y || (k == Gdk.Key.z && shift))) {
+                if (ctrl && (k == Sit.Key.y || (k == Sit.Key.z && shift))) {
                     redo();
                     return true;
                 }
-                if (ctrl && k == Gdk.Key.f && !shift && focus_inside()) {
+                if (ctrl && k == Sit.Key.f && !shift && focus_inside()) {
                     open_find(false);
                     return true;
                 }
-                if (ctrl && k == Gdk.Key.h && !shift && focus_inside()) {
+                if (ctrl && k == Sit.Key.h && !shift && focus_inside()) {
                     open_find(true);
                     return true;
                 }
@@ -788,7 +788,7 @@ namespace Singularity.Apps.Notes {
                 b.alt = file.get_basename() ?? "";
                 b.image = rel;
                 ed.insert_block_at_line_end(line, b);
-                if (printout) insert_printout(ed, Path.build_filename(notes_dir, rel), ed.current_line() - 1);
+                if (printout) insert_printout(ed, GLib.Path.build_filename(notes_dir, rel), ed.current_line() - 1);
             } catch (Error e) {
                 status(_("The file could not be added: %s").printf(e.message));
             }
@@ -799,7 +799,7 @@ namespace Singularity.Apps.Notes {
                 var pages = Attachments.is_pdf(pdf) ? Attachments.pdf_printout(notes_dir, note_id, pdf) : Attachments.document_printout(notes_dir, note_id, pdf);
                 int at = line;
                 int n = 1;
-                string name = Path.get_basename(pdf);
+                string name = GLib.Path.get_basename(pdf);
                 foreach (string rel in pages) {
                     ed.insert_block_at_line_end(at, RichText.image_block(_("%s, page %d").printf(name, n++), rel, 0));
                     at = ed.current_line() - 1;
@@ -902,7 +902,7 @@ namespace Singularity.Apps.Notes {
             string stamp = new DateTime.now_local().format("%Y%m%d-%H%M%S");
             string dir = Attachments.dir_for(notes_dir, note_id);
             DirUtils.create_with_parents(dir, 0700);
-            string path = Path.build_filename(dir, "recording-%s.%s".printf(stamp, ext));
+            string path = GLib.Path.build_filename(dir, "recording-%s.%s".printf(stamp, ext));
             recorder = new Recorder(path, video);
             recording_info = new RecordingInfo();
             recording_info.path = path;

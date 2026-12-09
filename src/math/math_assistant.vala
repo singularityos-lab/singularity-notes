@@ -95,7 +95,7 @@ namespace Singularity.Apps.Notes {
             entry.grab_focus();
         }
 
-        public static Gdk.Texture texture_of(Cairo.ImageSurface s) {
+        public static Sit.Texture texture_of(Cairo.ImageSurface s) {
             int w = s.get_width();
             int h = s.get_height();
             int stride = s.get_stride();
@@ -103,7 +103,7 @@ namespace Singularity.Apps.Notes {
             unowned uchar[] data = s.get_data();
             var copy = new uint8[stride * h];
             Memory.copy(copy, data, stride * h);
-            return new Gdk.MemoryTexture(w, h, Gdk.MemoryFormat.B8G8R8X8, new Bytes.take(copy), stride);
+            return new Sit.MemoryTexture(w, h, Sit.MemoryFormat.B8G8R8X8, new Bytes.take(copy), stride);
         }
     }
 }

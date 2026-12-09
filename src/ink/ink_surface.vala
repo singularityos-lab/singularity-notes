@@ -35,7 +35,7 @@ namespace Singularity.Apps.Notes {
             focusable = true;
             add_css_class("notes-ink");
             var drag = new GestureDrag();
-            drag.button = Gdk.BUTTON_PRIMARY;
+            drag.button = Sit.BUTTON_PRIMARY;
             drag.drag_begin.connect((x, y) => {
                 if (InkTools.get_default().drawing) drag.set_state(EventSequenceState.CLAIMED);
                 on_begin(x, y);
@@ -45,11 +45,11 @@ namespace Singularity.Apps.Notes {
             add_controller(drag);
             var keys = new EventControllerKey();
             keys.key_pressed.connect((kv, code, state) => {
-                if ((kv == Gdk.Key.Delete || kv == Gdk.Key.BackSpace) && selection.size > 0) {
+                if ((kv == Sit.Key.Delete || kv == Sit.Key.BackSpace) && selection.size > 0) {
                     delete_selection();
                     return true;
                 }
-                if (kv == Gdk.Key.Escape && selection.size > 0) {
+                if (kv == Sit.Key.Escape && selection.size > 0) {
                     selection.clear();
                     queue_draw();
                     return true;
@@ -58,7 +58,7 @@ namespace Singularity.Apps.Notes {
             });
             add_controller(keys);
             var right = new GestureClick();
-            right.button = Gdk.BUTTON_SECONDARY;
+            right.button = Sit.BUTTON_SECONDARY;
             right.pressed.connect((n, x, y) => {
                 right.set_state(EventSequenceState.CLAIMED);
                 open_menu(x, y);

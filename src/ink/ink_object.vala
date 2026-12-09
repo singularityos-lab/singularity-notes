@@ -134,7 +134,7 @@ namespace Singularity.Apps.Notes {
                 return;
             }
             block.image = Attachments.relative(editor.note_id, fresh);
-            if (old != fresh && Path.get_basename(old).has_prefix("ink-")) FileUtils.unlink(old);
+            if (old != fresh && GLib.Path.get_basename(old).has_prefix("ink-")) FileUtils.unlink(old);
             changed();
         }
 

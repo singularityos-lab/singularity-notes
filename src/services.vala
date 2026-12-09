@@ -260,7 +260,7 @@ namespace Singularity.Apps.Notes {
             string? prog = program();
             if (prog == null) return false;
             string[] argv = { prog };
-            string name = Path.get_basename(prog);
+            string name = GLib.Path.get_basename(prog);
             if (name == "spd-say") {
                 argv += "--wait";
                 argv += "-r";
@@ -403,8 +403,8 @@ namespace Singularity.Apps.Notes {
             });
         }
 
-        private static Gdk.RGBA rgba(string s) {
-            var c = Gdk.RGBA();
+        private static Sit.RGBA rgba(string s) {
+            var c = Sit.RGBA();
             c.parse(s);
             return c;
         }

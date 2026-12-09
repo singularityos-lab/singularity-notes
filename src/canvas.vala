@@ -218,7 +218,7 @@ namespace Singularity.Apps.Notes {
             frames.clear();
             height_hint = int.max(1200, doc.meta.canvas_height);
             ink_path = doc.meta.ink;
-            ink.doc = ink_path != "" ? InkDoc.load(Path.build_filename(notes_dir, ink_path)) : new InkDoc();
+            ink.doc = ink_path != "" ? InkDoc.load(GLib.Path.build_filename(notes_dir, ink_path)) : new InkDoc();
             rule = doc.meta.rule;
             foreach (var c in doc.containers) add_frame(c, false);
             grow_to_fit();
@@ -300,7 +300,7 @@ namespace Singularity.Apps.Notes {
         private void commit_ink() {
             if (!ink_dirty || note_id == "") return;
             ink_dirty = false;
-            string old = ink_path != "" ? Path.build_filename(notes_dir, ink_path) : "";
+            string old = ink_path != "" ? GLib.Path.build_filename(notes_dir, ink_path) : "";
             if (ink.doc.strokes.size == 0) {
                 if (old != "") FileUtils.unlink(old);
                 ink_path = "";

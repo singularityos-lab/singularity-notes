@@ -35,7 +35,7 @@ namespace Singularity.Apps.Notes {
             return relative(note_id, target);
         }
 
-        public static string save_texture(string notes_dir, string note_id, Gdk.Texture texture, string stem = "pasted") throws Error {
+        public static string save_texture(string notes_dir, string note_id, Sit.Texture texture, string stem = "pasted") throws Error {
             string dir = dir_for(notes_dir, note_id);
             DirUtils.create_with_parents(dir, 0700);
             string target = unique_path(dir, "%s-%s.png".printf(stem, new DateTime.now_local().format("%Y%m%d-%H%M%S")));

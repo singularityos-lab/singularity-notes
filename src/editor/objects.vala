@@ -47,7 +47,7 @@ namespace Singularity.Apps.Notes {
             }
             var menu = new Singularity.Widgets.ContextMenu(host);
             build(menu);
-            var rect = Gdk.Rectangle();
+            var rect = Sit.Rectangle();
             rect.x = (int) hx;
             rect.y = (int) hy;
             rect.width = 1;
@@ -64,7 +64,7 @@ namespace Singularity.Apps.Notes {
 
         public static void on_secondary(Widget w, owned Build build) {
             var click = new GestureClick();
-            click.button = Gdk.BUTTON_SECONDARY;
+            click.button = Sit.BUTTON_SECONDARY;
             click.pressed.connect((n, x, y) => {
                 click.set_state(EventSequenceState.CLAIMED);
                 popup(w, x, y, build);
@@ -75,7 +75,7 @@ namespace Singularity.Apps.Notes {
 
         public static void route_secondary(Widget view) {
             var click = new GestureClick();
-            click.button = Gdk.BUTTON_SECONDARY;
+            click.button = Sit.BUTTON_SECONDARY;
             click.propagation_phase = PropagationPhase.CAPTURE;
             click.pressed.connect((n, x, y) => {
                 if (open_at(view, x, y)) click.set_state(EventSequenceState.CLAIMED);
@@ -116,9 +116,9 @@ namespace Singularity.Apps.Notes {
         }
 
         public string resolve(string path) {
-            if (Path.is_absolute(path)) return path;
+            if (GLib.Path.is_absolute(path)) return path;
             if (path.has_prefix("file://")) return File.new_for_uri(path).get_path() ?? path;
-            return Path.build_filename(notes_dir(), Uri.unescape_string(path) ?? path);
+            return GLib.Path.build_filename(notes_dir(), Uri.unescape_string(path) ?? path);
         }
 
         protected Sit.Window? window() {
@@ -191,7 +191,7 @@ namespace Singularity.Apps.Notes {
             string file = resolve(block.image);
             if (FileUtils.test(file, FileTest.EXISTS)) {
                 try {
-                    var texture = Gdk.Texture.from_filename(file);
+                    var texture = Sit.Texture.from_filename(file);
                     picture.paintable = texture;
                     natural_w = texture.get_width();
                     natural_h = texture.get_height();
@@ -292,14 +292,14 @@ namespace Singularity.Apps.Notes {
             try {
                 var pix = new Gdk.Pixbuf.from_file(file);
                 var rotated = pix.rotate_simple(clockwise ? Gdk.PixbufRotation.CLOCKWISE : Gdk.PixbufRotation.COUNTERCLOCKWISE);
-                string dir = Path.get_dirname(file);
-                string name = Path.get_basename(file);
+                string dir = GLib.Path.get_dirname(file);
+                string name = GLib.Path.get_basename(file);
                 int dot = name.last_index_of(".");
                 string stem = dot > 0 ? name.substring(0, dot) : name;
                 if (stem.contains("-r")) stem = stem.substring(0, stem.last_index_of("-r"));
-                string target = Path.build_filename(dir, "%s-r%s.png".printf(stem, Uuid.string_random().substring(0, 6)));
+                string target = GLib.Path.build_filename(dir, "%s-r%s.png".printf(stem, Uuid.string_random().substring(0, 6)));
                 rotated.savev(target, "png", {}, {});
-                block.image = Path.build_filename(Path.get_dirname(block.image), Path.get_basename(target));
+                block.image = GLib.Path.build_filename(GLib.Path.get_dirname(block.image), GLib.Path.get_basename(target));
                 if (block.width > 0 && natural_w > 0) block.width = (int) ((double) block.width * natural_h / natural_w);
                 load_file();
                 changed();
@@ -347,7 +347,7 @@ namespace Singularity.Apps.Notes {
             row.append(icon);
             var labels = new Box(Orientation.VERTICAL, 0);
             labels.valign = Align.CENTER;
-            name_label = new Label(block.alt != "" ? block.alt : Path.get_basename(path));
+            name_label = new Label(block.alt != "" ? block.alt : GLib.Path.get_basename(path));
             name_label.xalign = 0;
             name_label.ellipsize = Pango.EllipsizeMode.MIDDLE;
             name_label.add_css_class("notes-file-name");
@@ -386,7 +386,7 @@ namespace Singularity.Apps.Notes {
 
         private void save_copy(string path) {
             var dialog = new FileDialog();
-            dialog.initial_name = Path.get_basename(path);
+            dialog.initial_name = GLib.Path.get_basename(path);
             dialog.save.begin(window(), null, (o, r) => {
                 try {
                     var target = dialog.save.end(r);

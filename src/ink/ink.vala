@@ -178,7 +178,7 @@ namespace Singularity.Apps.Notes {
         }
 
         public void draw(Cairo.Context cr) {
-            var c = Gdk.RGBA();
+            var c = Sit.RGBA();
             c.parse(color);
             cr.set_source_rgba(c.red, c.green, c.blue, opacity);
             cr.set_line_width(width);

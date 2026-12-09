@@ -403,7 +403,7 @@ namespace Singularity.Apps.Notes {
                         cr.save();
                         cr.translate(0, y + 3);
                         cr.scale(u.image_w / pix.width, u.image_h / pix.height);
-                        Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0);
+                        Singularity.Imaging.cairo_set_source_pixbuf(cr, pix, 0, 0);
                         cr.paint();
                         cr.restore();
                     } catch (Error e) {
@@ -423,7 +423,7 @@ namespace Singularity.Apps.Notes {
                     for (int c = 0; c < u.cells.size; c++) {
                         string shade = u.shades[c];
                         if (shade != "" || u.header) {
-                            var col = Gdk.RGBA();
+                            var col = Sit.RGBA();
                             col.parse(shade != "" ? shade : "#f1f1f3");
                             cr.set_source_rgb(col.red, col.green, col.blue);
                             cr.rectangle(u.col_x[c], y, u.col_w[c], u.height);
