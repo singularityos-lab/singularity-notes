@@ -88,7 +88,7 @@ struct HandwritingCorrection implements cells.Handle<HandwritingCorrection> {
         const owner = self.Clone()
         discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(viewValue, $owner, dialog) {
             const fixed = cells.Strip(sit.TextBufferText(viewValue.GetBuffer()))
-            if r.Same(sinty.ConfirmResponse.Primary) && fixed != "" {
+            if r == sinty.ConfirmResponse.Primary && fixed != "" {
                 if !strings.Equal(fixed, owner.Text()) {
                     owner.Replace().Call(fixed)
                 }
@@ -280,7 +280,7 @@ struct InkObject implements cells.Handle<InkObject> {
                 b = sit.TextBufferIterAtOffset(owner.base.Editor().Buffer(), offset)
                 a = sit.TextBufferIterAtMark(owner.base.Editor().Buffer(), first)
                 const offset2 = sit.TextIterOffset(a)
-                const inserted = fixed
+                const inserted = strings.Copy(fixed)
                 sit.TextBufferInsertAt(owner.base.Editor().Buffer(), a, inserted)
                 a = sit.TextBufferIterAtOffset(owner.base.Editor().Buffer(), offset2 + cells.CharCount(inserted))
                 owner.base.Editor().EmitChanged()
@@ -359,8 +359,8 @@ fn freshInkObject() InkObject {
 
 fn NewInkObject(block Block) InkObject {
     const made = freshInkObject()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetEditor(NoteObjectBuilding())
     made.base.base().AddCssClass("notes-object")
     made.base.base().SetMarginTop(4)
@@ -535,8 +535,8 @@ fn freshEquationObject() EquationObject {
 fn NewEquationObject(block Block) EquationObject {
     const made = freshEquationObject()
     const block2 = block.Clone()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base.base().SetSpacing(0)
     made.base.base.SetEditor(NoteObjectBuilding())
     made.base.base.base().AddCssClass("notes-object")
     made.base.base.base().SetMarginTop(4)

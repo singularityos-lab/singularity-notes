@@ -1,0 +1,645 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct fetchData {
+    session appcore.HttpSession
+    status u32
+    body String
+    location String
+    keeps bool
+    cookie String
+}
+
+struct Fetch implements cells.Handle<Fetch> {
+    cell cells.Cell<fetchData>
+
+    fn Clone(self) Fetch { Fetch { cell = self.cell.Clone() } }
+
+    fn Same(self, other Fetch) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Session(self) appcore.HttpSession { cells.Read(self.cell, fn(data fetchData) appcore.HttpSession { data.session.Clone() }) }
+
+    fn SetSession(self, value appcore.HttpSession) void { self.cell.Edit(fn(&data fetchData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Status(self) u32 { cells.Read(self.cell, fn(data fetchData) u32 { data.status }) }
+
+    fn SetStatus(self, value u32) void { self.cell.Edit(fn(&data fetchData) void capture(value) { data.status = value }) }
+
+    fn Body(self) String { cells.Read(self.cell, fn(data fetchData) String { strings.Copy(data.body) }) }
+
+    fn SetBody(self, value String) void { self.cell.Edit(fn(&data fetchData) void capture(value) { data.body = strings.Copy(value) }) }
+
+    fn Location(self) String { cells.Read(self.cell, fn(data fetchData) String { strings.Copy(data.location) }) }
+
+    fn SetLocation(self, value String) void { self.cell.Edit(fn(&data fetchData) void capture(value) { data.location = strings.Copy(value) }) }
+
+    fn KeepCookies(self) void { self.cell.Edit(fn(&data fetchData) void { data.keeps = true }) }
+
+    fn keeps(self) bool { cells.Read(self.cell, fn(data fetchData) bool { data.keeps }) }
+
+    fn cookie(self) String { cells.Read(self.cell, fn(data fetchData) String { strings.Copy(data.cookie) }) }
+
+    fn setCookie(self, value String) void { self.cell.Edit(fn(&data fetchData) void capture(value) { data.cookie = strings.Copy(value) }) }
+
+    fn Run(self, method String, url String, form Option<String>) void {
+        self.runOnce(method, url, form)
+        if !self.keeps() || self.Location() == "" || self.Status() < 300 || self.Status() >= 400 return
+        const place = self.Location()
+        const next = appcore.ResolveUri(.Some(strings.Copy(url)), place) else fault { panic(fault.Message) }
+        self.runOnce("GET", next, .None)
+    }
+
+    fn runOnce(self, method String, url String, form Option<String>) void {
+        const msg = appcore.NewHttpMessage(method, url)
+        if !form.IsNone() {
+            msg.SetRequestBodyFromBytes("application/x-www-form-urlencoded", values.OctetsOfText(cells.OrEmpty(form)))
+        }
+        if self.keeps() {
+            msg.SetFollowsRedirects(false)
+            if self.cookie() != "" { msg.GetRequestHeaders().Append("Cookie", self.cookie()) }
+        }
+        const done = values.NewFlagVar(false)
+        const owner = self.Clone()
+        const msg2 = msg.Clone()
+        const done2 = done.Clone()
+        fibers.Start(fn() void capture($owner, $msg2, $done2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const outcome = owner.Session().SendAndRead(msg2, streams.NoCancellable())
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const b = got.Clone()
+                owner.SetBody(values.TextFrom(b, 0))
+                owner.SetBody(values.ValidText(owner.Body()))
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.SetBody("")
+                }
+                None: {}
+            }
+            owner.SetStatus(values.UintOfI32(values.IntOfU32(msg2.StatusCode())))
+            owner.SetLocation(cells.Or(msg2.GetResponseHeaders().GetOne("Location"), ""))
+            if owner.keeps() {
+                const given = cells.Or(msg2.GetResponseHeaders().GetOne("Set-Cookie"), "")
+                if given != "" { owner.setCookie(cells.Split(given, ";", 0).At(0)) }
+            }
+            done2.Set(true)
+        })
+        const done3 = done.Clone()
+        values.Assert(SpinUntil(NewSourceFunc(fn() bool capture($done3) {
+            done3.Get()
+        }), 10000))
+    }
+}
+
+fn NoFetch() Fetch { Fetch { cell = cells.NullCell<fetchData>() } }
+
+fn fetchFields() fetchData {
+
+    fetchData {
+        session = appcore.NewHttpSession()
+        status = 0
+        body = ""
+        location = ""
+        keeps = false
+        cookie = ""
+    }
+}
+
+fn freshFetch() Fetch {
+
+    Fetch { cell = cells.NewCell(fetchFields()) }
+}
+
+fn NewFetch() Fetch {
+    const made = freshFetch()
+    made
+}
+
+fn RandomText(n i32) String {
+    const pieces = cells.TextsOf(["a", "b", "c", " ", "\n", "è", "ü", "# ", "- [ ] ", "€"])
+    const sb = cells.NewWriter()
+    for i in range(0, n, 1) {
+        sb.Append(pieces.At(chanceBetween(0, pieces.Size())))
+    }
+    return sb.Text()
+}
+
+fn RandomOp(text String) TextOperation {
+    const op = NewTextOperation()
+    const len = cells.CharCount(text)
+    var left = len
+    while left > 0 {
+        const n = chanceBetween(1, numeric.MinInt(left, 6) + 1)
+        const r = chanceBetween(0, 4)
+        if r == 0 {
+            discard op.Insert(RandomText(chanceBetween(1, 5)))
+        } else {
+            if r == 1 {
+                discard op.Delete(n)
+                left -= n
+            } else {
+                discard op.Retain(n)
+                left -= n
+            }
+        }
+    }
+    if chance().Boolean() {
+        discard op.Insert(RandomText(2))
+    }
+    return op
+}
+
+fn checkTransformConverges() void {
+    seedChance(42)
+    for i in range(0, 2000, 1) {
+        const s = RandomText(chanceBetween(0, 40))
+        const a = RandomOp(s)
+        const b = RandomOp(s)
+        var a2 = NoTextOperation()
+        var b2 = NoTextOperation()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = TextOperationTransform(a, b, &a2, &b2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = a.Apply(s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = b2.Apply(got) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const left = strings.Copy(got2)
+            const got3 = b.Apply(s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got4 = a2.Apply(got3) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const right = strings.Copy(got4)
+            values.Assert(left == right)
+            const got5 = TextOperationCompose(a, b2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const ab = got5.Clone()
+            const got6 = ab.Apply(s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            values.Assert(got6 == left)
+            const got7 = TextOperationFromJson(a.ToJson()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const round = got7.Clone()
+            const got8 = round.Apply(s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got9 = a.Apply(s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            values.Assert(got8 == got9)
+            break
+        }
+        match failure {
+            Some(e): {
+                panic(e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn checkDiff() void {
+    seedChance(7)
+    for i in range(0, 1000, 1) {
+        const s = RandomText(chanceBetween(0, 30))
+        const t = RandomText(chanceBetween(0, 30))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = TextOperationDiff(s, t).Apply(s) else fault {
+                failure = .Some(fault)
+                break
+            }
+            values.Assert(got == t)
+            break
+        }
+        match failure {
+            Some(e): {
+                panic(e.Message)
+            }
+            None: {}
+        }
+    }
+    const op = TextOperationDiff("hello world", "hello brave world")
+    values.Assert(op.TransformPosition(8) == 14)
+    values.Assert(op.TransformPosition(2) == 2)
+}
+
+fn SpinUntil(done SourceFunc, ms i32) bool {
+    const end = values.MonotonicMicros() + i64.From(ms * 1000)
+    while !done.Call() {
+        if values.MonotonicMicros() > end return false
+        discard sit.Iterate(false)
+        pauseMicros(1000)
+    }
+    return true
+}
+
+fn checkLiveSession() void {
+    const server = NewCollabServer(.Some("secret"))
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = server.Listen(0, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const url = "ws://127.0.0.1:" + format.U32(server.Port()) + "/live"
+    const link = CollabClientMakeLink("127.0.0.1", server.Port(), "Work/Plan", "secret")
+    var lurl Option<String> = .None
+    var ldoc Option<String> = .None
+    var ltoken Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    const outcome = CollabClientParseLink(link, &result, &result2, &result3)
+    lurl = .Some(strings.Copy(result))
+    ldoc = .Some(strings.Copy(result2))
+    ltoken = .Some(strings.Copy(result3))
+    values.Assert(outcome)
+    values.Assert(cells.IsText(lurl, url) && cells.IsText(ldoc, "Work/Plan") && cells.IsText(ltoken, "secret"))
+    const start = "# Plan\n\nFirst line\nSecond line\n"
+    const items = cells.Handles<CollabClient>()
+    items.Resize(3, NoCollabClient())
+    const clients = items.Clone()
+    const names = cells.TextsOf(["Ada", "Bob", "Cy"])
+    const i = values.NewIntVar(0)
+    while i.Get() < 3 {
+        clients.Set(i.Get(), NewCollabClient("Work/Plan", names.At(i.Get()), CollabClientRandomColor()))
+        const c = clients.At(i.Get())
+        const c2 = c.Clone()
+        const url2 = strings.Copy(url)
+        const i2 = i.Clone()
+        const start2 = strings.Copy(start)
+        fibers.Start(fn() void capture($c2, $url2, $i2, $start2) {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const outcome2 = c2.ConnectTo(url2, "secret", .Some(strings.Copy(start2)) if i2.Get() == 0 else .None)
+                const done = outcome2 else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    panic(e.Message)
+                }
+                None: {}
+            }
+        })
+        const c3 = c.Clone()
+        values.Assert(SpinUntil(NewSourceFunc(fn() bool capture($c3) {
+            c3.Connected()
+        }), 5000))
+        i.Set(i.Get() + 1)
+    }
+    values.Assert(clients.At(1).Text() == start && clients.At(2).Text() == start)
+    const clients2 = clients.Clone()
+    values.Assert(SpinUntil(NewSourceFunc(fn() bool capture($clients2) {
+        clients2.At(0).Peers().Size() == 2 && clients2.At(1).Peers().Size() == 2
+    }), 5000))
+    clients.At(0).LocalChange("# Plan\n\nFirst line from Ada\nSecond line\n")
+    clients.At(1).LocalChange("# Plan\n\nFirst line\nSecond line, Bob agrees\n")
+    clients.At(2).LocalChange("# Plan for Monday\n\nFirst line\nSecond line\n")
+    clients.At(0).LocalChange("# Plan\n\nFirst line from Ada!\nSecond line\n")
+    seedChance(3)
+    for round in range(0, 30, 1) {
+        const c = clients.At(round % 3)
+        const t = c.Text()
+        var edited Option<String> = .None
+        if round % 4 == 3 && (strings.EndsWith(t, "x") || strings.EndsWith(t, "y") || strings.EndsWith(t, "z")) {
+            edited = .Some(cells.Substring(t, 0, cells.Length(t) - 1))
+        } else {
+            edited = .Some(t + cells.Between("xyz", round % 3, round % 3 + 1))
+        }
+        c.LocalChange(cells.OrEmpty(edited))
+        if round % 5 == 0 {
+            discard sit.Iterate(false)
+        }
+    }
+    clients.At(1).SendCursor(0, 3, 7)
+    const server2 = server.Clone()
+    const clients3 = clients.Clone()
+    values.Assert(SpinUntil(NewSourceFunc(fn() bool capture($server2, $clients3) {
+        const st = server2.TextOf("Work/Plan")
+        return !st.IsNone() && cells.IsText(st, clients3.At(0).Text()) && cells.IsText(st, clients3.At(1).Text()) && cells.IsText(st, clients3.At(2).Text()) && clients3.At(2).Peers().Has(clients3.At(1).MyId()) && values.ValueOr<CollabPeer>(clients3.At(2).Peers().Get(clients3.At(1).MyId()), NoCollabPeer()).Line() == 3
+    }), 10000))
+    const fin = server.TextOf("Work/Plan")
+    values.Assert(strings.Contains(cells.OrEmpty(fin), "First line from Ada!"))
+    values.Assert(strings.Contains(cells.OrEmpty(fin), "Bob agrees"))
+    values.Assert(strings.Contains(cells.OrEmpty(fin), "Plan for Monday"))
+    const cp = values.ValueOr<CollabPeer>(clients.At(2).Peers().Get(clients.At(1).MyId()), NoCollabPeer())
+    values.Assert(cp.Name() == "Bob" && cp.Column() == 7)
+    const intruder = NewCollabClient("Work/Plan", "Eve", "#000000")
+    const refused = values.NewFlagVar(false)
+    const refused2 = refused.Clone()
+    discard intruder.OnClosed(fn(reason String) void capture($refused2) {
+        refused2.Set(true)
+    })
+    const intruder2 = intruder.Clone()
+    const url2 = strings.Copy(url)
+    const refused3 = refused.Clone()
+    fibers.Start(fn() void capture($intruder2, $url2, $refused3) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const outcome2 = intruder2.ConnectTo(url2, "wrong", .None)
+            const done = outcome2 else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(e): {
+                refused3.Set(true)
+            }
+            None: {}
+        }
+    })
+    const refused4 = refused.Clone()
+    values.Assert(SpinUntil(NewSourceFunc(fn() bool capture($refused4) {
+        refused4.Get()
+    }), 5000))
+    values.Assert(!intruder.Connected())
+    clients.At(2).DisconnectLive()
+    const clients4 = clients.Clone()
+    values.Assert(SpinUntil(NewSourceFunc(fn() bool capture($clients4) {
+        clients4.At(0).Peers().Size() == 1
+    }), 5000))
+    for c in clients.Items() {
+        c.DisconnectLive()
+    }
+    server.Stop()
+}
+
+fn checkWebAccess() void {
+    var dir Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MakeTemporaryFolder("notes-web-XXXXXX") else fault {
+            failure = .Some(fault)
+            break
+        }
+        dir = .Some(strings.Copy(got))
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const store = sinty.NewNoteStore(cells.OrEmpty(dir))
+    store.EnsureDir()
+    const nb = NewNotebooks(cells.OrEmpty(dir))
+    nb.Load()
+    var page Option<sinty.Note> = .None
+    var failure2 Option<values.Fault> = .None
+    while true {
+        page = store.Create("# Shopping\n\n- [ ] Milk\n- [x] Bread\n\n**Bold** words and a <u>line</u>.\n", "Home/Lists")
+        discard store.Create("# Diary\n\n<!-- notes-locked v1 -->\nciphertext\n", "Private")
+        break
+    }
+    match failure2 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const web = NewWebAccess(store, nb)
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done = web.Start(0, false) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure3 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const baseUrl = "http://127.0.0.1:" + format.U32(web.Port())
+    const f = NewFetch()
+    f.Run("GET", baseUrl + "/", .None)
+    values.Assert(f.Status() == 401)
+    values.Assert(!strings.Contains(f.Body(), "Shopping"))
+    f.Run("POST", baseUrl + "/login", .Some("pin=000000x"))
+    values.Assert(f.Status() == 403)
+    const g = NewFetch()
+    g.KeepCookies()
+    g.Run("POST", baseUrl + "/login", .Some("pin=" + web.Pin()))
+    values.Assert(g.Status() == 200)
+    values.Assert(strings.Contains(g.Body(), "Shopping") && strings.Contains(g.Body(), "Home / Lists"))
+    values.Assert(strings.Contains(g.Body(), "Password protected"))
+    const h = NewFetch()
+    h.KeepCookies()
+    h.Run("GET", web.Link(), .None)
+    values.Assert(h.Status() == 200 && strings.Contains(h.Body(), "Shopping"))
+    h.Run("GET", baseUrl + "/page?id=" + values.Must(page).Id(), .None)
+    values.Assert(h.Status() == 200)
+    values.Assert(strings.Contains(h.Body(), "<strong>Bold</strong>") && strings.Contains(h.Body(), "checkbox"))
+    h.Run("GET", baseUrl + "/?q=milk", .None)
+    values.Assert(strings.Contains(h.Body(), "Shopping") && !strings.Contains(h.Body(), "Diary"))
+    const base64 = values.EncodeBase64(values.OctetsOfText(values.Must(page).Body()))
+    const mine = values.Replaced(values.Must(page).Body(), "Milk", "Oat milk")
+    const remote = values.Must(page).Copy()
+    remote.SetBody(values.Must(page).Body() + "\nAdded on the computer\n")
+    var failure4 Option<values.Fault> = .None
+    while true {
+        mustSave(store, remote)
+        break
+    }
+    match failure4 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    h.Run("POST", baseUrl + "/edit?id=" + values.Must(page).Id(), .Some("base=" + platform.UriEscape(base64, "", false) + "&body=" + platform.UriEscape(mine, "", false)))
+    values.Assert(h.Status() == 200)
+    const saved = store.Lookup(values.Must(page).Id())
+    values.Assert(strings.Contains(values.Must(saved).Body(), "Oat milk"))
+    values.Assert(strings.Contains(values.Must(saved).Body(), "Added on the computer"))
+    const found = store.All()
+    const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+    for at in range(0, found.Len(), 1) {
+        each.Add(col.At(found, at))
+    }
+    for n in each.Items() {
+        if n.Title() == "Diary" {
+            h.Run("GET", baseUrl + "/page?id=" + n.Id(), .None)
+            values.Assert(strings.Contains(h.Body(), "password-protected") && !strings.Contains(h.Body(), "ciphertext"))
+            h.Run("GET", baseUrl + "/edit?id=" + n.Id(), .None)
+            values.Assert(h.Status() == 404)
+        }
+    }
+    const before = allNotes(store).Size()
+    h.Run("GET", baseUrl + "/new?folder=" + platform.UriEscape("Home/Lists", "", false), .None)
+    values.Assert(h.Status() == 200 && strings.Contains(h.Body(), "textarea"))
+    values.Assert(allNotes(store).Size() == before + 1)
+    web.Stop()
+}
+
+fn RunBot(link String, name String, typed String, seconds i32) i32 {
+    const url = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+    var doc Option<String> = .None
+    const token = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    const outcome = CollabClientParseLink(link, &result, &result2, &result3)
+    url.Set(.Some(strings.Copy(result)))
+    doc = .Some(strings.Copy(result2))
+    token.Set(.Some(strings.Copy(result3)))
+    if !outcome return 2
+    const c = NewCollabClient(cells.OrEmpty(doc), name, "#e01b24")
+    const loop = fibers.NewMainLoop()
+    const c2 = c.Clone()
+    const url2 = url.Clone()
+    const token2 = token.Clone()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture($c2, $url2, $token2, $loop2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const outcome2 = c2.ConnectTo(cells.OrEmpty(url2.Get()), cells.OrEmpty(token2.Get()), .None)
+            const done = outcome2 else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(e.Message + "\n")
+                loop2.Quit()
+            }
+            None: {}
+        }
+    })
+    const loop3 = loop.Clone()
+    discard c.OnClosed(fn(reason String) void capture($loop3) {
+        loop3.Quit()
+    })
+    const c5 = c.Clone()
+    const typed3 = strings.Copy(typed)
+    const loop5 = loop.Clone()
+    discard c.OnReady(fn(text String) void capture($c5, $typed3, $loop5, seconds) {
+        const lines = cells.Split(text, "\n", 0)
+        const target = numeric.MinInt(4, lines.Size() - 1)
+        var at = 0
+        for i in range(0, target, 1) {
+            at += cells.Length(lines.At(i)) + 1
+        }
+        const colValue = cells.CharCount(lines.At(target))
+        const step = values.NewIntVar(0)
+        const editorLine = numeric.MaxInt(0, target - 1)
+        c5.SendCursor(0, editorLine, colValue)
+        const step2 = step.Clone()
+        const typed2 = strings.Copy(typed3)
+        const c3 = c5.Clone()
+        const lines2 = lines.Clone()
+        discard sit.AddTimeout(0, 180, fn() bool capture($step2, $typed2, $c3, target, $lines2, editorLine, colValue) {
+            if step2.Get() >= cells.CharCount(typed2) return false
+            const t = c3.Text()
+            const ls = cells.Split(t, "\n", 0)
+            var pos = 0
+            var i = 0
+            while i < target && i < ls.Size() {
+                pos += cells.Length(ls.At(i)) + 1
+                i += 1
+            }
+            pos += cells.Length(lines2.At(target)) + cells.Length(cells.Substring(typed2, 0, cells.CharOffset(typed2, step2.Get())))
+            const ch = cells.Substring(typed2, cells.CharOffset(typed2, step2.Get()), cells.CharOffset(typed2, step2.Get() + 1) - cells.CharOffset(typed2, step2.Get()))
+            if pos <= cells.Length(t) {
+                c3.LocalChange(cells.Substring(t, 0, pos) + ch + cells.Substring(t, pos, -1))
+            }
+            step2.Set(step2.Get() + 1)
+            c3.SendCursor(0, editorLine, colValue + step2.Get())
+            return true
+        })
+        const c4 = c5.Clone()
+        const loop4 = loop5.Clone()
+        discard sit.AddTimeoutSeconds(0, values.UintOfI32(seconds), fn() bool capture($c4, $loop4) {
+            values.Print(c4.Text())
+            loop4.Quit()
+            return false
+        })
+    })
+    loop.Run()
+    c.DisconnectLive()
+    return 0
+}
+
+test "notes collab transform" { checkTransformConverges() }
+
+test "notes collab diff" { checkDiff() }
+
+test "notes collab live" { checkLiveSession() }
+
+test "notes collab web" { checkWebAccess() }
+
+test "notes collab bot" {
+    const link = cells.Or(values.EnvironmentText("NOTES_COLLAB_BOT"), "")
+    if link != "" {
+        const name = cells.Or(values.EnvironmentText("NOTES_COLLAB_BOT_NAME"), "Bot")
+        const typed = cells.Or(values.EnvironmentText("NOTES_COLLAB_BOT_TEXT"), "")
+        const seconds = numeric.ParseInt(cells.Or(values.EnvironmentText("NOTES_COLLAB_BOT_SECONDS"), "20"))
+        values.Assert(RunBot(link, name, typed, seconds) == 0)
+    }
+}

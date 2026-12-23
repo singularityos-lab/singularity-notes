@@ -605,8 +605,8 @@ fn freshRuleObject() RuleObject {
 
 fn NewRuleObject() RuleObject {
     const made = freshRuleObject()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetEditor(NoteObjectBuilding())
     made.base.base().AddCssClass("notes-object")
     made.base.base().SetMarginTop(4)
@@ -693,9 +693,16 @@ struct ImageObject implements cells.Handle<ImageObject> {
             match failure {
                 Some(e): {
                     self.Picture().SetFilename(file)
-                    const p = values.Must(self.Picture().GetPaintable())
-                    self.SetNaturalW(p.GetIntrinsicWidth() if !p.IsNull() else 0)
-                    self.SetNaturalH(p.GetIntrinsicHeight() if !p.IsNull() else 0)
+                    match self.Picture().GetPaintable() {
+                        Some(p): {
+                            self.SetNaturalW(p.GetIntrinsicWidth())
+                            self.SetNaturalH(p.GetIntrinsicHeight())
+                        }
+                        None: {
+                            self.SetNaturalW(0)
+                            self.SetNaturalH(0)
+                        }
+                    }
                 }
                 None: {}
             }
@@ -869,7 +876,7 @@ struct ImageObject implements cells.Handle<ImageObject> {
         })
         const owner = self.Clone()
         discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, entry, dialog) {
-            if r.Same(sinty.ConfirmResponse.Primary) {
+            if r == sinty.ConfirmResponse.Primary {
                 owner.Block().SetAlt(cells.Strip(entry.GetText()))
                 owner.Picture().SetAlternativeText(owner.Block().Alt())
                 owner.base.EmitChanged()
@@ -919,8 +926,8 @@ fn freshImageObject() ImageObject {
 
 fn NewImageObject(block Block) ImageObject {
     const made = freshImageObject()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetEditor(NoteObjectBuilding())
     made.base.base().AddCssClass("notes-object")
     made.base.base().SetMarginTop(4)
@@ -1038,8 +1045,8 @@ fn freshFileObject() FileObject {
 
 fn NewFileObject(block Block) FileObject {
     const made = freshFileObject()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetEditor(NoteObjectBuilding())
     made.base.base().AddCssClass("notes-object")
     made.base.base().SetMarginTop(4)
@@ -1060,7 +1067,7 @@ fn NewFileObject(block Block) FileObject {
     made.NameLabel().SetEllipsize(sit.EllipsizeMode.Middle)
     made.NameLabel().AddCssClass("notes-file-name")
     labels.Append(made.NameLabel())
-    var detail = sit.ContentTypeGetDescription(typeValue)
+    var detail = gio.ContentTypeGetDescription(typeValue)
     var failure Option<values.Fault> = .None
     while true {
         const got = platform.QueryInfo(platform.FileForPath(path), true) else fault {

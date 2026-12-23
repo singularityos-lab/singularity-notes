@@ -704,7 +704,7 @@ fn NextcloudNotesRemoteBodyOf(stateValue NoteState, modified i64) values.Octets 
     if modified > 0 {
         o.SetIntMember("modified", modified)
     }
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(o)
     return values.OctetsOfText(jsondoc.ToString(node, false))
 }
@@ -1106,7 +1106,7 @@ struct WebDavNotesRemote implements cells.Handle<WebDavNotesRemote> {
         o.SetStringMember("name", who)
         o.SetStringMember("page", pageId)
         o.SetIntMember("time", values.RealMicros() / 1000000)
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(o)
         const file = TagCatalogSlug(who) + ".json"
         const got = self.Dav().Put(dir + platform.UriEscape(file, "", false), "application/json", values.OctetsOfText(jsondoc.ToString(node, false)), .None, false, cancellable) else fault { return .Err(fault) }

@@ -101,7 +101,7 @@ fn TaskBridgeAsk(parent Option<sit.Window>, text String, pageTitle String, uid S
     const done2 = done.Clone()
     const uid2 = strings.Copy(uid)
     discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, whenValue, cal, link, $pageTitle2, $done2, $uid2, dialog) {
-        if r.Same(sinty.ConfirmResponse.Primary) && cells.Strip(entry.GetText()) != "" {
+        if r == sinty.ConfirmResponse.Primary && cells.Strip(entry.GetText()) != "" {
             const now = platform.DateTimeNowLocal()
             var due = platform.NoDateTime()
             const subject = whenValue.Selected()
@@ -435,7 +435,12 @@ fn TranslateBridgeOpen(parent Option<sit.Window>, text String, apply Apply) void
     source.AddCssClass("dim-label")
     source.SetMaxWidthChars(60)
     box.Append(source)
-    const langs = sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([i18n.TrIn("singularity-notes", "Default Language"), "English", "Italiano", "Deutsch", "Français", "Español", "Português", "Nederlands", "Polski", "Русский", "日本語", "中文"])))
+    const languages = cells.TextsOf([
+        i18n.TrIn("singularity-notes", "Default Language"), "English", "Italiano", "Deutsch", "Français",
+        "Español", "Português", "Nederlands", "Polski", "Русский",
+        "日本語", "中文"
+    ])
+    const langs = sinty.NewChoiceButtonFromStrings(values.PlainTexts(languages))
     const codes = cells.TextsOf(["", "en", "it", "de", "fr", "es", "pt", "nl", "pl", "ru", "ja", "zh"])
     box.Append(langs.AsWidget())
     const result = sit.NewLabel(i18n.TrIn("singularity-notes", "Translating…"))
@@ -772,7 +777,7 @@ struct ImmersiveReader implements cells.Handle<ImmersiveReader> {
         s = sit.TextBufferIterAtOffset(self.Buffer(), self.Starts().At(i))
         e = sit.TextBufferIterAtOffset(self.Buffer(), self.Ends().At(i))
         sit.TextBufferApplyTag(self.Buffer(), self.TagFocus(), s, e)
-        discard self.View().ScrollToIter(s, 0.2, true, 0.0, 0.4)
+        discard sit.TextViewScrollToIter(self.View(), s, 0.2, true, 0.0, 0.4)
     }
 
     fn Step(self, d i32) void {
@@ -954,11 +959,11 @@ fn NewImmersiveReader(owner Option<sit.Window>, title String, text String) Immer
     sit.TextBufferApplyTag(made.Buffer(), titleTag, sit.TextBufferIterAtOffset(made.Buffer(), offset), sit.TextBufferIterAtOffset(made.Buffer(), offset + cells.CharCount(inserted)))
     end = sit.TextBufferIterAtOffset(made.Buffer(), offset + cells.CharCount(inserted))
     const offset2 = sit.TextIterOffset(end)
-    const inserted2 = text
+    const inserted2 = strings.Copy(text)
     sit.TextBufferInsertAt(made.Buffer(), end, inserted2)
     end = sit.TextBufferIterAtOffset(made.Buffer(), offset2 + cells.CharCount(inserted2))
     made.SplitSentences()
-    sit.StyleContextAddProviderForDisplay(made.base().Window.GetDisplay(), made.SizeProvider(), values.UintOfI32(sit.StyleProviderPriorityUser() + 5))
+    sit.StyleContextAddProviderForDisplay(made.base().Window.GetDisplay(), made.SizeProvider(), sit.StyleProviderPriorityUser() + 5)
     made.ApplySize(made.Size())
     made.ApplyTheme(made.Theme())
     const click = sit.NewGestureClick()

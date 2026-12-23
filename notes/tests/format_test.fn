@@ -1,0 +1,962 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.drawing
+import sinty.fibers
+import sinty.numeric
+import sinty.platform
+import sinty.poppler
+import sinty.streams
+import sinty.values
+import sinty.xmldoc
+import sinty.zip
+import sit
+import std.format
+import std.text as strings
+
+fn Fixture(name String) String {
+    return values.JoinPath([cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures"), strings.Copy(name)])
+}
+
+
+fn Same(md String) void {
+    const back = RichTextRender(RichTextParse(md))
+    if back != md {
+        panic("round trip failed:\n[" + md + "]\n[" + back + "]")
+    }
+}
+
+fn checkRichRoundTrip() void {
+    Same("#### Four\n##### Five\n###### Six")
+    Same("> a quote with **bold**\n```vala\nint x = 1;\n  indented\n```\nafter")
+    Same("1. one\n2. two\n    - nested bullet\n    1. nested number\n3. three")
+    Same("- [ ] [!important] call **Anna**\n[!question] [!idea] why not <a id=\"p-1a2b3c4d\"></a>")
+    Same("<u>under</u> ~~gone~~ ==marked== <mark style=\"background:#8ff0a4\">green</mark> `mono`")
+    Same("<span style=\"color:#e01b24;font-family:Serif;font-size:18pt\">red serif</span> plain")
+    Same("&emsp;&emsp;indented paragraph")
+    Same("[file.pdf](attachments/n1/file.pdf)\n[Audio recording](attachments/n1/recording-1.ogg)\n---")
+    Same("<img src=\"attachments/n1/photo.png\" alt=\"A &quot;cat&quot;\" width=\"240\">\n![Drawing](attachments/n1/ink-abc.svg)\n![x^2](attachments/n1/equation-1.png)")
+    Same("<!-- table shading=\"0:0:#fff3bf,1:1:#d0ebff\" -->\n| A | B \\| C |\n| --- | :---: |\n| 1 | 2<br>3 |")
+    Same("see [the page](note:abc#p-12345678) and [section](section:Work/Ideas)")
+    Same("a \\<b> not html and 2 \\== 3 and a\\~~b")
+    Same("1\\. not a list\n\\> not a quote\n\\| not a table")
+}
+
+fn checkRichBlocks() void {
+    const b = RichTextParse("  - [x] [!critical] done <a id=\"p-9\"></a>")
+    values.Assert(b.Size() == 1)
+    values.Assert(b.At(0).Kind() == BlockKind.Check && b.At(0).Checked())
+    values.Assert(b.At(0).Tags().Size() == 1 && b.At(0).Tags().At(0) == "critical")
+    values.Assert(b.At(0).Anchor() == "p-9")
+    values.Assert(b.At(0).PlainText() == "done")
+    const t = RichTextParse("| x | y |\n| --- | --- |\n| 10 | b |\n| 2 | a |").At(0)
+    values.Assert(t.Kind() == BlockKind.Table && t.Table().Rows().Size() == 3 && t.Table().Columns() == 2)
+    t.Table().SortBy(0, false, true)
+    values.Assert(t.Table().Cell(1, 0) == "2" && t.Table().Cell(2, 0) == "10")
+    const s = RichTextParse("**b** <span style=\"color:#123456\">c</span>").At(0)
+    values.Assert(s.Spans().At(0).Bold() && s.Spans().At(2).Color() == "#123456")
+    const ink = RichTextParse("![Drawing](attachments/a/ink-1.svg)").At(0)
+    values.Assert(ink.Kind() == BlockKind.Ink)
+    const nums = RichTextParse("1. a\n1. b\n    1. c\n1. d")
+    const n = RichTextNumbering(nums)
+    values.Assert(n.At(0) == 1 && n.At(1) == 2 && n.At(2) == 1 && n.At(3) == 3)
+}
+
+fn checkPageDoc() void {
+    const text = "# Plan\nbody line\n<!-- page level=1 order=3 bg=yellow rule=grid -->"
+    const d = PageDocParse(text)
+    values.Assert(d.Title() == "Plan")
+    values.Assert(d.Body() == "body line")
+    values.Assert(d.Meta().Level() == 1 && d.Meta().Order() == 3.0 && d.Meta().Background() == "yellow" && d.Meta().Rule() == "grid")
+    values.Assert(d.Serialize() == text)
+    const canvas = "# Board\n<!-- block x=\"40\" y=\"30\" w=\"300\" -->\nfirst\n<!-- /block -->\n<!-- block x=\"400\" y=\"10\" w=\"200\" -->\n- second\n<!-- /block -->\n<!-- page layout=canvas ink=attachments/n/ink-1.svg -->"
+    const c = PageDocParse(canvas)
+    values.Assert(c.Meta().IsCanvas() && c.Containers().Size() == 2)
+    values.Assert(c.Containers().At(1).X() == 400 && c.Containers().At(1).Markdown() == "- second")
+    values.Assert(c.Serialize() == canvas)
+    values.Assert(c.FlowMarkdown() == "- second\n\nfirst")
+    values.Assert(PageDocTitleOf("plain first line\nsecond") == "plain first line")
+    values.Assert(PageDocSnippetOf("# T\n**bold** text\n<!-- page level=2 -->") == "bold text")
+}
+
+fn checkNotebooksTreeAndMerge() void {
+    const dir = scratchNamed("format")
+    const nb = NewNotebooks(dir)
+    const folders = cells.Texts()
+    folders.Add("Work/Projects/Alpha")
+    folders.Add("Work/Inbox")
+    folders.Add("Home")
+    var tree = nb.Tree(folders)
+    values.Assert(tree.Size() == 2)
+    var work = NoFolderNode()
+    for n in tree.Items() {
+        if n.Path() == "Work" {
+            work = n.Clone()
+        }
+    }
+    values.Assert(!work.IsNull() && work.Kind() == FolderKind.Notebook)
+    var projects = NoFolderNode()
+    for n2 in work.Children().Items() {
+        if n2.Path() == "Work/Projects" {
+            projects = n2.Clone()
+        }
+    }
+    values.Assert(!projects.IsNull() && projects.Kind() == FolderKind.Group)
+    values.Assert(projects.Children().At(0).Kind() == FolderKind.Section)
+    nb.SetColor("Work/Inbox", "#e01b24")
+    nb.Reorder(cells.TextsOf(["Work/Projects", "Work/Inbox"]))
+    tree = nb.Tree(folders)
+    for n3 in tree.Items() {
+        if n3.Path() == "Work" {
+            values.Assert(n3.Children().At(0).Path() == "Work/Projects")
+        }
+    }
+    nb.RenamePrefix("Work", "Job")
+    values.Assert(!nb.Peek("Job/Inbox").IsNull() && nb.Peek("Job/Inbox").Color() == "#e01b24" && nb.Peek("Work/Inbox").IsNull())
+    const local = "{\"folders\":{\"A\":{\"color\":\"#111111\"}},\"tags\":[{\"id\":\"custom-x\",\"label\":\"X\"}]}"
+    const remote = "{\"folders\":{\"A\":{\"lock\":{\"salt\":\"s\",\"check\":\"c\"}},\"B\":{\"order\":2}},\"tags\":[{\"id\":\"custom-y\",\"label\":\"Y\"}]}"
+    const merged = NotebooksMergeJson(local, remote)
+    values.Assert(strings.Contains(merged, "\"B\"") && strings.Contains(merged, "\"lock\"") && strings.Contains(merged, "custom-x") && strings.Contains(merged, "custom-y"))
+}
+
+fn checkTagsIndex() void {
+    const hits = TagIndexScan("n1", "# T\n- [ ] open task\n- [x] closed\n[!important] key point\n[!question] [!idea] hmm")
+    var todo = 0
+    var open = 0
+    var important = 0
+    var idea = 0
+    for h in hits.Items() {
+        if h.Tag() == "todo" {
+            todo += 1
+            if !h.Done() {
+                open += 1
+            }
+        }
+        if h.Tag() == "important" {
+            important += 1
+        }
+        if h.Tag() == "idea" {
+            idea += 1
+        }
+    }
+    values.Assert(todo == 2 && open == 1 && important == 1 && idea == 1)
+}
+
+fn checkInkSvgAndShapes() void {
+    const doc = NewInkDoc()
+    const s = NewStroke()
+    s.SetColor("#1c71d8")
+    s.SetWidth(3.0)
+    for i in range(0, 20 + 1, 1) {
+        s.Points().Add(NewInkPoint(f64.From(10 + i * 5), 20.0 + f64.From(i) * 5.02))
+    }
+    doc.Strokes().Add(s.Clone())
+    const h = NewStroke()
+    h.SetTool("highlighter")
+    h.SetOpacity(0.4)
+    h.SetWidth(16.0)
+    h.Points().Add(NewInkPoint(1.0, 1.0))
+    h.Points().Add(NewInkPoint(50.0, 1.0))
+    doc.Strokes().Add(h.Clone())
+    const back = InkDocParse(doc.ToSvg())
+    values.Assert(back.Strokes().Size() == 2)
+    values.Assert(back.Strokes().At(0).Points().Size() == 21 && back.Strokes().At(1).Tool() == "highlighter")
+    values.Assert(numeric.Abs(back.Strokes().At(1).Opacity() - 0.4) < 0.01)
+    const line = ShapeRecognizerRecognize(back.Strokes().At(0))
+    values.Assert(!line.IsNull() && line.Shape() == "line")
+    const circle = NewStroke()
+    for i in range(0, 60 + 1, 1) {
+        const a = 2.0 * numeric.Pi() * f64.From(i) / 60.0
+        circle.Points().Add(NewInkPoint(100.0 + 40.0 * numeric.Cos(a), 100.0 + 30.0 * numeric.Sin(a)))
+    }
+    const e = ShapeRecognizerRecognize(circle)
+    values.Assert(!e.IsNull() && e.Shape() == "ellipse")
+    const square = NewStroke()
+    const corners = values.GridOf<f64>(cells.RealsOf([0.0, 0.0, 80.0, 0.0, 80.0, 80.0, 0.0, 80.0, 0.0, 0.0]), 2)
+    for c in range(0, 4, 1) {
+        for k in range(0, 20, 1) {
+            const t = f64.From(k) / 20.0
+            square.Points().Add(NewInkPoint(corners.At(c, 0) + (corners.At(c + 1, 0) - corners.At(c, 0)) * t, corners.At(c, 1) + (corners.At(c + 1, 1) - corners.At(c, 1)) * t))
+        }
+    }
+    square.Points().Add(NewInkPoint(0.0, 1.0))
+    const r = ShapeRecognizerRecognize(square)
+    values.Assert(!r.IsNull() && r.Shape() == "rect")
+    const tri = NewStroke()
+    const tc = values.GridOf<f64>(cells.RealsOf([50.0, 0.0, 100.0, 90.0, 0.0, 90.0, 50.0, 0.0]), 2)
+    for c in range(0, 3, 1) {
+        for k in range(0, 20, 1) {
+            const t = f64.From(k) / 20.0
+            tri.Points().Add(NewInkPoint(tc.At(c, 0) + (tc.At(c + 1, 0) - tc.At(c, 0)) * t, tc.At(c, 1) + (tc.At(c + 1, 1) - tc.At(c, 1)) * t))
+        }
+    }
+    tri.Points().Add(NewInkPoint(50.0, 1.0))
+    const tr = ShapeRecognizerRecognize(tri)
+    values.Assert(!tr.IsNull() && tr.Shape() == "triangle")
+    const items = cells.Handles<InkPoint>()
+    items.Add(NewInkPoint(0.0, 0.0))
+    items.Add(NewInkPoint(10.0, 0.0))
+    items.Add(NewInkPoint(10.0, 10.0))
+    items.Add(NewInkPoint(0.0, 10.0))
+    values.Assert(ShapeRecognizerPointInPolygon(5.0, 5.0, items))
+}
+
+fn checkMath() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = MathSolverSolve("2x + 3 = 11") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const a = got.Clone()
+        values.Assert(a.Answer() == "x = 4")
+        const got2 = MathSolverSolve("x^2 - 5x + 6 = 0") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const q = got2.Clone()
+        values.Assert(q.Roots().Size() == 2 && strings.Contains(q.Answer(), "2") && strings.Contains(q.Answer(), "3"))
+        const got3 = MathSolverSolve("\\frac{1}{2} + 2*3") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const v = got3.Clone()
+        values.Assert(strings.EndsWith(v.Answer(), "= 6.5"))
+        const got4 = MathSolverSolve("sin(x) = 0.5") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const s = got4.Clone()
+        var found = false
+        for r in s.Roots().Items() {
+            if numeric.Abs(r - numeric.Pi() / 6.0) < 1e-6 {
+                found = true
+            }
+        }
+        values.Assert(found)
+        const got5 = MathSolverSolve("x^2 - 4") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const f = got5.Clone()
+        values.Assert(!f.Function().IsNull() && f.Roots().Size() == 2)
+        const img = MathSolverPlot(f.Function(), f.Roots(), 200, 120)
+        values.Assert(img.Width() == 200)
+        const got6 = MathSolverSolve("x^2 + 1 = 0") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const complex = got6.Clone()
+        values.Assert(strings.Contains(complex.Answer(), "i"))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Notes.MathError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn checkLocks() void {
+    const dir = scratchNamed("format")
+    const nb = NewNotebooks(dir)
+    const locks = NewSectionLocks(nb)
+    locks.SetPassword("Secret", "correct horse")
+    const sealedBody = cells.Or(locks.Encrypt("Secret/Sub", "# Diary\nprivate words"), "")
+    values.Assert(SectionLocksIsLockedBody(sealedBody))
+    values.Assert(!strings.Contains(sealedBody, "private words"))
+    values.Assert(cells.IsText(locks.Decrypt("Secret/Sub", sealedBody), "# Diary\nprivate words"))
+    locks.LockAll()
+    values.Assert(!locks.IsUnlocked("Secret"))
+    values.Assert(locks.Decrypt("Secret", sealedBody).IsNone())
+    values.Assert(!locks.Unlock("Secret", "wrong"))
+    values.Assert(locks.Unlock("Secret", "correct horse"))
+    values.Assert(cells.IsText(locks.Decrypt("Secret", sealedBody), "# Diary\nprivate words"))
+    const again = NewSectionLocks(NewNotebooks(dir))
+    values.Assert(again.Unlock("Secret", "correct horse"))
+    values.Assert(cells.IsText(SectionLocksDecryptWithPassword("correct horse", nb.Info("Secret").LockSalt(), sealedBody), "# Diary\nprivate words"))
+    const other = cells.Or(locks.Encrypt("Secret", "# Diary\nchanged elsewhere"), "")
+    const mine = cells.Or(locks.Encrypt("Secret", "# Diary\nchanged here"), "")
+    values.Assert(cells.IsText(SyncMergeMergeText(sealedBody, sealedBody, other), other))
+    values.Assert(cells.IsText(SyncMergeMergeText(sealedBody, mine, sealedBody), mine))
+    values.Assert(SyncMergeMergeText(sealedBody, mine, other).IsNone())
+}
+
+fn checkLockedAttachments() void {
+    const dir = scratchNamed("format")
+    const nb = NewNotebooks(dir)
+    const locks = NewSectionLocks(nb)
+    locks.SetPassword("Vault", "pw")
+    const att = values.JoinPath([strings.Copy(dir), "attachments", "n1"])
+    discard values.MakeDirectories(att)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(values.JoinPath([strings.Copy(att), "secret.png"]), values.OctetsOfText("PNGDATA secret pixels")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = values.WriteFile(values.JoinPath([strings.Copy(att), "recording-1.ogg"]), values.OctetsOfText("audio")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = values.WriteFile(values.JoinPath([strings.Copy(att), "recording-1.ogg.json"]), values.OctetsOfText("{\"transcript\": \"private words\"}")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+    const plain = "# Vault page\n![s](attachments/n1/secret.png)\n[Audio](attachments/n1/recording-1.ogg)"
+    const files = NewLockedFiles(locks, dir)
+    const suffix = files.Commit("Vault", "n1", plain)
+    values.Assert(strings.Contains(suffix, "locked=attachments/n1/secret.png.locked") && strings.Contains(suffix, "recording-1.ogg.json.locked"))
+    values.Assert(!values.FileExists(values.JoinPath([strings.Copy(att), "secret.png"])))
+    values.Assert(!values.FileExists(values.JoinPath([strings.Copy(att), "recording-1.ogg.json"])))
+    var sealedRaw Option<String> = .None
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(values.JoinPath([strings.Copy(att), "secret.png.locked"])) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        sealedRaw = .Some(values.TextFrom(got, 0))
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+    values.Assert(!strings.Contains(cells.OrEmpty(sealedRaw), "secret pixels"))
+    const body = cells.Or(locks.Encrypt("Vault", plain), "") + suffix
+    values.Assert(cells.IsText(locks.Decrypt("Vault", body), plain))
+    const links = NoteAttachmentsLinks(body)
+    values.Assert(links.Contains("attachments/n1/secret.png.locked") && links.Contains("attachments/n1/recording-1.ogg.locked"))
+    files.Prepare("Vault", "n1", plain)
+    var opened Option<String> = .None
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(values.JoinPath([files.Root(), "attachments", "n1", "secret.png"])) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        opened = .Some(values.TextFrom(got, 0))
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+    values.Assert(cells.IsText(opened, "PNGDATA secret pixels"))
+    values.Assert(values.FileExists(values.JoinPath([files.Root(), "attachments", "n1", "recording-1.ogg.json"])))
+    files.Wipe()
+    values.Assert(!values.FileExists(values.JoinPath([files.Root(), "attachments"])))
+    locks.LockAll()
+    files.Prepare("Vault", "n1", plain)
+    values.Assert(!values.FileExists(values.JoinPath([files.Root(), "attachments", "n1", "secret.png"])))
+    values.Assert(locks.Unlock("Vault", "pw"))
+    files.Unprotect("Vault", "n1", plain)
+    values.Assert(values.FileExists(values.JoinPath([strings.Copy(att), "secret.png"])) && !values.FileExists(values.JoinPath([strings.Copy(att), "secret.png.locked"])))
+    files.DestroyAll()
+}
+
+fn checkHistoryAndTrash() void {
+    const dir = scratchNamed("format")
+    const store = openStore(dir)
+    var failure Option<values.Fault> = .None
+    while true {
+        const n = values.Must(store.Create("# One\nfirst", "S"))
+        const h = NewHistory(dir)
+        values.Assert(h.Record(n.Id(), n.Serialize(), true))
+        pauseMicros(1100000)
+        n.SetBody("# One\nsecond")
+        mustSave(store, n)
+        values.Assert(h.Record(n.Id(), n.Serialize(), true))
+        const versions = h.List(n.Id())
+        values.Assert(versions.Size() == 2)
+        values.Assert(strings.Contains(versions.At(0).Text(), "second") && strings.Contains(versions.At(1).Text(), "first"))
+        values.Assert(versions.At(0).Author() != "")
+        const trash = NewTrash(dir)
+        const done = trash.Put(n) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        discard store.Remove(n.Id())
+        values.Assert(store.Lookup(n.Id()).IsNone())
+        const items = trash.Items()
+        values.Assert(items.Size() == 1 && items.At(0).Title() == "One" && items.At(0).Folder() == "S")
+        const got = trash.Restore(n.Id(), store) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const restored = got.Clone()
+        values.Assert(!restored.IsNone() && !store.Lookup(n.Id()).IsNone() && trash.Items().Size() == 0)
+        const done2 = trash.Put(values.Must(store.Lookup(n.Id()))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        discard store.Remove(n.Id())
+        trash.DeleteForever(n.Id())
+        values.Assert(trash.Items().Size() == 0 && h.List(n.Id()).Size() == 0)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn PandocMarkdown(path String) String {
+    var outText Option<String> = .None
+    var status = 0
+    var failure Option<values.Fault> = .None
+    while true {
+        const started = streams.NewSubprocess(cells.TextsOf(["pandoc", "-t", "plain", strings.Copy(path)]), streams.StdoutPipe() | streams.StderrSilence()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const made = started.Communicate(values.NoOctets(), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        outText = .Some(made.Output.Text())
+        status = started.ExitStatus()
+        break
+    }
+    match failure {
+        Some(e): {
+            return ""
+        }
+        None: {}
+    }
+    return cells.OrEmpty(cells.CopyOption(outText) if status == 0 else .Some(""))
+}
+
+fn SampleExport(dir String) Result<Exporter, values.Fault> {
+    const store = openStore(dir)
+    const n = values.Must(store.Create("", "S"))
+    const att = values.JoinPath([strings.Copy(dir), "attachments", n.Id()])
+    discard values.MakeDirectories(att)
+    const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, 40, 20)
+    const cr = surface.Canvas()
+    cr.SetSourceRgb(0.2, 0.5, 0.9)
+    cr.Paint()
+    discard drawing.StatusOf(surface.WritePng(values.JoinPath([strings.Copy(att), "pic.png"])))
+    discard drawing.StatusOf(surface.WritePng(values.JoinPath([strings.Copy(att), "equation-1.png"])))
+    const done = values.WriteFile(values.JoinPath([strings.Copy(att), "equation-1.mml"]), values.OctetsOfText("<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msup><mi>x</mi><mn>2</mn></msup><mo>=</mo><mn>4</mn></math>")) else fault { return .Err(fault) }
+    discard done
+    const ink = NewInkDoc()
+    const s = NewStroke()
+    s.Points().Add(NewInkPoint(2.0, 2.0))
+    s.Points().Add(NewInkPoint(30.0, 30.0))
+    ink.Strokes().Add(s.Clone())
+    const done2 = ink.Save(values.JoinPath([strings.Copy(att), "ink-a.svg"])) else fault { return .Err(fault) }
+    discard done2
+    const body = "# Export Me\n## Heading\nSome **bold** and *italic* and <u>under</u> and ~~strike~~ and [a link](https://example.org).\n- bullet one\n    - nested\n1. first\n2. second\n- [x] done task\n[!important] tagged line\n> quoted text\n| Name | Value |\n| --- | --- |\n| Alpha | 1 |\n![Blue](attachments/" + n.Id() + "/pic.png)\n![Drawing](attachments/" + n.Id() + "/ink-a.svg)\n![x^2=4](attachments/" + n.Id() + "/equation-1.png)\n```\ncode line\n```"
+    const ex = NewExporter(dir)
+    ex.Pages().Add(NewExportPage(n.Id(), "Export Me", 1790000000, body))
+    ex.Pages().Add(NewExportPage("p2", "Second Page", 1790000100, "# Second Page\njust text"))
+    return .Ok(ex)
+}
+
+fn checkExportFormats() void {
+    const dir = scratchNamed("format")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = SampleExport(dir) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const ex = got.Clone()
+        const pdf = values.JoinPath([strings.Copy(dir), "out.pdf"])
+        const done = ex.Write(ExportFormat.Pdf, pdf) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        var data = values.NoOctets()
+        const got2 = values.ReadFile(pdf) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got2.Clone()
+        values.Assert(data.Size() > 1000 && i32.From(data.At(0)) == 37 && i32.From(data.At(1)) == 80 && i32.From(data.At(2)) == 68 && i32.From(data.At(3)) == 70)
+        const opened = poppler.OpenUri(platform.FileForPath(pdf).GetUri(), .None) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const doc = opened.Clone()
+        values.Assert(doc.NPages() == 2)
+        const text = doc.GetPage(0).Text()
+        values.Assert(strings.Contains(text, "Export Me") && strings.Contains(text, "Alpha") && strings.Contains(text, "Important"))
+        const html = values.JoinPath([strings.Copy(dir), "out.html"])
+        const done2 = ex.Write(ExportFormat.Html, html) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        var h Option<String> = .None
+        const got3 = values.ReadFile(html) else fault {
+            failure = .Some(fault)
+            break
+        }
+        h = .Some(values.TextFrom(got3, 0))
+        values.Assert(strings.Contains(cells.OrEmpty(h), "<strong>bold</strong>") && strings.Contains(cells.OrEmpty(h), "<table>") && strings.Contains(cells.OrEmpty(h), "data:image/png;base64,") && strings.Contains(cells.OrEmpty(h), "<ol>") && strings.Contains(cells.OrEmpty(h), "checkbox"))
+        values.Assert(strings.Contains(cells.OrEmpty(h), "<math") && strings.Contains(cells.OrEmpty(h), "<msup>"))
+        const md = values.JoinPath([strings.Copy(dir), "out.md"])
+        const done3 = ex.Write(ExportFormat.Markdown, md) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        var m Option<String> = .None
+        const got4 = values.ReadFile(md) else fault {
+            failure = .Some(fault)
+            break
+        }
+        m = .Some(values.TextFrom(got4, 0))
+        values.Assert(strings.Contains(cells.OrEmpty(m), "out_files/pic.png") && values.FileExists(values.JoinPath([strings.Copy(dir), "out_files", "pic.png"])))
+        const odt = values.JoinPath([strings.Copy(dir), "out.odt"])
+        const done4 = ex.Write(ExportFormat.Odt, odt) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const got5 = values.ReadFile(odt) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got5.Clone()
+        const got6 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var zip = got6.Clone()
+        const got7 = zip.ReadText("mimetype") else fault {
+            failure = .Some(fault)
+            break
+        }
+        values.Assert(cells.IsText(got7, "application/vnd.oasis.opendocument.text"))
+        const got8 = zip.ReadText("content.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const content = cells.CopyOption(got8)
+        values.Assert(strings.Contains(cells.OrEmpty(content), "Export Me") && strings.Contains(cells.OrEmpty(content), "table:table") && strings.Contains(cells.OrEmpty(content), "draw:image"))
+        var holds = strings.Contains(cells.OrEmpty(content), "draw:object xlink:href=\"./Object 1\"")
+        if holds {
+            const got9 = zip.ReadText("Object 1/content.xml") else fault {
+                failure = .Some(fault)
+                break
+            }
+            holds = strings.Contains(cells.OrEmpty(got9), "<msup>")
+        }
+        values.Assert(holds)
+        const got10 = zip.ReadText("META-INF/manifest.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        values.Assert(strings.Contains(cells.OrEmpty(got10), "application/vnd.oasis.opendocument.formula"))
+        var x = xmldoc.Parse(cells.OrEmpty(content), 0)
+        values.Assert(!x.IsNull())
+        const docx = values.JoinPath([strings.Copy(dir), "out.docx"])
+        const done5 = ex.Write(ExportFormat.Docx, docx) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const got11 = values.ReadFile(docx) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got11.Clone()
+        const got12 = NewZipReader(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        zip = got12.Clone()
+        const got13 = zip.ReadText("word/document.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const wdoc = cells.CopyOption(got13)
+        values.Assert(strings.Contains(cells.OrEmpty(wdoc), "Export Me") && strings.Contains(cells.OrEmpty(wdoc), "<w:tbl>") && strings.Contains(cells.OrEmpty(wdoc), "w:drawing") && strings.Contains(cells.OrEmpty(wdoc), "<w:b/>"))
+        values.Assert(strings.Contains(cells.OrEmpty(wdoc), "m:oMath") && strings.Contains(cells.OrEmpty(wdoc), "m:sSup"))
+        x = xmldoc.Parse(cells.OrEmpty(wdoc), 0)
+        values.Assert(!x.IsNull())
+        const got14 = zip.ReadText("word/numbering.xml") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const numbering = cells.CopyOption(got14)
+        values.Assert(strings.Contains(cells.OrEmpty(numbering), "decimal"))
+        const p1 = PandocMarkdown(docx)
+        if p1 != "" {
+            values.Assert(strings.Contains(p1, "Heading") && strings.Contains(p1, "Alpha") && strings.Contains(p1, "bold") && strings.Contains(p1, "1.  first") && strings.Contains(p1, "x²"))
+        }
+        const p2 = PandocMarkdown(odt)
+        if p2 != "" {
+            values.Assert(strings.Contains(p2, "Export Me") && strings.Contains(p2, "Alpha") && strings.Contains(p2, "quoted text") && strings.Contains(p2, "1.  first"))
+        }
+        const got15 = ImporterDocxToMarkdown(data, dir, "imp") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = strings.Copy(got15)
+        values.Assert(strings.Contains(back, "Export Me") && strings.Contains(back, "**bold**") && strings.Contains(back, "| Alpha | 1 |"))
+        const png = values.JoinPath([strings.Copy(dir), "out.png"])
+        const done6 = ex.Write(ExportFormat.Png, png) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const got16 = drawing.OpenPicture(values.JoinPath([strings.Copy(dir), "out-1.png"])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const pix = got16.Clone()
+        values.Assert(pix.Width() == 1190 && values.FileExists(values.JoinPath([strings.Copy(dir), "out-2.png"])))
+        ex.Cleanup()
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkPrintPagination() void {
+    const dir = scratchNamed("format")
+    const r = NewNoteRenderer(dir)
+    const sb = cells.NewWriterWith("# Long\n")
+    for i in range(0, 400, 1) {
+        sb.Append("Line number " + format.I32(i) + " with some words to wrap around the page width\n")
+    }
+    r.Pages().Add(NewExportPage("x", "Long", 0, sb.Text()))
+    const pages = r.Paginate(595.0, 842.0, 56.0, 56.0, 56.0, 56.0)
+    values.Assert(pages > 5)
+    const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, 595, 842)
+    r.RenderPage(surface.Canvas(), pages - 1)
+}
+
+fn checkImportRealFiles() void {
+    const dir = scratchNamed("format")
+    const store = openStore(dir)
+    const loop = fibers.NewMainLoop()
+    const got = values.NewVar<cells.List<ImportedNote>>(cells.NullList<ImportedNote>(), fn(value cells.List<ImportedNote>) cells.List<ImportedNote> { value.Clone() })
+    const err = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+    const got3 = got.Clone()
+    const err2 = err.Clone()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture(store, $got3, $err2, $loop2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const outcome = ImporterImportFile(platform.FileForPath(Fixture("sample.enex")), store, "Imported")
+            const got2 = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            got3.Set(got2.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                err2.Set(e.Clone())
+            }
+            None: {}
+        }
+        loop2.Quit()
+    })
+    loop.Run()
+    if !err.Get().IsNull() {
+        panic(err.Get().Message)
+    }
+    values.Assert(got.Get().Size() == 2)
+    var trip Option<sinty.Note> = .None
+    const found = store.All()
+    const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+    for at in range(0, found.Len(), 1) {
+        each.Add(col.At(found, at))
+    }
+    for n in each.Items() {
+        if PageDocTitleOf(n.Body()) == "Trip checklist" {
+            trip = .Some(n)
+        }
+    }
+    values.Assert(!trip.IsNone() && values.Must(trip).Folder() == "Imported")
+    values.Assert(strings.Contains(values.Must(trip).Body(), "- [x] Book the hotel") && strings.Contains(values.Must(trip).Body(), "- [ ] Pack the **charger**"))
+    values.Assert(strings.Contains(values.Must(trip).Body(), "[the map](https://example.org/map)"))
+    values.Assert(strings.Contains(values.Must(trip).Body(), "![") && strings.Contains(values.Must(trip).Body(), "attachments/" + values.Must(trip).Id() + "/red.png"))
+    values.Assert(values.FileExists(values.JoinPath([strings.Copy(dir), "attachments", values.Must(trip).Id(), "red.png"])))
+    values.Assert(strings.Contains(values.Must(trip).Body(), "| Day | City |"))
+    values.Assert(strings.Contains(values.Must(trip).Body(), "Tags: travel, todo"))
+    values.Assert(platform.DateTimeFromUnixUtc(values.Must(trip).Created()).GetDayOfMonth() == 10)
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got4 = values.ReadFile(Fixture("pandoc-sample.docx")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got4.Clone()
+        const got5 = ImporterDocxToMarkdown(data, dir, "d1") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const md = strings.Copy(got5)
+        values.Assert(strings.Contains(md, "## Introduction") && strings.Contains(md, "**bold**") && strings.Contains(md, "First bullet") && strings.Contains(md, "| Alpha | 1 |"))
+        const got6 = values.ReadFile(Fixture("pandoc-sample.odt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got6.Clone()
+        const got7 = ImporterOdtToMarkdown(data, dir, "o1") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const om = strings.Copy(got7)
+        values.Assert(strings.Contains(om, "Introduction") && strings.Contains(om, "First bullet") && strings.Contains(om, "Alpha"))
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkHtmlToMarkdown() void {
+    const html = "<html><head><title>Clip Title</title><script>bad()</script></head><body><nav>menu</nav><article><h1>Main</h1><p>Hello <b>world</b> and <a href=\"/rel\">rel link</a>.</p><ul><li>one<ul><li>two</li></ul></li></ul><pre><code>x = 1\ny = 2</code></pre><img src=\"pic.png\" alt=\"P\"><blockquote>Q</blockquote></article><footer>foot</footer></body></html>"
+    const c = NewHtmlConverter()
+    c.SetBaseUrl("https://site.test/a/page.html")
+    c.Convert(html, true)
+    const md = RichTextRender(c.BlocksValue())
+    values.Assert(c.Title() == "Clip Title")
+    values.Assert(!strings.Contains(md, "bad()") && !strings.Contains(md, "menu") && !strings.Contains(md, "foot"))
+    values.Assert(strings.Contains(md, "## Main") && strings.Contains(md, "Hello **world**") && strings.Contains(md, "[rel link](https://site.test/rel)"))
+    values.Assert(strings.Contains(md, "- one") && strings.Contains(md, "    - two"))
+    values.Assert(strings.Contains(md, "```\nx = 1\ny = 2\n```"))
+    values.Assert(strings.Contains(md, "> Q"))
+    values.Assert(c.Images().Size() == 1 && c.Images().At(0).Src() == "https://site.test/a/pic.png")
+}
+
+fn checkTemplates() void {
+    const dir = scratchNamed("format")
+    const t = NewTemplates(dir)
+    values.Assert(t.Builtin().Size() >= 8)
+    for tpl in t.Builtin().Items() {
+        const d = PageDocParse(tpl.Instantiate())
+        values.Assert(d.Title() != "")
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = t.Save("My Weekly", "# My Weekly\n- [ ] review") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const custom = t.Custom()
+    values.Assert(custom.Size() == 1 && custom.At(0).Name() == "My Weekly" && custom.At(0).Custom())
+    t.Remove(custom.At(0))
+    values.Assert(t.Custom().Size() == 0)
+    const canvas = PageDocParse(t.Builtin().At(7).Instantiate())
+    values.Assert(canvas.Meta().IsCanvas() && canvas.Containers().Size() == 2)
+}
+
+fn checkAttachmentLinks() void {
+    const l = NoteAttachmentsLinks("![a](attachments/n/a.png)\n[f.pdf](attachments/n/f.pdf)\n<img src=\"attachments/n/b.png\" width=\"9\">\n<!-- page ink=attachments/n/ink-1.svg -->")
+    values.Assert(l.Contains("attachments/n/a.png") && l.Contains("attachments/n/f.pdf") && l.Contains("attachments/n/b.png") && l.Contains("attachments/n/ink-1.svg"))
+    const side = NoteAttachmentsSidecars("recording-1.ogg")
+    values.Assert(side.Size() == 1 && side.At(0) == "recording-1.ogg.json")
+    const replaced = NoteAttachmentsReplaceLink("<img src=\"attachments/n/b.png\">", "attachments/n/b.png", ".attachments.7/b.png")
+    values.Assert(replaced == "<img src=\".attachments.7/b.png\">")
+}
+
+fn checkRecordingInfo() void {
+    const dir = scratchNamed("format")
+    const mediaValue = values.JoinPath([strings.Copy(dir), "recording-1.ogg"])
+    const info = NewRecordingInfo()
+    info.SetPath(strings.Copy(mediaValue))
+    info.Mark(1.5, "first line")
+    info.Mark(4.0, "second line")
+    info.Mark(5.0, "first line")
+    info.SetTranscript(.Some("hello world"))
+    info.Save()
+    const back = RecordingInfoLoad(mediaValue)
+    values.Assert(back.Marks().Size() == 2 && cells.IsText(back.Transcript(), "hello world"))
+    values.Assert(back.TimeOf("second line") == 4.0)
+    values.Assert(back.TextsUntil(4.5, 6.0).Size() == 2)
+    values.Assert(back.TextsUntil(2.0, 6.0).Size() == 1)
+}
+
+fn checkPdfPrintout() void {
+    const dir = scratchNamed("format")
+    var failure Option<values.Fault> = .None
+    while true {
+        const ex = NewExporter(dir)
+        ex.Pages().Add(NewExportPage("a", "Printed", 0, "# Printed\nhello printout"))
+        const pdf = values.JoinPath([strings.Copy(dir), "in.pdf"])
+        const done = ex.Write(ExportFormat.Pdf, pdf) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const got = AttachmentsPdfPrintout(dir, "note1", pdf, 110.0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const pages = got.Clone()
+        values.Assert(pages.Size() == 1 && strings.StartsWith(pages.At(0), "attachments/note1/printout-in-1"))
+        const got2 = drawing.OpenPicture(values.JoinPath([strings.Copy(dir), pages.At(0)])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const pix = got2.Clone()
+        values.Assert(pix.Width() > 500)
+        values.Assert(strings.Contains(AttachmentsPdfText(pdf), "hello printout"))
+        const got3 = AttachmentsDocumentPrintout(dir, "note2", Fixture("pandoc-sample.docx")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const docPages = got3.Clone()
+        values.Assert(docPages.Size() >= 1 && strings.StartsWith(docPages.At(0), "attachments/note2/printout-pandoc-sample-1"))
+        const got4 = drawing.OpenPicture(values.JoinPath([strings.Copy(dir), docPages.At(0)])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const dpix = got4.Clone()
+        values.Assert(dpix.Width() > 800)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkOcr() void {
+    if !OcrIndexGetDefault().Available() {
+        skipped("missing test data")
+        return
+    }
+    const dir = scratchNamed("format")
+    const att = values.JoinPath([strings.Copy(dir), "attachments", "o1"])
+    discard values.MakeDirectories(att)
+    const img = values.JoinPath([strings.Copy(att), "scan.png"])
+    const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, 900, 200)
+    const cr = surface.Canvas()
+    cr.SetSourceRgb(1.0, 1.0, 1.0)
+    cr.Paint()
+    cr.SetSourceRgb(0.0, 0.0, 0.0)
+    drawWords(cr, "Quarterly Revenue Report", 30.0, 120.0, 48.0, true)
+    discard drawing.StatusOf(surface.WritePng(img))
+    const loop = fibers.NewMainLoop()
+    const text = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+    const img2 = strings.Copy(img)
+    const text2 = text.Clone()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture($img2, $text2, $loop2) {
+        const outcome = OcrIndexGetDefault().Recognize(img2)
+        text2.Set(cells.CopyOption(outcome))
+        loop2.Quit()
+    })
+    loop.Run()
+    values.Assert(!text.Get().IsNone() && strings.Contains(cells.OrEmpty(text.Get()), "Quarterly") && strings.Contains(cells.OrEmpty(text.Get()), "Revenue"))
+    values.Assert(cells.SameOption(OcrIndexCachedText(img), text.Get()))
+    const body = "# Scan\n![scan](attachments/o1/scan.png)"
+    values.Assert(strings.Contains(OcrIndexMediaText(dir, body), "Revenue"))
+    const ink = NewInkDoc()
+    const stroke = NewStroke()
+    stroke.Points().Add(NewInkPoint(10.0, 10.0))
+    stroke.Points().Add(NewInkPoint(10.0, 60.0))
+    ink.Strokes().Add(stroke.Clone())
+    var ox = 0.0
+    var oy = 0.0
+    const rendered = ink.Render(cells.NullList<Stroke>(), 2.0, &ox, &oy)
+    values.Assert(rendered.Width() > 20)
+}
+
+test "format rich round trip" { checkRichRoundTrip() }
+
+test "format rich blocks" { checkRichBlocks() }
+
+test "format page doc" { checkPageDoc() }
+
+test "format notebooks" { checkNotebooksTreeAndMerge() }
+
+test "format tags" { checkTagsIndex() }
+
+test "format ink" { checkInkSvgAndShapes() }
+
+test "format math" { checkMath() }
+
+test "format locks" { checkLocks() }
+
+test "format locked attachments" { checkLockedAttachments() }
+
+test "format history trash" { checkHistoryAndTrash() }
+
+test "format export" { checkExportFormats() }
+
+test "format print pagination" { checkPrintPagination() }
+
+test "format import" { checkImportRealFiles() }
+
+test "format html" { checkHtmlToMarkdown() }
+
+test "format templates" { checkTemplates() }
+
+test "format attachment links" { checkAttachmentLinks() }
+
+test "format recording info" { checkRecordingInfo() }
+
+test "format pdf printout" { checkPdfPrintout() }
+
+test "format ocr" { checkOcr() }

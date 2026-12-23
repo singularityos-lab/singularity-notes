@@ -3,8 +3,10 @@ package notes
 import std.text as strings
 import sinty.collections as col
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.drawing
+import sinty.fibers
 import sinty.numeric
 import sinty.platform
 import sinty.values
@@ -37,13 +39,8 @@ fn hexChannel(value f64) String { values.Hex(values.UlongOfI32(values.IntOfF64(v
 fn lowerKey(keyval u32) u32 { keyval + 32 if keyval >= 65 && keyval <= 90 else keyval }
 
 fn launchFile(path String, parent Option<sit.Window>) void {
-    const launcher = sit.NewFileLauncherFor(path)
-    discard launcher.Launch(parent, .None)
-}
-
-fn launchUri(uri String, parent Option<sit.Window>) void {
-    const launcher = sit.NewUriLauncher(uri)
-    discard launcher.Launch(parent, .None)
+    const file = platform.FileForPath(path)
+    fibers.Start(fn() void capture($file, parent) { discard appcore.OpenFile(file, parent) })
 }
 
 fn isLink(path String) bool {
@@ -107,9 +104,29 @@ fn storeDone(done bool) Result<bool, values.Fault> {
 
 fn sameWidget(one sit.WidgetId, other sit.WidgetId) bool { one.Slot == other.Slot && one.Generation == other.Generation }
 
+/// Another owner of a page that is there.
+fn keptNote(note Option<sinty.Note>) sinty.Note { values.Must(cells.Kept(note)) }
+
+/// Another owner of an account that is there.
+fn keptAccount(account Option<sinty.Account>) sinty.Account { values.Must(cells.Kept(account)) }
+
+/// Tells whether both are the same account, or both are missing.
+fn sameAccount(one Option<sinty.Account>, other Option<sinty.Account>) bool {
+    if one.IsNone() || other.IsNone() return one.IsNone() && other.IsNone()
+    keptAccount(one).Id() == keptAccount(other).Id()
+}
+
+/// Tells whether a widget was found and is the given one.
+fn isWidget(found Option<sit.WidgetRef>, other sit.Widget) bool {
+    match found {
+        Some(one): sameWidget(one.Id(), other.Id())
+        None: false
+    }
+}
+
 fn textsOf(found col.Vec<String>) cells.List<String> {
     const all = cells.Texts()
-    for i in range(0, found.Len(), 1) { all.Add(strings.Copy(col.At(found, i))) }
+    for i in range(0, found.Len(), 1) { found.Visit(i, fn(value String) void capture(all) { all.Add(strings.Copy(value)) }) }
     all
 }
 

@@ -211,8 +211,8 @@ fn freshRecordingObject() RecordingObject {
 
 fn NewRecordingObject(block Block) RecordingObject {
     const made = freshRecordingObject()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetEditor(NoteObjectBuilding())
     made.base.base().AddCssClass("notes-object")
     made.base.base().SetMarginTop(4)

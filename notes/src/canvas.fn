@@ -449,7 +449,7 @@ struct CanvasView implements cells.Handle<CanvasView> {
         const owner5 = self.Clone()
         const ed2 = ed.Clone()
         discard ed.Buffer().OnMarkSet(fn(loc sit.TextIter, mark sit.TextMark) void capture($owner5, $ed2) {
-            if owner5.PageSelected() && !owner5.SelectingPage() && (mark.Same(ed2.Buffer().GetInsert()) || mark.Same(ed2.Buffer().GetSelectionBound())) {
+            if owner5.PageSelected() && !owner5.SelectingPage() && (mark.Identity() == ed2.Buffer().GetInsert().Identity() || mark.Identity() == ed2.Buffer().GetSelectionBound().Identity()) {
                 owner5.MarkPage(false)
             }
         })
@@ -680,7 +680,7 @@ fn NewCanvasView() CanvasView {
     discard click.OnReleased(fn(n i32, x f64, y f64) void capture($owner2) {
         if InkToolsGetDefault().Drawing() return
         const picked = owner2.Fixed().Pick(x, y, sit.PickFlagsDefault())
-        if picked.Same(owner2.Fixed()) || picked.Same(owner2.Paper()) || picked.IsNone() || picked.Same(owner2.Overlay()) {
+        if picked.IsNone() || isWidget(picked, owner2.Fixed()) || isWidget(picked, owner2.Paper()) || isWidget(picked, owner2.Overlay()) {
             discard owner2.AddContainerAt(values.IntOfF64(x), values.IntOfF64(y), "")
         }
     })

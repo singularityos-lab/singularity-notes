@@ -72,9 +72,9 @@ fn describePages(app NotesApp, call sinty.SearchCall) void {
         const whenValue = NotesFormatWhen(n.Modified())
         const snippet = PageDocSnippetOf(n.Body())
         const parts = cells.Texts()
-        if whenValue != "" { parts.Add(whenValue) }
+        if whenValue != "" { parts.Add(strings.Copy(whenValue)) }
         if n.Folder() != "" { parts.Add(n.Folder()) }
-        if snippet != "" { parts.Add(snippet) }
+        if snippet != "" { parts.Add(strings.Copy(snippet)) }
         const meta = sinty.SearchMeta {
             Id = strings.Copy(id)
             Name = title if title != "" else i18n.TrIn("singularity-notes", "Untitled Page")

@@ -1,0 +1,330 @@
+package notes
+
+import sinty.cells
+import sinty.drawing
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+fn WritePng(path String, w i32, h i32, alpha bool) void {
+    discard values.MakeDirectories(values.DirectoryName(path))
+    const s = drawing.NewPictureOf(sit.SurfaceFormat.Argb32 if alpha else sit.SurfaceFormat.Rgb24, w, h)
+    const cr = s.Canvas()
+    cr.SetSourceRgb(0.2, 0.5, 0.8)
+    cr.Paint()
+    cr.SetSourceRgb(1.0, 0.4, 0.0)
+    cr.Rectangle(f64.From(w / 4), f64.From(h / 4), f64.From(w / 2), f64.From(h / 2))
+    cr.Fill()
+    discard drawing.StatusOf(s.WritePng(path))
+}
+
+fn DecodeUri(html String, index i32, &mime String) drawing.Picture {
+    var start = cells.IndexOf(html, "src=\"data:", index)
+    values.Assert(start >= 0)
+    start += 10
+    const semi = cells.IndexOf(html, ";base64,", start)
+    mime = cells.Substring(html, start, semi - start)
+    const end = cells.IndexOf(html, "\"", semi)
+    const data = values.DecodeBase64(cells.Substring(html, semi + 8, end - semi - 8))
+    var failure Option<values.Fault> = .None
+    while true {
+        const loader = drawing.NewPictureLoader()
+        loader.Write(data)
+        const done = loader.Close() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        return loader.Picture()
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ClipOf(dir String, md String) NoteClip {
+    return NoteClipFromMarkdown(dir, "n1", md)
+}
+
+fn checkCheckboxes() void {
+    const c = ClipOf(scratchNamed("clip"), "- [ ] buy milk\n- [x] call **Anna**")
+    const html = c.Html()
+    values.Assert(strings.StartsWith(html, "<html><head><meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">"))
+    values.Assert(strings.Contains(html, "<!--StartFragment-->") && strings.Contains(html, "<!--EndFragment-->"))
+    values.Assert(strings.Contains(html, "<ul style=\"list-style-type:none\"><li><input type=\"checkbox\" disabled><span class=\"sx-check-fallback\" style=\"display:none\">☐ </span>buy milk</li><li><input type=\"checkbox\" disabled checked><span class=\"sx-check-fallback\" style=\"display:none\">☑ </span>call <b>Anna</b></li></ul>"))
+    values.Assert(strings.Contains(html, "<!--StartFragment--><style>input[type=checkbox] + .sx-check-fallback { display: none }</style>"))
+    values.Assert(!strings.Contains(ClipOf(scratchNamed("clip"), "- one").Html(), "<style>"))
+    const plain = c.Plain()
+    values.Assert(plain == "- [ ] buy milk\n- [x] call Anna")
+    const conv = NewHtmlConverter()
+    conv.SetHeadingShift(0)
+    conv.Convert(html, false)
+    values.Assert(conv.BlocksValue().Size() == 2)
+    values.Assert(conv.BlocksValue().At(0).Kind() == BlockKind.Check && !conv.BlocksValue().At(0).Checked())
+    values.Assert(conv.BlocksValue().At(1).Kind() == BlockKind.Check && conv.BlocksValue().At(1).Checked())
+    values.Assert(conv.BlocksValue().At(0).PlainText() == "buy milk")
+    values.Assert(conv.BlocksValue().At(1).PlainText() == "call Anna" && conv.BlocksValue().At(1).Spans().At(1).Bold())
+    const stripped = NewHtmlConverter()
+    stripped.Convert("<p>☑ paid rent</p><p>☐ book flights</p>", false)
+    values.Assert(stripped.BlocksValue().Size() == 2)
+    values.Assert(stripped.BlocksValue().At(0).Kind() == BlockKind.Check && stripped.BlocksValue().At(0).Checked() && stripped.BlocksValue().At(0).PlainText() == "paid rent")
+    values.Assert(stripped.BlocksValue().At(1).Kind() == BlockKind.Check && !stripped.BlocksValue().At(1).Checked())
+}
+
+fn checkNestedLists() void {
+    const c = ClipOf(scratchNamed("clip"), "- one\n    - two\n        1. three\n        1. four\n- five\n1. six\n1. seven")
+    const html = c.HtmlFragment()
+    values.Assert(html == "<ul><li>one<ul><li>two<ol type=\"i\"><li>three</li><li>four</li></ol>\n</li></ul>\n</li><li>five</li></ul>\n<ol><li>six</li><li>seven</li></ol>\n")
+    values.Assert(c.Plain() == "- one\n    - two\n        i. three\n        ii. four\n- five\n1. six\n2. seven")
+    const conv = NewHtmlConverter()
+    conv.SetHeadingShift(0)
+    conv.Convert(c.Html(), false)
+    const kinds = cells.TextsOf(["BULLET0", "BULLET1", "NUMBERED2", "NUMBERED2", "BULLET0", "NUMBERED0", "NUMBERED0"])
+    values.Assert(conv.BlocksValue().Size() == kinds.Size())
+    for i in range(0, kinds.Size(), 1) {
+        const b = conv.BlocksValue().At(i)
+        const k = ("BULLET" if b.Kind() == BlockKind.Bullet else ("NUMBERED" if b.Kind() == BlockKind.Numbered else "OTHER")) + format.I32(b.Indent())
+        if k != kinds.At(i) {
+            panic("block " + format.I32(i) + " is " + k + ", expected " + kinds.At(i))
+        }
+    }
+}
+
+fn checkFormattingAndTables() void {
+    const c = ClipOf(scratchNamed("clip"), "## Title\n**b** *i* <u>u</u> ~~s~~ <span style=\"color:#e01b24\">red</span> ==mark== [web](https://example.org) [page](note:abc)\n> quoted\n<!-- table shading=\"1:1:#d0ebff\" -->\n| A | B |\n| --- | --- |\n| 1 | 2 |\n---")
+    const html = c.HtmlFragment()
+    values.Assert(strings.Contains(html, "<h2>Title</h2>"))
+    values.Assert(strings.Contains(html, "<b>b</b>") && strings.Contains(html, "<i>i</i>") && strings.Contains(html, "<u>u</u>") && strings.Contains(html, "<s>s</s>"))
+    values.Assert(strings.Contains(html, "<span style=\"color:#e01b24;\">red</span>"))
+    values.Assert(strings.Contains(html, "background-color:#ffe066;"))
+    values.Assert(strings.Contains(html, "<a href=\"https://example.org\">web</a>"))
+    values.Assert(!strings.Contains(html, "note:abc") && strings.Contains(html, "page"))
+    values.Assert(strings.Contains(html, "<blockquote>quoted</blockquote>"))
+    values.Assert(strings.Contains(html, "<th style=\"border:1px solid #c0bfbc;padding:4px 8px;\">A</th>"))
+    values.Assert(strings.Contains(html, "background-color:#d0ebff;\">2</td>"))
+    values.Assert(strings.Contains(html, "<hr>"))
+    const conv = NewHtmlConverter()
+    conv.SetHeadingShift(0)
+    conv.Convert(c.Html(), false)
+    values.Assert(conv.BlocksValue().At(0).Kind() == BlockKind.Heading2)
+    var red = false
+    var hl = false
+    for s in conv.BlocksValue().At(1).Spans().Items() {
+        if s.Text() == "red" && s.Color() == "#e01b24" {
+            red = true
+        }
+        if s.Text() == "mark" && s.Highlight() == "yellow" {
+            hl = true
+        }
+    }
+    values.Assert(red && hl)
+    var table = false
+    for b in conv.BlocksValue().Items() {
+        if b.Kind() != BlockKind.Table continue
+        table = b.Table().Cell(1, 1) == "2" && b.Table().Shade(1, 1) == "#d0ebff" && b.Table().Shade(0, 0) == ""
+    }
+    values.Assert(table)
+    const aligned = ClipOf(scratchNamed("clip"), "| A | B |\n| --- | ---: |\n| 1 | 2 |")
+    values.Assert(aligned.Plain() == "| A | B |\n| --- | ---: |\n| 1 | 2 |")
+    const aconv = NewHtmlConverter()
+    aconv.Convert(aligned.Html(), false)
+    values.Assert(aconv.BlocksValue().At(0).Kind() == BlockKind.Table && aconv.BlocksValue().At(0).Table().Aligns().At(1) == "right")
+    const shaded = ClipOf(scratchNamed("clip"), "<!-- table shading=\"0:0:#d0ebff\" -->\n| A | B |\n| --- | --- |\n| 1 | 2 |")
+    values.Assert(!strings.Contains(shaded.Plain(), "<!--"))
+    const inlineClip = ClipOf(scratchNamed("clip"), "plain **bold** words")
+    inlineClip.SetInline(true)
+    values.Assert(inlineClip.HtmlFragment() == "plain <b>bold</b> words")
+    values.Assert(inlineClip.Plain() == "plain bold words")
+}
+
+fn checkImages() void {
+    const dir = scratchNamed("clip")
+    WritePng(values.JoinPath([strings.Copy(dir), "attachments", "n1", "photo.png"]), 300, 200, false)
+    WritePng(values.JoinPath([strings.Copy(dir), "attachments", "n1", "huge.png"]), 3200, 1800, false)
+    const c = ClipOf(dir, "![A photo](attachments/n1/photo.png)\n<img src=\"attachments/n1/photo.png\" alt=\"small\" width=\"150\">\n![Huge](attachments/n1/huge.png)\n[report.pdf](attachments/n1/report.pdf)")
+    const html = c.Html()
+    var mime Option<String> = .None
+    var result String = ""
+    const outcome = DecodeUri(html, 0, &result)
+    mime = .Some(strings.Copy(result))
+    const first = outcome.Clone()
+    values.Assert(cells.IsText(mime, "image/png") && first.Width() == 300 && first.Height() == 200)
+    values.Assert(strings.Contains(html, "alt=\"A photo\" width=\"300\" height=\"200\""))
+    values.Assert(strings.Contains(html, "alt=\"small\" width=\"150\" height=\"100\""))
+    const hugeAt = cells.IndexOf(html, "alt=\"Huge\"", 0)
+    const srcAt = values.LastIndexOf(cells.Substring(html, 0, hugeAt), "src=\"data:", 0)
+    var result2 String = ""
+    const outcome2 = DecodeUri(html, srcAt, &result2)
+    mime = .Some(strings.Copy(result2))
+    const huge = outcome2.Clone()
+    values.Assert(huge.Width() == NoteClipMaxSide() && huge.Height() == 900)
+    values.Assert(strings.Contains(html, "alt=\"Huge\" width=\"680\" height=\"383\""))
+    values.Assert(strings.Contains(html, "<a href=\"file://") && strings.Contains(html, "report.pdf</a>"))
+    values.Assert(strings.Contains(c.Plain(), "![A photo]") && strings.Contains(c.Plain(), "[report.pdf]"))
+    const single = ClipOf(dir, "![A photo](attachments/n1/photo.png)")
+    const png = single.SinglePng()
+    values.Assert(!png.IsNull())
+    const sig = png.Slice(0, 4)
+    values.Assert(i32.From(sig.At(0)) == 0x89 && i32.From(sig.At(1)) == 80 && i32.From(sig.At(2)) == 78 && i32.From(sig.At(3)) == 71)
+    values.Assert(c.SinglePng().IsNull())
+    const conv = NewHtmlConverter()
+    conv.SetHeadingShift(0)
+    conv.Convert(html, false)
+    var images = 0
+    for b in conv.BlocksValue().Items() {
+        if b.Kind() == BlockKind.Image && strings.StartsWith(b.Image(), "data:image/") {
+            images += 1
+        }
+    }
+    values.Assert(images == 3)
+}
+
+fn checkInkRendering() void {
+    const dir = scratchNamed("clip")
+    const doc = NewInkDoc()
+    const s = NewStroke()
+    s.SetColor("#e01b24")
+    s.SetWidth(4.0)
+    s.Points().Add(NewInkPoint(100.0, 50.0))
+    s.Points().Add(NewInkPoint(200.0, 100.0))
+    s.Points().Add(NewInkPoint(300.0, 150.0))
+    doc.Strokes().Add(s.Clone())
+    const r = NewStroke()
+    r.SetShape("rect")
+    r.SetColor("#1c71d8")
+    r.SetWidth(2.0)
+    r.Points().Add(NewInkPoint(120.0, 120.0))
+    r.Points().Add(NewInkPoint(180.0, 160.0))
+    doc.Strokes().Add(r.Clone())
+    const path = values.JoinPath([strings.Copy(dir), "attachments", "n1", "ink-abc.svg"])
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = doc.Save(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    var w = 0
+    var h = 0
+    const png = NoteClipInkPng(InkDocLoad(path), 1.0, &w, &h)
+    values.Assert(!png.IsNull())
+    values.Assert(w > 200 && w < 240 && h > 100 && h < 140)
+    var pb = drawing.NoPicture()
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const loader = drawing.NewPictureLoader()
+        loader.Write(png)
+        const done = loader.Close() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        pb = loader.Picture()
+        break
+    }
+    match failure2 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    values.Assert(pb.Width() == w && pb.Height() == h && true)
+    values.Assert((pb.At(0, 0) >> 24) == 0)
+    var red = 0
+    var blue = 0
+    for y in range(0, h, 1) {
+        for x in range(0, w, 1) {
+            const pixel = pb.At(x, y)
+            const strong = (pixel >> 24) > 200
+            const redPart = (pixel >> 16) & 255
+            const bluePart = pixel & 255
+            if strong && redPart > 180 && bluePart < 80 { red += 1 }
+            if strong && bluePart > 180 && redPart < 80 { blue += 1 }
+        }
+    }
+    values.Assert(red > 300 && blue > 100)
+    const c = ClipOf(dir, "Before\n![Drawing](attachments/n1/ink-abc.svg)")
+    const html = c.Html()
+    values.Assert(strings.Contains(html, "alt=\"Drawing\" width=\"" + format.I32(w) + "\" height=\"" + format.I32(h) + "\""))
+    var mime Option<String> = .None
+    var result String = ""
+    const outcome = DecodeUri(html, 0, &result)
+    mime = .Some(strings.Copy(result))
+    const shown = outcome.Clone()
+    values.Assert(cells.IsText(mime, "image/png") && shown.Width() == w * 2 && shown.Height() == h * 2)
+    const single = ClipOf(dir, "![Drawing](attachments/n1/ink-abc.svg)")
+    values.Assert(!single.SinglePng().IsNull())
+}
+
+fn checkNativeAndImport() void {
+    const dir = scratchNamed("clip")
+    const src = values.JoinPath([strings.Copy(dir), "attachments", "n1", "voice.ogg"])
+    WritePng(values.JoinPath([strings.Copy(dir), "attachments", "n1", "photo.png"]), 40, 30, true)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(src, values.OctetsOfText("OggS")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = values.WriteFile(src + ".json", values.OctetsOfText("{\"transcript\":\"hello there\"}")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const md = "# Head <a id=\"p-1\"></a>\n- [x] done\n![Photo](attachments/n1/photo.png)\n[Audio recording](attachments/n1/voice.ogg)"
+    const c = ClipOf(dir, md)
+    values.Assert(strings.Contains(c.Html(), "<blockquote>hello there</blockquote>"))
+    const back = NoteClipParseNative(c.Native())
+    values.Assert(!back.IsNull() && back.NotesDir() == dir && back.NoteId() == "n1" && !back.Inline())
+    values.Assert(RichTextRender(back.Blocks()) == RichTextRender(c.Blocks()))
+    const frag = ClipOf(dir, "a **b**")
+    frag.SetInline(true)
+    const fb = NoteClipParseNative(frag.Native())
+    values.Assert(fb.Inline() && fb.Blocks().Size() == 1 && fb.Blocks().At(0).Spans().At(1).Bold())
+    back.ImportInto(dir, "n2")
+    values.Assert(back.Blocks().At(0).Anchor() == "")
+    values.Assert(back.Blocks().At(2).Image() == "attachments/n2/photo.png")
+    values.Assert(back.Blocks().At(3).Image() == "attachments/n2/voice.ogg")
+    values.Assert(values.IsRegularFile(values.JoinPath([strings.Copy(dir), "attachments", "n2", "photo.png"])))
+    values.Assert(values.IsRegularFile(values.JoinPath([strings.Copy(dir), "attachments", "n2", "voice.ogg.json"])))
+    const again = NoteClipParseNative(c.Native())
+    again.ImportInto(dir, "n2")
+    values.Assert(again.Blocks().At(2).Image() == "attachments/n2/2-photo.png")
+    const same = NoteClipParseNative(c.Native())
+    same.ImportInto(dir, "n1")
+    values.Assert(same.Blocks().At(2).Image() == "attachments/n1/photo.png")
+}
+
+test "clipboard checkboxes" { checkCheckboxes() }
+
+test "clipboard nested lists" { checkNestedLists() }
+
+test "clipboard formatting tables" { checkFormattingAndTables() }
+
+test "clipboard images" { checkImages() }
+
+test "clipboard ink" { checkInkRendering() }
+
+test "clipboard native import" { checkNativeAndImport() }

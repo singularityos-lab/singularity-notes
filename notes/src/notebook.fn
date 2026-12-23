@@ -390,7 +390,7 @@ struct Notebooks implements cells.Handle<Notebooks> {
         const root = jsondoc.NewObject()
         root.SetObjectMember("folders", folders)
         root.SetArrayMember("tags", tags)
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(root)
         var failure Option<values.Fault> = .None
         while true {
@@ -716,7 +716,7 @@ fn NotebooksMergeJson(local String, remote String) String {
     const root = jsondoc.NewObject()
     root.SetObjectMember("folders", folders)
     root.SetArrayMember("tags", tags)
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(root)
     const merged = jsondoc.ToString(node, true)
     if !NotebooksParseObject(local).IsNull() && jsondoc.ToString(node, true) == jsondoc.ToString(NotebooksReNode(lo), true) return strings.Copy(local)
@@ -724,7 +724,7 @@ fn NotebooksMergeJson(local String, remote String) String {
 }
 
 fn NotebooksReNode(o jsondoc.Object) jsondoc.Node {
-    const n = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var n = jsondoc.NewNode(jsondoc.NodeType.Object)
     n.SetObject(o)
     return n
 }

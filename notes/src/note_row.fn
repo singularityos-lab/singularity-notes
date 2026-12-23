@@ -33,9 +33,9 @@ struct NoteRow implements cells.Handle<NoteRow> {
 
     fn SetExpander(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.expander = value }) }
 
-    fn Note(self) sinty.Note { cells.Read(self.cell, fn(data noteRowData) sinty.Note { values.Must(data.note) }) }
+    fn Note(self) sinty.Note { cells.Read(self.cell, fn(data noteRowData) sinty.Note { values.Must(cells.Kept(data.note)) }) }
 
-    fn SetNote(self, value sinty.Note) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.note = .Some(value) }) }
+    fn SetNote(self, value sinty.Note) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.note = .Some(value.Clone()) }) }
 
     fn Level(self) i32 { cells.Read(self.cell, fn(data noteRowData) i32 { data.level }) }
 
@@ -136,7 +136,7 @@ fn NewNoteRow(note sinty.Note, showFolder bool, title String, snippet String, le
         box.Append(folder)
     }
     outer.Append(box)
-    made.base().SetChild(sinty.WrapListRow(outer))
+    made.base().SetChild(sinty.WrapListRow(outer).Widget)
     made
 }
 

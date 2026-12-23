@@ -113,7 +113,7 @@ struct RecordingInfo implements cells.Handle<RecordingInfo> {
             arr.AddObjectElement(mo)
         }
         o.SetArrayMember("marks", arr)
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(o)
         var failure Option<values.Fault> = .None
         while true {
@@ -276,6 +276,8 @@ struct Recorder implements cells.Handle<Recorder> {
         return values.RealOfI64(values.MonotonicMicros() - self.StartedAt()) / 1000000.0 if self.Running() else 0.0
     }
 
+    fn TestMode(self) bool { cells.IsText(values.EnvironmentText("NOTES_TEST_MEDIA"), "1") }
+
     fn Description(self) String {
         const loc = values.Replaced(values.Replaced(self.Path(), "\\", "\\\\"), "\"", "\\\"")
         const asrc = "audiotestsrc is-live=true wave=sine freq=440 volume=0.2" if self.TestMode() else "autoaudiosrc"
@@ -318,11 +320,12 @@ struct Recorder implements cells.Handle<Recorder> {
     fn watch(self, $handler fn(media.Message) void) void {
         const bus = self.Pipeline().Element().Bus() else { return }
         const watched = media.WatchBus($bus, $handler)
-        self.cell.Edit(fn(&data recorderData) void capture($watched) { data.watched = .Some($watched) })
+        var held Option<media.BusWatch> = .Some($watched)
+        self.cell.Edit(fn(&data recorderData) void capture(&held) { data.watched = replace held with .None })
     }
 
     fn unwatch(self) void {
-        const former = self.cell.Edit(fn(&data recorderData) Option<media.BusWatch> { replace data.watched with .None })
+        const former = cells.Change<recorderData, Option<media.BusWatch>>(self.cell, fn(&data recorderData) Option<media.BusWatch> { replace data.watched with .None })
         discard former
     }
 
@@ -435,11 +438,12 @@ fn TranscriptionToWav(mediaValue String, cancellable streams.Cancellable) Result
         const watched = media.WatchBus($bus, fn(message media.Message) void capture($reply) {
             match message.Kind() {
                 End: { reply.Give("") }
-                Error: { reply.Give(message.Problem().Text) }
+                Error: { reply.Give(strings.Copy(message.Problem().Text)) }
                 _: {}
             }
         })
-        watch.Edit(fn(&data busWatchData) void capture($watched) { data.watched = .Some($watched) })
+        var held Option<media.BusWatch> = .Some($watched)
+        watch.Edit(fn(&data busWatchData) void capture(&held) { data.watched = replace held with .None })
         discard graph.Element().SetState(.Playing)
     })
     watch.Edit(fn(&data busWatchData) void { data.watched = .None })

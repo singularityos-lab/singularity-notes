@@ -1,0 +1,790 @@
+package notes
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+fn InkFont() String { "Z003" }
+
+fn PrintFont() String { "Nimbus Sans" }
+
+@threadlocal
+var templateFontsKept cells.List<String> = cells.TextsOf(["DejaVu Serif Italic", "DejaVu Sans Oblique", "Liberation Serif Italic"])
+
+fn TemplateFonts() cells.List<String> { templateFontsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var wordsKept cells.List<String> = cells.TextsOf(["hello", "world", "notes", "meeting", "budget", "friday", "garden", "project", "simple", "letter", "coffee", "window", "number", "morning", "summer", "travel"])
+
+fn Words() cells.List<String> { wordsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var distractorsKept cells.List<String> = cells.TextsOf(["yellow", "would", "nature", "melting", "bridge", "finally", "golden", "protect", "sample", "better", "office", "widow", "member", "warning", "summit", "gravel", "call", "cold", "tell", "me", "we", "to", "tomorrow", "borrow", "morrow", "calm", "cell", "mile"])
+
+fn Distractors() cells.List<String> { distractorsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var linesKept cells.List<String> = cells.TextsOf(["call me tomorrow", "hello garden world", "coffee meeting friday", "travel budget notes", "simple number window"])
+
+fn Lines() cells.List<String> { linesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn UjiSource() String { "UJI Pen Characters (Version 2), UCI Machine Learning Repository, https://doi.org/10.24432/C5FG8S, https://archive.ics.uci.edu/dataset/177/uji+pen+characters+version+2" }
+
+fn UjiLicense() String { "Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/" }
+
+fn InkFixtureLicense() String { "Mozilla Public License 2.0, from msiemens/onenote.rs, https://mozilla.org/MPL/2.0/" }
+
+@threadlocal
+var realWordsKept cells.List<String> = cells.TextsOf(["hello", "world", "hallo", "welt", "this", "is", "a", "quick", "test"])
+
+fn RealWords() cells.List<String> { realWordsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var realBoxesKept values.Grid<f64> = values.GridOf<f64>(cells.RealsOf([20.0, 80.0, 100.0, 145.0, 100.0, 80.0, 210.0, 145.0, 270.0, 430.0, 430.0, 520.0, 460.0, 430.0, 610.0, 520.0, 210.0, 550.0, 310.0, 610.0, 315.0, 550.0, 440.0, 610.0]), 4)
+
+fn RealBoxes() values.Grid<f64> { realBoxesKept.With(fn(value values.Grid<f64>) values.Grid<f64> { value.Clone() }) }
+
+fn MakeRecognizer() HandwritingRecognizer {
+    const r = NewHandwritingRecognizer()
+    r.SetUserPath(.Some(values.JoinPath([values.TemporaryDirectory(), "notes-handwriting-test-" + format.U32(values.RandomUint()) + ".json"])))
+    discard values.RemoveFile(cells.OrEmpty(r.UserPath()))
+    r.ApplyFonts(TemplateFonts())
+    const lex = cells.Texts()
+    for w in Words().Items() {
+        lex.Add(strings.Copy(w))
+    }
+    for w2 in Distractors().Items() {
+        lex.Add(strings.Copy(w2))
+    }
+    r.AddWords(lex)
+    r.SetUseDictionary(false)
+    return r
+}
+
+fn RunWords(r HandwritingRecognizer, connect bool, font String, slant f64) f64 {
+    var ok = 0
+    var seed u32 = 7
+    for w in Words().Items() {
+        const before = seed
+        seed = values.AddU32(seed, 1)
+        const ink = HandwritingRecognizerSynthesize(w, font, 48.0, slant, 1.2, connect, before)
+        const got = r.Recognize(ink)
+        if got == w {
+            ok += 1
+        } else {
+            values.Print("  miss: " + w + " read as " + got + "\n")
+        }
+    }
+    return f64.From(ok) / f64.From(Words().Size())
+}
+
+fn checkCursiveWords() void {
+    const r = MakeRecognizer()
+    const acc = RunWords(r, true, InkFont(), 0.18)
+    values.Print("cursive word accuracy (ink " + InkFont() + ", templates " + cells.Join(", ", TemplateFonts()) + "): " + i18n.FormatFixed(acc * 100.0, 0) + "% of " + format.I32(Words().Size()) + "\n")
+    values.Assert(Words().Size() >= 10)
+    values.Assert(acc >= 0.8)
+}
+
+fn checkCursiveLines() void {
+    const r = MakeRecognizer()
+    var ok = 0
+    var words = 0
+    var wordOk = 0
+    var worst = 0.0
+    var seed u32 = 99
+    for line in Lines().Items() {
+        const before = seed
+        seed = values.AddU32(seed, 1)
+        const ink = HandwritingRecognizerSynthesize(line, InkFont(), 48.0, 0.15, 1.0, true, before)
+        const timer = values.MonotonicMicros()
+        const got = r.Recognize(ink)
+        worst = numeric.Max(worst, secondsSince(timer))
+        if got == line {
+            ok += 1
+        }
+        const want = cells.Split(line, " ", 0)
+        const have = cells.Split(got, " ", 0)
+        for i in range(0, want.Size(), 1) {
+            words += 1
+            if i < have.Size() && have.At(i) == want.At(i) {
+                wordOk += 1
+            }
+        }
+        values.Print("  line \"" + line + "\" read as \"" + got + "\"\n")
+    }
+    values.Print("cursive lines: " + format.I32(ok) + " of " + format.I32(Lines().Size()) + " exact, words " + format.I32(wordOk) + " of " + format.I32(words) + ", slowest " + i18n.FormatFixed(worst, 2) + " s\n")
+    values.Assert(ok >= 3)
+    values.Assert(f64.From(wordOk) >= f64.From(words) * 0.8)
+    values.Assert(worst < 2.0)
+}
+
+fn checkTwoLines() void {
+    const r = MakeRecognizer()
+    const ink = HandwritingRecognizerSynthesize("hello world", InkFont(), 48.0, 0.12, 1.0, true, 5)
+    for s in HandwritingRecognizerSynthesize("garden project", InkFont(), 48.0, 0.12, 1.0, true, 6).Items() {
+        s.Translate(0.0, 110.0)
+        ink.Add(s.Clone())
+    }
+    const got = r.Recognize(ink)
+    values.Print("two lines read as \"" + values.Replaced(got, "\n", " / ") + "\"\n")
+    values.Assert(got == "hello world\ngarden project")
+}
+
+fn checkPrintedWords() void {
+    const r = MakeRecognizer()
+    const acc = RunWords(r, false, PrintFont(), 0.0)
+    values.Print("printed word accuracy (ink " + PrintFont() + ", separate letters): " + i18n.FormatFixed(acc * 100.0, 0) + "%\n")
+    values.Assert(acc >= 0.8)
+}
+
+fn checkDictionary() void {
+    const dic = "/usr/share/hunspell/en_US.dic"
+    if !values.FileExists(dic) {
+        skipped("missing test data")
+        return
+    }
+    const r = NewHandwritingRecognizer()
+    r.ApplyFonts(TemplateFonts())
+    r.LoadDic(dic)
+    var top1 = 0
+    var top5 = 0
+    const timer = values.MonotonicMicros()
+    var seed u32 = 3
+    const words = cells.TextsOf(["hello", "world", "garden", "coffee", "window", "number", "summer", "travel"])
+    for w in words.Items() {
+        const before = seed
+        seed = values.AddU32(seed, 1)
+        const ink = HandwritingRecognizerSynthesize(w, InkFont(), 48.0, 0.15, 1.0, true, before)
+        const cands = r.RecognizeWordCandidates(ink, 5, false, true)
+        const names = cells.Texts()
+        for c in cands.Items() {
+            names.Add(values.Down(c.Text()))
+        }
+        if names.Size() > 0 && names.At(0) == w {
+            top1 += 1
+        }
+        if names.Contains(w) {
+            top5 += 1
+        }
+    }
+    values.Print("dictionary only (" + format.I32(r.DictionarySize()) + " words, no note lexicon): top1 " + format.I32(top1) + " of " + format.I32(words.Size()) + ", top5 " + format.I32(top5) + " of " + format.I32(words.Size()) + ", " + i18n.FormatFixed(secondsSince(timer), 2) + " s\n")
+    values.Assert(r.DictionarySize() > 10000)
+    values.Assert(top1 >= 1)
+}
+
+fn OddShape(jitter f64, seed u32) cells.List<Stroke> {
+    const rand = platform.NewRandWithSeed(seed)
+    const s = NewStroke()
+    for i in range(0, 60 + 1, 1) {
+        const t = f64.From(i) / 60.0
+        const x = 10.0 + t * 120.0
+        const y = 40.0 + 25.0 * numeric.Sin(t * 5.0 * numeric.Pi()) * (1.0 - t) + f64.From(12 if i % 7 == 0 else 0)
+        s.Points().Add(NewInkPoint(x + rand.DoubleRange(-jitter, jitter), y + rand.DoubleRange(-jitter, jitter)))
+    }
+    const list = cells.Handles<Stroke>()
+    list.Add(s.Clone())
+    return list
+}
+
+fn checkLearn() void {
+    const r = MakeRecognizer()
+    const before = r.Recognize(OddShape(0.3, 1))
+    r.Learn(OddShape(0.0, 2), "xyzzy")
+    const after = r.Recognize(OddShape(0.5, 3))
+    values.Print("learned shape: before \"" + before + "\", after \"" + after + "\"\n")
+    values.Assert(before != "xyzzy")
+    values.Assert(after == "xyzzy")
+    const r2 = NewHandwritingRecognizer()
+    r2.SetUserPath(r.UserPath())
+    r2.ApplyFonts(TemplateFonts())
+    r2.ReloadUser()
+    values.Assert(r2.SampleCount() == 1)
+    values.Assert(r2.Recognize(OddShape(0.5, 4)) == "xyzzy")
+    discard values.RemoveFile(cells.OrEmpty(r.UserPath()))
+}
+
+fn RealInk(&page OnePage) InkDoc {
+    page = NoOnePage()
+    const path = values.JoinPath([cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures"), "one", "onenote-rs-handwriting.one"])
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = OneNoteImporterRead(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        for p in got2.Items() {
+            const table = p.Inks()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                page = p.Clone()
+                return entry.Clone()
+            }
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn(path + ": " + e.Message)
+        }
+        None: {}
+    }
+    return NoInkDoc()
+}
+
+fn StrokesIn(doc InkDoc, box i32) cells.List<Stroke> {
+    const ws = cells.Handles<Stroke>()
+    for s in doc.Strokes().Items() {
+        var x0 = 0.0
+        var y0 = 0.0
+        var x1 = 0.0
+        var y1 = 0.0
+        s.Bounds(&x0, &y0, &x1, &y1)
+        const cx = (x0 + x1) / 2.0
+        const cy = (y0 + y1) / 2.0
+        if cx > RealBoxes().At(box, 0) && cx < RealBoxes().At(box, 2) && cy > RealBoxes().At(box, 1) && cy < RealBoxes().At(box, 3) {
+            ws.Add(s.Clone())
+        }
+    }
+    return ws
+}
+
+fn RealRecognizer() HandwritingRecognizer {
+    const r = MakeRecognizer()
+    const lex = cells.Texts()
+    for w in RealWords().Items() {
+        lex.Add(strings.Copy(w))
+    }
+    r.AddWords(lex)
+    return r
+}
+
+fn CountWord(text String, word String) i32 {
+    var n = 0
+    for w in cells.Split(values.Replaced(text, "\n", " "), " ", 0).Items() {
+        if values.Down(w) == word {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn RealLine(doc InkDoc, top f64, bottom f64) cells.List<Stroke> {
+    const ws = cells.Handles<Stroke>()
+    for s in doc.Strokes().Items() {
+        var x0 = 0.0
+        var y0 = 0.0
+        var x1 = 0.0
+        var y1 = 0.0
+        s.Bounds(&x0, &y0, &x1, &y1)
+        const cy = (y0 + y1) / 2.0
+        if cy > top && cy < bottom {
+            ws.Add(s.Clone())
+        }
+    }
+    return ws
+}
+
+fn checkRealHandwriting() void {
+    var page = NoOnePage()
+    const doc = RealInk(&page)
+    if doc.IsNull() {
+        skipped("missing test data")
+        return
+    }
+    values.Assert(doc.Strokes().Size() == 62)
+    const dic = "/usr/share/hunspell/en_US.dic"
+    const r = RealRecognizer()
+    r.SetUseDictionary(values.FileExists(dic))
+    if r.UseDictionary() {
+        r.LoadDic(dic)
+    }
+    const timer = values.MonotonicMicros()
+    const got = r.Recognize(doc.Strokes())
+    values.Print("real page, untrained, small list plus " + format.I32(r.DictionarySize()) + " dictionary words (OneNote reads \"" + values.Replaced(page.RecognizedText(), "\n", " / ") + "\"): \"" + values.Replaced(got, "\n", " / ") + "\" in " + i18n.FormatFixed(secondsSince(timer), 2) + " s\n")
+    var hits = 0
+    for w in RealWords().Items() {
+        if CountWord(got, w) > 0 {
+            hits += 1
+        }
+    }
+    values.Print("real page, untrained: hello " + format.I32(CountWord(got, "hello")) + " of 3, world " + format.I32(CountWord(got, "world")) + " of 3, " + format.I32(hits) + " of 9 distinct written words found\n")
+    var top1 = 0
+    var top3 = 0
+    r.SetUseDictionary(false)
+    var b = 0
+    while b < RealBoxes().Rows() {
+        const cands = r.RecognizeWordCandidates(StrokesIn(doc, b), 3, true, true)
+        for k in range(0, cands.Size(), 1) {
+            if cands.At(k).Word() != ("hello" if b % 2 == 0 else "world") continue
+            if k == 0 {
+                top1 += 1
+            }
+            top3 += 1
+        }
+        b += 1
+    }
+    values.Print("real words with hand-cut boxes, untrained, small list: top1 " + format.I32(top1) + " of 6, top3 " + format.I32(top3) + " of 6\n")
+    values.Assert(got != "")
+    var held = 0
+    var total = 0
+    var falseHits = 0
+    const lines = values.GridOf<f64>(cells.RealsOf([80.0, 145.0, 430.0, 520.0, 550.0, 610.0]), 2)
+    const rl = r.Clone()
+    for teach in range(0, 3, 1) {
+        rl.ForgetSamples()
+        const learned = rl.LearnText(RealLine(doc, lines.At(teach, 0), lines.At(teach, 1)), "Hello World")
+        for other in range(0, 3, 1) {
+            if other == teach continue
+            const line = rl.Recognize(RealLine(doc, lines.At(other, 0), lines.At(other, 1)))
+            total += 2
+            held += numeric.MinInt(1, CountWord(line, "hello")) + numeric.MinInt(1, CountWord(line, "world"))
+        }
+        const others = values.GridOf<f64>(cells.RealsOf([0.0, 75.0, 160.0, 220.0, 240.0, 300.0, 355.0, 405.0]), 2)
+        var o = 0
+        while o < others.Rows() {
+            const line = rl.Recognize(RealLine(doc, others.At(o, 0), others.At(o, 1)))
+            falseHits += CountWord(line, "hello") + CountWord(line, "world")
+            o += 1
+        }
+        values.Print("after correcting line " + format.I32(teach + 1) + " to \"Hello World\" (" + format.I32(learned) + " word samples learned)\n")
+    }
+    discard values.RemoveFile(cells.OrEmpty(rl.UserPath()))
+    values.Print("real words after one correction, held-out Hello World lines: " + format.I32(held) + " of " + format.I32(total) + " words, false Hello or World on the other 4 lines: " + format.I32(falseHits) + " over 3 runs\n")
+    values.Assert(held * 2 >= total)
+}
+
+fn Fold(ch String) String {
+    const c = values.Down(ch)
+    return "o" if c == "0" else strings.Copy(c)
+}
+
+fn checkUjiHeldout() void {
+    const path = values.JoinPath([cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures"), "uji", "heldout.json"])
+    const r = NewHandwritingRecognizer()
+    if r.LetterCount() == 0 {
+        skipped("missing test data")
+        return
+    }
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(path + ": " + e.Message + " (" + UjiSource() + ", " + UjiLicense() + ")")
+        }
+        None: {}
+    }
+    const root = parser.GetRoot().GetObject()
+    values.Assert(root.GetStringMember("writers") == "51-60")
+    var total = 0
+    var exact = 0
+    var folded = 0
+    var lowerTotal = 0
+    var lowerOk = 0
+    const writers = cells.IntSet()
+    const timer = values.MonotonicMicros()
+    for n in root.GetArrayMember("samples").GetElements().Items() {
+        const o = n.GetObject()
+        const ch = o.GetStringMember("ch")
+        discard writers.Add(values.IntOfI64(o.GetIntMember("writer")))
+        const strokes = HandwritingRecognizerDecodeStrokes(o.GetArrayMember("strokes"))
+        const got = r.ClassifyLetter(strokes, 0.0, 1.0)
+        total += 1
+        if got == ch {
+            exact += 1
+        }
+        if Fold(got) == Fold(ch) {
+            folded += 1
+        }
+        if values.IsLower(cells.CharAt(ch, 0)) {
+            lowerTotal += 1
+            if got == ch {
+                lowerOk += 1
+            }
+        }
+    }
+    values.Print("UJI held-out writers " + format.I32(writers.Size()) + " (51-60), " + format.I32(total) + " samples, prototypes " + format.I32(r.LetterCount()) + " from writers 1-50: exact " + i18n.FormatFixed(100.0 * f64.From(exact) / f64.From(total), 1) + "%, case-folded " + i18n.FormatFixed(100.0 * f64.From(folded) / f64.From(total), 1) + "%, lowercase " + i18n.FormatFixed(100.0 * f64.From(lowerOk) / f64.From(lowerTotal), 1) + "% in " + i18n.FormatFixed(secondsSince(timer), 1) + " s\n")
+    values.Assert(writers.Size() == 10 && !writers.Has(50))
+    values.Assert(f64.From(folded) >= f64.From(total) * 0.75)
+}
+
+fn UjiHeldoutLetters(&writers i32) cells.Map<String, cells.List<cells.List<Stroke>>> {
+    writers = 0
+    const map = cells.TextMap<cells.List<cells.List<Stroke>>>(fn(value cells.List<cells.List<Stroke>>) cells.List<cells.List<Stroke>> { value.Clone() })
+    const path = values.JoinPath([cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures"), "uji", "heldout.json"])
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(path + ": " + e.Message)
+        }
+        None: {}
+    }
+    const seen = cells.IntSet()
+    for n in parser.GetRoot().GetObject().GetArrayMember("samples").GetElements().Items() {
+        const o = n.GetObject()
+        const w = values.IntOfI64(o.GetIntMember("writer"))
+        discard seen.Add(w)
+        const key = format.I32(w) + ":" + o.GetStringMember("ch")
+        if !map.Has(key) {
+            map.Set(strings.Copy(key), cells.Handles<cells.List<Stroke>>())
+        }
+        values.ValueOr<cells.List<cells.List<Stroke>>>(map.Get(key), cells.NullList<cells.List<Stroke>>()).Add(HandwritingRecognizerDecodeStrokes(o.GetArrayMember("strokes")))
+    }
+    writers = seen.Size()
+    return map
+}
+
+fn ComposeWord(word String, writer i32, letters cells.Map<String, cells.List<cells.List<Stroke>>>, rand platform.Rand) cells.List<Stroke> {
+    const out = cells.Handles<Stroke>()
+    var x = 0.0
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(word, &i, &c) {
+        const opts = values.ValueOr<cells.List<cells.List<Stroke>>>(letters.Get(format.I32(writer) + ":" + cells.CharText(c)), cells.NullList<cells.List<Stroke>>())
+        if opts.IsNull() || opts.Size() == 0 return cells.NullList<Stroke>()
+        const pick = opts.At(rand.IntRange(0, opts.Size()))
+        var x0 = numeric.MaxReal()
+        var x1 = -numeric.MaxReal()
+        for s in pick.Items() {
+            for p in s.Points().Items() {
+                x0 = numeric.Min(x0, p.X())
+                x1 = numeric.Max(x1, p.X())
+            }
+        }
+        const dy = rand.DoubleRange(-0.04, 0.04)
+        for s2 in pick.Items() {
+            const t = NewStroke()
+            for p in s2.Points().Items() {
+                t.Points().Add(NewInkPoint((p.X() - x0 + x) * 100.0, (p.Y() + dy) * 100.0))
+            }
+            out.Add(t.Clone())
+        }
+        x += numeric.Max(x1 - x0, 0.08) + rand.DoubleRange(0.08, 0.4)
+    }
+    return out
+}
+
+fn DictionarySample(dic String, count i32, seed u32) cells.List<String> {
+    const words = cells.Texts()
+    var text Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(dic) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(values.TextFrom(got, 0))
+        break
+    }
+    match failure {
+        Some(e): {
+            return words
+        }
+        None: {}
+    }
+    const all = cells.Texts()
+    for line in cells.Split(cells.OrEmpty(text), "\n", 0).Items() {
+        if cells.Strip(line) == "" continue
+        const w = cells.Strip(cells.Split(line, "/", 0).At(0))
+        if cells.Length(w) < 3 || cells.Length(w) > 9 continue
+        var ok = true
+        for i in range(0, cells.Length(w), 1) {
+            if i32.From(values.SmallOfU8(cells.ByteAt(w, i))) < 97 || i32.From(values.SmallOfU8(cells.ByteAt(w, i))) > 122 {
+                ok = false
+            }
+        }
+        if ok {
+            all.Add(strings.Copy(w))
+        }
+    }
+    const rand = platform.NewRandWithSeed(seed)
+    while words.Size() < count && all.Size() > 0 {
+        words.Add(all.At(rand.IntRange(0, all.Size())))
+    }
+    return words
+}
+
+fn checkNetParity() void {
+    const model = HwNetFindModel()
+    if model.IsNone() {
+        skipped("missing test data")
+        return
+    }
+    const net = HwNetLoad(cells.OrEmpty(model))
+    values.Assert(!net.IsNull())
+    const path = values.JoinPath([cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures"), "handwriting", "parity.json"])
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(path + ": " + e.Message)
+        }
+        None: {}
+    }
+    var worst = 0.0
+    var n = 0
+    for node in parser.GetRoot().GetObject().GetArrayMember("samples").GetElements().Items() {
+        const o = node.GetObject()
+        const strokes = cells.Handles<Stroke>()
+        for sn in o.GetArrayMember("strokes").GetElements().Items() {
+            const arr = sn.GetArray()
+            const st = NewStroke()
+            var i u32 = 0
+            while values.AddU32(i, 1) < arr.GetLength() {
+                st.Points().Add(NewInkPoint(arr.GetDoubleElement(i), arr.GetDoubleElement(values.AddU32(i, 1))))
+                i = values.AddU32(i, 2)
+            }
+            strokes.Add(st.Clone())
+        }
+        var width = 0
+        const img = HwNetRender(strokes, &width)
+        var ink = 0.0
+        for v in img.Items() {
+            ink += v
+        }
+        values.Assert(width == values.IntOfI64(o.GetIntMember("width")))
+        values.Assert(numeric.Abs(ink - o.GetDoubleMember("ink")) < 0.5)
+        var t = 0
+        const lp = net.Forward(img, width, &t)
+        values.Assert(t == values.IntOfI64(o.GetIntMember("steps")))
+        const want = o.GetArrayMember("logprob")
+        values.Assert(want.GetLength() == values.UintOfI32(lp.Size()))
+        for i in range(0, lp.Size(), 1) {
+            worst = numeric.Max(worst, numeric.Abs(lp.At(i) - want.GetDoubleElement(values.UintOfI32(i))))
+        }
+        values.Assert(net.Greedy(lp, t) == o.GetStringMember("greedy"))
+        n += 1
+    }
+    values.Print("network parity with the training code on " + format.I32(n) + " words: largest log-probability difference " + i18n.FormatFixed(worst, 4) + "\n")
+    values.Assert(n > 0)
+    values.Assert(worst < 0.05)
+}
+
+fn checkNetUjiWords() void {
+    const r = NewHandwritingRecognizer()
+    if !r.HasNet() {
+        skipped("missing test data")
+        return
+    }
+    const dic = "/usr/share/hunspell/en_US.dic"
+    if !values.FileExists(dic) {
+        skipped("missing test data")
+        return
+    }
+    r.SetUserPath(.Some(values.JoinPath([values.TemporaryDirectory(), "notes-handwriting-net-" + format.U32(values.RandomUint()) + ".json"])))
+    r.LoadDic(dic)
+    var writers = 0
+    const letters = UjiHeldoutLetters(&writers)
+    const words = DictionarySample(dic, 300, 11)
+    const rand = platform.NewRandWithSeed(5)
+    var total = 0
+    var ok = 0
+    const timer = values.MonotonicMicros()
+    for w in words.Items() {
+        const writer = rand.IntRange(51, 61)
+        const ink = ComposeWord(w, writer, letters, rand)
+        if ink.IsNull() continue
+        total += 1
+        const got = r.Recognize(ink)
+        if values.Down(got) == w {
+            ok += 1
+        } else {
+            if total - ok <= 12 {
+                values.Print("  miss (writer " + format.I32(writer) + "): " + w + " read as " + got + "\n")
+            }
+        }
+    }
+    values.Print("UJI writers 51-60 (never seen in training), " + format.I32(total) + " dictionary words written letter by letter, " + format.I32(r.DictionarySize()) + " dictionary entries: " + i18n.FormatFixed(100.0 * f64.From(ok) / f64.From(total), 1) + "% of words read exactly, " + i18n.FormatFixed(secondsSince(timer), 1) + " s\n")
+    discard values.RemoveFile(cells.OrEmpty(r.UserPath()))
+    values.Assert(writers == 10)
+    values.Assert(total >= 250)
+    values.Assert(f64.From(ok) >= f64.From(total) * 0.85)
+}
+
+fn checkNetOnhw() void {
+    const paths = values.EnvironmentText("NOTES_ONHW_JSON")
+    const r = NewHandwritingRecognizer()
+    const baseline = !values.EnvironmentText("NOTES_ONHW_BASELINE").IsNone()
+    if paths.IsNone() || !r.HasNet() && !baseline {
+        skipped("missing test data")
+        return
+    }
+    const limit = numeric.ParseInt(cells.Or(values.EnvironmentText("NOTES_ONHW_LIMIT"), "0"))
+    const lexicon = values.EnvironmentText("NOTES_ONHW_LEXICON")
+    for path in cells.Split(cells.OrEmpty(paths), ":", 0).Items() {
+        const parser = jsondoc.NewParser()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = parser.LoadFromFile(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                panic(path + ": " + e.Message)
+            }
+            None: {}
+        }
+        const samplesValue = parser.GetRoot().GetObject().GetArrayMember("samples")
+        const rec = NewHandwritingRecognizer()
+        rec.SetUserPath(.Some(values.JoinPath([values.TemporaryDirectory(), "notes-onhw-" + format.U32(values.RandomUint()) + ".json"])))
+        const dict = cells.Texts()
+        for n in samplesValue.GetElements().Items() {
+            dict.Add(n.GetObject().GetStringMember("word"))
+        }
+        const testWords = dict.Size()
+        if !lexicon.IsNone() {
+            var text Option<String> = .None
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = values.ReadFile(cells.OrEmpty(lexicon)) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                text = .Some(values.TextFrom(got, 0))
+                for line in cells.Split(cells.OrEmpty(text), "\n", 0).Items() {
+                    if cells.Strip(line) == "" continue
+                    const w = cells.Strip(cells.Split(line, " ", 0).At(0))
+                    if w != "" {
+                        dict.Add(strings.Copy(w))
+                    }
+                }
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    panic(e.Message)
+                }
+                None: {}
+            }
+        }
+        rec.AddDictionaryWords(dict)
+        rec.SetUseNet(!baseline)
+        rec.SetUseDictionary(true)
+        var total = 0
+        var exact = 0
+        var folded = 0
+        const timer = values.MonotonicMicros()
+        for n2 in samplesValue.GetElements().Items() {
+            if limit > 0 && total >= limit break
+            const o = n2.GetObject()
+            const want = o.GetStringMember("word")
+            const strokes = cells.Handles<Stroke>()
+            for sn in o.GetArrayMember("strokes").GetElements().Items() {
+                const arr = sn.GetArray()
+                const st = NewStroke()
+                var i u32 = 0
+                while values.AddU32(i, 1) < arr.GetLength() {
+                    st.Points().Add(NewInkPoint(arr.GetDoubleElement(i), arr.GetDoubleElement(values.AddU32(i, 1))))
+                    i = values.AddU32(i, 2)
+                }
+                strokes.Add(st.Clone())
+            }
+            const cands = rec.RecognizeWordCandidates(strokes, 1, false, true)
+            const got = cands.At(0).Text() if cands.Size() > 0 else ""
+            total += 1
+            if got == want {
+                exact += 1
+            }
+            if values.Down(got) == values.Down(want) {
+                folded += 1
+            } else {
+                if total - folded <= 8 {
+                    values.Print("  miss: " + want + " read as " + got + "\n")
+                }
+            }
+        }
+        values.Print(("template recognizer, " if baseline else "") + values.BaseName(path) + ": " + format.I32(total) + " real cursive words, " + format.I32(testWords) + " test words plus " + format.I32(dict.Size() - testWords) + " lexicon entries (dictionary " + format.I32(rec.DictionarySize()) + "): exact " + i18n.FormatFixed(100.0 * f64.From(exact) / f64.From(total), 1) + "%, ignoring case " + i18n.FormatFixed(100.0 * f64.From(folded) / f64.From(total), 1) + "%, " + i18n.FormatFixed(secondsSince(timer) / f64.From(total), 2) + " s per word\n")
+        discard values.RemoveFile(cells.OrEmpty(rec.UserPath()))
+    }
+}
+
+test "notes handwriting cursive words" {
+    useHandwritingData()
+    checkCursiveWords()
+}
+
+test "notes handwriting cursive lines" {
+    useHandwritingData()
+    checkCursiveLines()
+}
+
+test "notes handwriting two lines" {
+    useHandwritingData()
+    checkTwoLines()
+}
+
+test "notes handwriting printed words" {
+    useHandwritingData()
+    checkPrintedWords()
+}
+
+test "notes handwriting dictionary" {
+    useHandwritingData()
+    checkDictionary()
+}
+
+test "notes handwriting learn" {
+    useHandwritingData()
+    checkLearn()
+}
+
+test "notes handwriting uji heldout" {
+    useHandwritingData()
+    checkUjiHeldout()
+}
+
+test "notes handwriting real" {
+    useHandwritingData()
+    checkRealHandwriting()
+}
+
+test "notes handwriting net parity" {
+    useHandwritingData()
+    checkNetParity()
+}
+
+test "notes handwriting net uji words" {
+    useHandwritingData()
+    checkNetUjiWords()
+}
+
+test "notes handwriting net onhw" {
+    useHandwritingData()
+    checkNetOnhw()
+}

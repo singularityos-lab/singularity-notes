@@ -1,0 +1,367 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct memoryRemoteData {
+    notes cells.Map<String, RemoteNote>
+    next i32
+    fetches i32
+}
+
+struct MemoryRemote implements cells.Handle<MemoryRemote> {
+    base NotesRemote
+    cell cells.Cell<memoryRemoteData>
+
+    fn Clone(self) MemoryRemote { MemoryRemote { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MemoryRemote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Notes(self) cells.Map<String, RemoteNote> { cells.Read(self.cell, fn(data memoryRemoteData) cells.Map<String, RemoteNote> { data.notes.Clone() }) }
+
+    fn SetNotes(self, value cells.Map<String, RemoteNote>) void { self.cell.Edit(fn(&data memoryRemoteData) void capture(value) { data.notes = value.Clone() }) }
+
+    fn Next(self) i32 { cells.Read(self.cell, fn(data memoryRemoteData) i32 { data.next }) }
+
+    fn SetNext(self, value i32) void { self.cell.Edit(fn(&data memoryRemoteData) void capture(value) { data.next = value }) }
+
+    fn Fetches(self) i32 { cells.Read(self.cell, fn(data memoryRemoteData) i32 { data.fetches }) }
+
+    fn SetFetches(self, value i32) void { self.cell.Edit(fn(&data memoryRemoteData) void capture(value) { data.fetches = value }) }
+
+    fn Kind(self) String {
+        return "memory"
+    }
+
+    fn NewEtag(self) String {
+        return cells.Substring(values.NewUuid(), 0, 8)
+    }
+
+    fn PutNote(self, s NoteState) RemoteNote {
+        const r = NewRemoteNote()
+        const before = self.Next()
+        self.SetNext(self.Next() + 1)
+        r.SetRemoteId(format.I32(before))
+        r.SetEtag(self.NewEtag())
+        r.SetState(s.Copy())
+        self.Notes().Set(r.RemoteId(), r.Clone())
+        return r
+    }
+
+    fn Edit(self, id String, s NoteState) void {
+        values.ValueOr<RemoteNote>(self.Notes().Get(id), NoRemoteNote()).SetState(s.Copy())
+        values.ValueOr<RemoteNote>(self.Notes().Get(id), NoRemoteNote()).SetEtag(self.NewEtag())
+    }
+
+    fn List(self, knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> {
+        const l = cells.Handles<RemoteNote>()
+        for r in self.Notes().Values().Items() {
+            const c = NewRemoteNote()
+            c.SetRemoteId(r.RemoteId())
+            c.SetEtag(r.Etag())
+            if !cells.IsText(knownEtags.Get(r.RemoteId()), r.Etag()) {
+                c.SetState(r.State().Copy())
+                self.SetFetches(self.Fetches() + 1)
+            }
+            l.Add(c.Clone())
+        }
+        return .Ok(l)
+    }
+
+    fn Create(self, localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        return .Ok(self.PutNote(stateValue))
+    }
+
+    fn Update(self, remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        const r = values.ValueOr<RemoteNote>(self.Notes().Get(remoteId), NoRemoteNote())
+        if r.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.FAILED", "gone"))
+        }
+        if r.Etag() != etag {
+            return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.CHANGED", "changed"))
+        }
+        self.Edit(remoteId, stateValue)
+        return .Ok(values.ValueOr<RemoteNote>(self.Notes().Get(remoteId), NoRemoteNote()))
+    }
+
+    fn Remove(self, remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        discard self.Notes().Unset(remoteId)
+        .Ok(true)
+    }
+}
+
+fn NoMemoryRemote() MemoryRemote { MemoryRemote { base = NoNotesRemote() cell = cells.NullCell<memoryRemoteData>() } }
+
+fn memoryRemoteFields() memoryRemoteData {
+
+    memoryRemoteData {
+        notes = cells.TextMap<RemoteNote>(fn(value RemoteNote) RemoteNote { value.Clone() })
+        next = 1
+        fetches = 0
+    }
+}
+
+fn freshMemoryRemote() MemoryRemote {
+    const cell0 = cells.NewCell(memoryRemoteFields())
+    MemoryRemote { base = NotesRemote { cell = cells.NewCell(notesRemoteFields()) sort = .MemoryRemote(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMemoryRemote() MemoryRemote {
+    const made = freshMemoryRemote()
+    made
+}
+
+fn St(content String, folder String, pinned bool) NoteState {
+    return NewNoteState(content, folder, pinned)
+}
+
+fn checkNewNotes() void {
+    const up = SyncMergeDecide(NoNoteState(), St("a", "", false), NoNoteState())
+    values.Assert(up.CreateRemote() && !up.WriteLocal())
+    const down = SyncMergeDecide(NoNoteState(), NoNoteState(), St("b", "", false))
+    values.Assert(down.WriteLocal() && !down.CreateRemote())
+    const same = SyncMergeDecide(NoNoteState(), St("c", "", false), St("c", "", false))
+    values.Assert(same.Describe() == "none")
+    const clash = SyncMergeDecide(NoNoteState(), St("mine", "", false), St("theirs", "", false))
+    values.Assert(clash.WriteLocal() && cells.IsText(clash.ConflictCopy(), "mine") && clash.Result().Content() == "theirs")
+}
+
+fn checkOneSideChanged() void {
+    const b = St("Title\nbody", "", false)
+    const l = SyncMergeDecide(b, St("Title\nbody changed", "", false), b.Copy())
+    values.Assert(l.WriteRemote() && !l.WriteLocal() && l.Result().Content() == "Title\nbody changed")
+    const r = SyncMergeDecide(b, b.Copy(), St("Title\nremote", "", false))
+    values.Assert(r.WriteLocal() && !r.WriteRemote() && r.Result().Content() == "Title\nremote")
+    const none = SyncMergeDecide(b, b.Copy(), b.Copy())
+    values.Assert(none.Describe() == "none")
+}
+
+fn checkDeletions() void {
+    const b = St("x", "", false)
+    const ld = SyncMergeDecide(b, NoNoteState(), b.Copy())
+    values.Assert(ld.DeleteRemote() && ld.Forget())
+    const rd = SyncMergeDecide(b, b.Copy(), NoNoteState())
+    values.Assert(rd.DeleteLocal() && rd.Forget())
+    const restore = SyncMergeDecide(b, NoNoteState(), St("x edited", "", false))
+    values.Assert(restore.WriteLocal() && !restore.DeleteRemote() && restore.Result().Content() == "x edited")
+    const recreate = SyncMergeDecide(b, St("x mine", "", false), NoNoteState())
+    values.Assert(recreate.CreateRemote() && !recreate.DeleteLocal())
+    const both = SyncMergeDecide(b, NoNoteState(), NoNoteState())
+    values.Assert(both.Forget() && !both.DeleteLocal() && !both.DeleteRemote())
+}
+
+fn checkRenameAndMoveMerge() void {
+    const b = St("Old title\nline two\nline three", "Inbox", false)
+    const local = St("New title\nline two\nline three", "Inbox", false)
+    const remote = St("Old title\nline two\nline three", "Archive", true)
+    const d = SyncMergeDecide(b, local, remote)
+    values.Assert(d.ConflictCopy().IsNone())
+    values.Assert(d.Result().Content() == "New title\nline two\nline three")
+    values.Assert(d.Result().Folder() == "Archive")
+    values.Assert(d.Result().Pinned())
+    values.Assert(d.WriteLocal() && d.WriteRemote())
+    const bothMoved = SyncMergeDecide(b, St(b.Content(), "Work", false), St(b.Content(), "Home", false))
+    values.Assert(bothMoved.Result().Folder() == "Home")
+}
+
+fn checkThreeWayText() void {
+    const baseText = "a\nb\nc\nd\ne"
+    values.Assert(cells.IsText(SyncMergeMergeText(baseText, "A\nb\nc\nd\ne", "a\nb\nc\nd\nE"), "A\nb\nc\nd\nE"))
+    values.Assert(cells.IsText(SyncMergeMergeText(baseText, "a\nb\nx\nc\nd\ne", "a\nb\nc\nd\ne\ny"), "a\nb\nx\nc\nd\ne\ny"))
+    values.Assert(cells.IsText(SyncMergeMergeText(baseText, "a\nc\nd\ne", "a\nb\nc\nd\nE"), "a\nc\nd\nE"))
+    values.Assert(SyncMergeMergeText(baseText, "a\nB1\nc\nd\ne", "a\nB2\nc\nd\ne").IsNone())
+    values.Assert(cells.IsText(SyncMergeMergeText(baseText, "a\nSAME\nc\nd\ne", "a\nSAME\nc\nd\ne"), "a\nSAME\nc\nd\ne"))
+    const d = SyncMergeDecide(St(baseText, "", false), St("a\nmine\nc\nd\ne", "", false), St("a\ntheirs\nc\nd\ne", "", false))
+    values.Assert(cells.IsText(d.ConflictCopy(), "a\nmine\nc\nd\ne"))
+    values.Assert(d.Result().Content() == "a\ntheirs\nc\nd\ne")
+    values.Assert(d.WriteLocal() && !d.WriteRemote())
+}
+
+fn RunSync(engine SyncEngine) SyncReport {
+    const loop = fibers.NewMainLoop()
+    const report = values.NewVar<SyncReport>(NoSyncReport(), fn(value SyncReport) SyncReport { value.Clone() })
+    const failure = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+    const engine2 = engine.Clone()
+    const report2 = report.Clone()
+    const failure3 = failure.Clone()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture($engine2, $report2, $failure3, $loop2) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const outcome = engine2.Sync(streams.NoCancellable())
+            const got = outcome else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            report2.Set(got.Clone())
+            break
+        }
+        match failure2 {
+            Some(e): {
+                failure3.Set(e.Clone())
+            }
+            None: {}
+        }
+        loop2.Quit()
+    })
+    loop.Run()
+    if !failure.Get().IsNull() {
+        panic("sync failed: " + failure.Get().Message)
+    }
+    return report.Get()
+}
+
+fn checkEngineRoundTrip() void {
+    var dir Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MakeTemporaryFolder("notes-sync-XXXXXX") else fault {
+            failure = .Some(fault)
+            break
+        }
+        dir = .Some(strings.Copy(got))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+    const store = sinty.NewNoteStore(cells.OrEmpty(dir))
+    const remote = NewMemoryRemote()
+    discard remote.PutNote(St("Shopping\n- bread", "", false))
+    const ideas = remote.PutNote(St("Ideas\nfirst", "Work", true))
+    var localNote Option<sinty.Note> = .None
+    var failure2 Option<values.Fault> = .None
+    while true {
+        localNote = store.Create("Local only\ntext", "Home")
+        break
+    }
+    match failure2 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const statePath = SyncEngineStatePathFor(store, "acct")
+    const engine = NewSyncEngine(store, remote.base, statePath)
+    const r1 = RunSync(engine)
+    values.Assert(r1.Uploaded() == 1 && r1.Downloaded() == 2)
+    values.Assert(allNotes(store).Size() == 3 && remote.Notes().Size() == 3)
+    var localIdeas Option<sinty.Note> = .None
+    const found = store.All()
+    const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+    for at in range(0, found.Len(), 1) {
+        each.Add(col.At(found, at))
+    }
+    for n in each.Items() {
+        if n.Title() == "Ideas" {
+            localIdeas = .Some(n)
+        }
+    }
+    values.Assert(!localIdeas.IsNone() && values.Must(localIdeas).Folder() == "Work" && values.Must(localIdeas).Pinned())
+    const r2 = RunSync(NewSyncEngine(store, remote.base, statePath))
+    values.Assert(r2.Describe() == "up=0 down=0 del-local=0 del-remote=0 merged=0 conflicts=0")
+    remote.Edit(ideas.RemoteId(), St("Ideas\nfirst\nsecond from server", "Work", true))
+    values.Must(localIdeas).SetBody("Ideas renamed\nfirst")
+    var failure3 Option<values.Fault> = .None
+    while true {
+        mustSave(store, localIdeas)
+        break
+    }
+    match failure3 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const r3 = RunSync(engine)
+    values.Assert(r3.Merged() == 1 && r3.Conflicts() == 0)
+    values.Assert(values.Must(store.Lookup(values.Must(localIdeas).Id())).Body() == "Ideas renamed\nfirst\nsecond from server")
+    values.Assert(values.ValueOr<RemoteNote>(remote.Notes().Get(ideas.RemoteId()), NoRemoteNote()).State().Content() == "Ideas renamed\nfirst\nsecond from server")
+    remote.Edit(ideas.RemoteId(), St("Ideas renamed\nserver wins\nsecond from server", "Work", true))
+    const mine = store.Lookup(values.Must(localIdeas).Id())
+    values.Must(mine).SetBody("Ideas renamed\nlocal wins\nsecond from server")
+    var failure4 Option<values.Fault> = .None
+    while true {
+        mustSave(store, mine)
+        break
+    }
+    match failure4 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const before = remote.Notes().Size()
+    const r4 = RunSync(engine)
+    values.Assert(r4.Conflicts() == 1)
+    values.Assert(values.Must(store.Lookup(values.Must(localIdeas).Id())).Body() == "Ideas renamed\nserver wins\nsecond from server")
+    var copyFound = false
+    const found2 = store.All()
+    const each2 = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+    for at2 in range(0, found2.Len(), 1) {
+        each2.Add(col.At(found2, at2))
+    }
+    for n2 in each2.Items() {
+        if n2.Body() == "Ideas renamed (Conflicted Copy)\nlocal wins\nsecond from server" {
+            copyFound = true
+        }
+    }
+    values.Assert(copyFound)
+    values.Assert(remote.Notes().Size() == before + 1)
+    var failure5 Option<values.Fault> = .None
+    while true {
+        discard store.Remove(values.Must(localNote).Id())
+        break
+    }
+    match failure5 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    var shoppingRemote = ""
+    for r in remote.Notes().Values().Items() {
+        if strings.StartsWith(r.State().Content(), "Shopping") {
+            shoppingRemote = r.RemoteId()
+        }
+    }
+    discard remote.Notes().Unset(shoppingRemote)
+    const localBefore = allNotes(store).Size()
+    const r5 = RunSync(engine)
+    values.Assert(r5.DeletedRemote() == 1 && r5.DeletedLocal() == 1)
+    values.Assert(allNotes(store).Size() == localBefore - 1)
+    for r6 in remote.Notes().Values().Items() {
+        values.Assert(!strings.StartsWith(r6.State().Content(), "Local only"))
+    }
+    values.Assert(remote.Notes().Size() == allNotes(store).Size())
+}
+
+test "sync new notes" { checkNewNotes() }
+
+test "sync one side changed" { checkOneSideChanged() }
+
+test "sync deletions" { checkDeletions() }
+
+test "sync rename and move" { checkRenameAndMoveMerge() }
+
+test "sync three way text" { checkThreeWayText() }
+
+test "sync engine round trip" { checkEngineRoundTrip() }

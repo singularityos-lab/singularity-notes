@@ -1,18 +1,17 @@
 package notes
 
 import sinty.cells
-import sinty.collab
 import sinty.drawing
 import sinty.fibers
 import sinty.platform
-import sinty.streams
+import sinty.textrecognition
 import sinty.values
 import std.text as strings
 
 struct ocrIndexData {
     queue cells.List<String>
     running bool
-    recognizer collab.Recognizer
+    recognizer Option<textrecognition.Recognizer>
     lastError String
     indexedEvent cells.Signal<String>
 }
@@ -36,10 +35,6 @@ struct OcrIndex implements cells.Handle<OcrIndex> {
 
     fn SetRunning(self, value bool) void { self.cell.Edit(fn(&data ocrIndexData) void capture(value) { data.running = value }) }
 
-    fn Recognizer(self) collab.Recognizer { cells.Read(self.cell, fn(data ocrIndexData) collab.Recognizer { data.recognizer.Clone() }) }
-
-    fn SetRecognizer(self, value collab.Recognizer) void { self.cell.Edit(fn(&data ocrIndexData) void capture(value) { data.recognizer = value.Clone() }) }
-
     fn LastError(self) String { cells.Read(self.cell, fn(data ocrIndexData) String { strings.Copy(data.lastError) }) }
 
     fn SetLastError(self, value String) void { self.cell.Edit(fn(&data ocrIndexData) void capture(value) { data.lastError = strings.Copy(value) }) }
@@ -58,11 +53,13 @@ struct OcrIndex implements cells.Handle<OcrIndex> {
         return self.Engine().Available()
     }
 
-    fn Engine(self) collab.Recognizer {
-        if self.Recognizer().IsNull() {
-            self.SetRecognizer(collab.RecognizerGetDefault())
-        }
-        return self.Recognizer()
+    fn Engine(self) textrecognition.Recognizer {
+        cells.Change<ocrIndexData, textrecognition.Recognizer>(self.cell, fn(&data ocrIndexData) textrecognition.Recognizer {
+            if data.recognizer.IsNone() { data.recognizer = .Some(textrecognition.DefaultRecognizer()) }
+            var shared Option<textrecognition.Recognizer> = .None
+            cells.Look(data.recognizer, fn(kept textrecognition.Recognizer) void capture(&shared) { shared = .Some(kept.Clone()) })
+            values.Must($shared)
+        })
     }
 
     fn Recognize(self, file String) Option<String> {
@@ -77,19 +74,9 @@ struct OcrIndex implements cells.Handle<OcrIndex> {
         }
         var failure Option<values.Fault> = .None
         while true {
-            var result = collab.NoRecognizedText()
-            if background {
-                const got = r.RecognizeFileInBackground(platform.FileForPath(file), streams.NoCancellable()) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                result = got.Clone()
-            } else {
-                const got = r.RecognizeFile(platform.FileForPath(file), streams.NoCancellable()) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                result = got.Clone()
+            const result = recognizeFile(r, file, background) else fault {
+                failure = .Some(fault)
+                break
             }
             const text = result.Text()
             OcrIndexStore(file, text)
@@ -121,27 +108,24 @@ struct OcrIndex implements cells.Handle<OcrIndex> {
         while true {
             var failure2 Option<values.Fault> = .None
             while true {
-                const got = r.RecognizeFile(platform.FileForPath(path), streams.NoCancellable()) else fault {
+                const result = recognizeFile(r, path, false) else fault {
                     failure2 = .Some(fault)
                     break
                 }
-                const result = got.Clone()
-                const result2 = .Some(result.Text())
                 discard values.RemoveFile(path)
-                return result2
+                return .Some(result.Text())
             }
             match failure2 {
                 Some(e): {
                     self.SetLastError(strings.Copy(e.Message))
-                    const result = .None
-                    discard values.RemoveFile(cells.OrEmpty(path))
-                    return result
+                    discard values.RemoveFile(path)
+                    return .None
                 }
                 None: {}
             }
             break
         }
-        discard values.RemoveFile(cells.OrEmpty(path))
+        discard values.RemoveFile(path)
         panic("not reached")
     }
 
@@ -181,6 +165,20 @@ struct OcrIndex implements cells.Handle<OcrIndex> {
     }
 }
 
+/// Recognizes the text of a picture while the interface keeps running.
+fn recognizeFile(recognizer textrecognition.Recognizer, file String, background bool) Result<textrecognition.RecognizedText, values.Fault> {
+    fibers.Await<Result<textrecognition.RecognizedText, values.Fault>>(fn(answer fibers.Answer<Result<textrecognition.RecognizedText, values.Fault>>) void capture(recognizer, file, background) {
+        const reply = answer.Clone()
+        const started = recognizer.RecognizeFileAsync(file, background, fn(result Result<textrecognition.RecognizedText, textrecognition.RecognitionError>) void capture($reply) {
+            match result {
+                Ok(text): reply.Give(.Ok(text.Clone()))
+                Err(problem): reply.Give(.Err(values.NewFault("GLib.IOError.NOT_SUPPORTED" if problem.Kind == .Unavailable else "GLib.IOError.FAILED", problem.Message)))
+            }
+        })
+        if !started { answer.Give(.Err(values.NewFault("GLib.IOError.FAILED", "Could not prepare the image"))) }
+    })
+}
+
 fn NoOcrIndex() OcrIndex { OcrIndex { cell = cells.NullCell<ocrIndexData>() } }
 
 fn ocrIndexFields() ocrIndexData {
@@ -188,7 +186,7 @@ fn ocrIndexFields() ocrIndexData {
     ocrIndexData {
         queue = cells.Texts()
         running = false
-        recognizer = collab.NoRecognizer()
+        recognizer = .None
         lastError = ""
         indexedEvent = cells.NewSignal<String>()
     }

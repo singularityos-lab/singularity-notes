@@ -597,13 +597,14 @@ fn hwNetForward(net hwNetData, img numeric.Floats, width i32) hwNetOutput {
         const ph = 1 if k == 2 || k == 4 else 2
         const pw = 2 if k < 2 else 1
         var channels = 0
-        const made = net.convs.At(k, fn(layer hwConv) numeric.Floats capture(a, h, w, ph, pw, &channels) {
+        if k >= net.convs.Len() return noOutput()
+        var next = numeric.NewFloats(0)
+        net.convs.Visit(k, fn(layer hwConv) void capture(a, h, w, ph, pw, &channels, &next) {
             channels = layer.cout
-            const seen = hwNetConv(a, h, w, layer)
-            if ph == 1 return seen
-            hwNetPool(seen, layer.cout, h, w, ph, pw)
-        }) else { return noOutput() }
-        a = $made
+            next = hwNetConv(a, h, w, layer)
+            if ph != 1 { next = hwNetPool(next, layer.cout, h, w, ph, pw) }
+        })
+        a = $next
         h = h / ph
         w = w / pw
         if k == 4 && channels * h != net.projIn return noOutput()
@@ -626,12 +627,12 @@ fn hwNetForward(net hwNetData, img numeric.Floats, width i32) hwNetOutput {
     var k = 0
     while k + 1 < net.lstm.Len() {
         var hidden = 0
-        const made = net.lstm.At(k, fn(ahead hwLstm) numeric.Floats capture(net, seq, steps, k, &hidden) {
+        var both = numeric.NewFloats(0)
+        net.lstm.Visit(k, fn(ahead hwLstm) void capture(net, seq, steps, k, &hidden, &both) {
             hidden = ahead.hidden
-            const both = net.lstm.At(k + 1, fn(back hwLstm) numeric.Floats capture(ahead, seq, steps) { hwNetBoth(ahead, back, seq, steps) }) else { numeric.NewFloats(0) }
-            both
-        }) else { return noOutput() }
-        seq = $made
+            net.lstm.Visit(k + 1, fn(back hwLstm) void capture(ahead, seq, steps, &both) { both = hwNetBoth(ahead, back, seq, steps) })
+        })
+        seq = $both
         dim = 2 * hidden
         k += 2
     }
@@ -906,5 +907,5 @@ fn NewHwLexicon() HwLexicon {
     data.first.Set(0, -1)
     data.next.Set(0, -1)
     data.word.Set(0, -1)
-    HwLexicon { cell = cells.NewCell(data) }
+    HwLexicon { cell = cells.NewCell($data) }
 }

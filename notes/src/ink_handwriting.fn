@@ -1449,7 +1449,7 @@ struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
             return result
         }
         if self.NoteWords().Size() > 0 {
-            for c in self.Rank(ink, self.NoteWords(), top, self.NoteWords().Size()).Items() {
+            for c in self.Rank(ink, self.NoteWords().Keys(), top, self.NoteWords().Size()).Items() {
                 c.SetScore(c.Score() * HandwritingRecognizerNotePrior())
                 result.Add(c.Clone())
             }
@@ -2150,7 +2150,7 @@ struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
             o.SetArrayMember("data", d)
             arr.AddObjectElement(o)
         }
-        const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Array)
         node.SetArray(arr)
         jsondoc.ToString(node, false)
     }
@@ -2216,14 +2216,14 @@ fn readOrder(order recognizerOrder) String {
         const count = values.IntOfF64(order.strokes.At(at))
         const stroke = NewStroke()
         for k in range(0, count, 1) { stroke.Points().Add(NewInkPoint(order.strokes.At(at + 1 + 2 * k), order.strokes.At(at + 2 + 2 * k))) }
-        strokes.Add(stroke)
+        strokes.Add($stroke)
         at += 1 + 2 * count
     }
     var recognizer = apartRecognizer.With(fn(value HandwritingRecognizer) HandwritingRecognizer { value.Clone() })
     if recognizer.IsNull() {
         recognizer = NewHandwritingRecognizer()
         const kept = recognizer.Clone()
-        apartRecognizer.Edit(fn(&value HandwritingRecognizer) void capture($kept) { value = kept })
+        apartRecognizer.Edit(fn(&value HandwritingRecognizer) void capture(kept) { value = kept.Clone() })
     }
     recognizer.follow(order)
     recognizer.Recognize(strokes)
@@ -2251,12 +2251,14 @@ fn recognizeApart($order recognizerOrder) String {
     var pending Option<recognizerOrder> = .Some($order)
     const ticket = lastReading.Edit(fn(&value u64) u64 {
         value += 1
-        value
+        value + 0
     })
     fibers.Await<String>(fn(answer fibers.Answer<String>) void capture(ticket, &pending) {
         readingAnswers.With(fn(value cells.List<readingAnswer>) void capture(ticket, answer) { value.Add(readingAnswer { ticket = ticket answer = answer.Clone() }) })
-        const order = replace pending with .None else { return }
-        reading.With(fn(thread readingThread) void capture($order, ticket) { thread.pool.Start(spawn readApart($order, sit.GetUiDispatcher(), ticket)) })
+        reading.With(fn(thread readingThread) void capture(&pending, ticket) {
+            const order = replace pending with .None else { return }
+            thread.pool.Start(spawn readApart($order, sit.GetUiDispatcher(), ticket))
+        })
     })
 }
 
@@ -3555,7 +3557,7 @@ fn HandwritingRecognizerSynthesize(text String, font String, size f64, slant f64
         }
         const traced = HandwritingRecognizerGlyphTrace(cells.CharText(c), font, size)
         if traced.IsNull() continue
-        const ox = f64.From(pos.X) / f64.From(1024)
+        const ox = values.RealOfI64(pos.X) / 1024.0
         const oy = f64.From(baseline - traced.Baseline())
         const strokes = cells.Handles<Stroke>()
         for t in traced.Strokes().Items() {

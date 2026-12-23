@@ -143,7 +143,7 @@ struct NotesTextView implements cells.Handle<NotesTextView> {
             snapshot.Save()
             snapshot.Translate(f64.From(r.X + 3), ly + 1.0)
             const white = parsedColor("#ffffff")
-            snapshot.AppendLayout(layout, white)
+            layout.AppendTo(snapshot, white)
             snapshot.Restore()
         }
     }
@@ -168,7 +168,7 @@ fn NewNotesTextView() NotesTextView {
     const drawn = made.Clone()
     sit.TextViewOnSnapshotLayer(base, fn(layer sit.TextViewLayer, snapshot sit.Snapshot) void capture($drawn) { drawn.snapshotLayer(layer, snapshot) })
     const room = sit.NewAdjustment(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    base.SetHadjustment(.Some(room))
+    base.SetHadjustment(room)
     const sized = made.Clone()
     discard room.OnChanged(fn() void capture($sized) { sized.sizeAllocated(sized.base().GetWidth()) })
     made
@@ -526,6 +526,12 @@ struct richEditorData {
     pageCutRequestedEvent cells.Signal<bool>
 }
 
+/// A line with its line break.
+struct LineSpan {
+    Start sit.TextIter
+    End sit.TextIter
+}
+
 struct RichEditor implements cells.Handle<RichEditor> {
     cell cells.Cell<richEditorData>
 
@@ -807,7 +813,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const root = windowOf(self.View().base())
         if !root.IsNone() {
             const f = values.Must(root).GetFocus()
-            if !f.IsNone() && !f.Same(self.View()) && values.Must(f).IsAncestor(self.View().base()) {
+            if !f.IsNone() && !isWidget(f, self.View().base()) && values.Must(f).IsAncestor(self.View().base()) {
                 discard self.View().base().GrabFocus()
             }
         }
@@ -819,7 +825,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             if a.GetDeleted() continue
             const each = values.Shared<sit.WidgetRef>(a.GetWidgets(), fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
             for w in each.Items() {
-                if w.GetParent().Same(self.View()) {
+                if isWidget(w.GetParent(), self.View().base()) {
                     self.View().base().Remove(w)
                 }
             }
@@ -873,7 +879,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const line = sit.TextIterLine(end)
         if b.Kind().IsObject() {
             const obj = self.CreateObject(b)
-            self.InsertObjectAnchor(&end, obj)
+            end = self.InsertObjectAnchor(end, obj)
             if b.Anchor() != "" {
                 self.SetLineAnchor(line, b.Anchor())
             }
@@ -881,11 +887,11 @@ struct RichEditor implements cells.Handle<RichEditor> {
         }
         for t in b.Tags().Items() {
             end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
-            self.InsertChip(&end, t)
+            end = self.InsertChip(end, t)
         }
         end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
         if b.Kind() == BlockKind.Check {
-            self.InsertCheckAnchor(&end, b.Checked())
+            end = self.InsertCheckAnchor(end, b.Checked())
         } else {
             if b.Kind() == BlockKind.Bullet {
                 const offset = sit.TextIterOffset(end)
@@ -986,7 +992,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             tag.SetRgbaProperty("foreground-rgba", RichEditorRgba(valueValue))
         }
         if kind == "bg" {
-            const c = RichEditorRgba("#ffe066" if valueValue == "yellow" else strings.Copy(valueValue))
+            var c = RichEditorRgba("#ffe066" if valueValue == "yellow" else strings.Copy(valueValue))
             c.Alpha = 0.75
             tag.SetRgbaProperty("background-rgba", c)
         }
@@ -1010,7 +1016,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         return tag2
     }
 
-    fn InsertCheckAnchor(self, &at sit.TextIter, active bool) void {
+    fn InsertCheckAnchor(self, at sit.TextIter, active bool) sit.TextIter {
         const anchor = sit.TextBufferCreateChildAnchor(self.Buffer(), at)
         const check = sit.NewCheckButton()
         check.SetActive(active)
@@ -1023,12 +1029,11 @@ struct RichEditor implements cells.Handle<RichEditor> {
         })
         self.View().base().AddChildAtAnchor(check, anchor)
         self.Checks().Set(anchor, check)
-        at = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
-        const step = sit.TextIterForwardChar(at)
-        at = step.At
+        const step = sit.TextIterForwardChar(sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor))
+        step.At
     }
 
-    fn InsertChip(self, &at sit.TextIter, tagId String) void {
+    fn InsertChip(self, at sit.TextIter, tagId String) sit.TextIter {
         const anchor = sit.TextBufferCreateChildAnchor(self.Buffer(), at)
         const def = TagCatalogGetDefault().Lookup(tagId)
         const img = sit.NewImageFromIconName(def.Icon())
@@ -1055,9 +1060,8 @@ struct RichEditor implements cells.Handle<RichEditor> {
             sit.TextBufferPlaceCursor(owner3.Buffer(), it)
         })
         img.AddController(click)
-        at = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
-        const step = sit.TextIterForwardChar(at)
-        at = step.At
+        const step = sit.TextIterForwardChar(sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor))
+        step.At
     }
 
     fn RemoveChip(self, anchor sit.TextChildAnchor) void {
@@ -1117,7 +1121,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         return obj
     }
 
-    fn InsertObjectAnchor(self, &at sit.TextIter, obj NoteObject) void {
+    fn InsertObjectAnchor(self, at sit.TextIter, obj NoteObject) sit.TextIter {
         const anchor = sit.TextBufferCreateChildAnchor(self.Buffer(), at)
         self.View().base().AddChildAtAnchor(obj.base(), anchor)
         self.Objects().Set(anchor, obj.Clone())
@@ -1125,9 +1129,8 @@ struct RichEditor implements cells.Handle<RichEditor> {
         discard obj.OnRemoveRequested(fn() void capture($owner, anchor) {
             owner.RemoveObject(anchor)
         })
-        at = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
-        const step = sit.TextIterForwardChar(at)
-        at = step.At
+        const step = sit.TextIterForwardChar(sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor))
+        step.At
     }
 
     fn RemoveObject(self, anchor sit.TextChildAnchor) void {
@@ -1163,9 +1166,9 @@ struct RichEditor implements cells.Handle<RichEditor> {
         return it
     }
 
-    fn LineRange(self, line i32, &start sit.TextIter, &end sit.TextIter) void {
-        start = self.LineIter(line)
-        end = start
+    fn LineRange(self, line i32) LineSpan {
+        const start = self.LineIter(line)
+        var end = start
         if !sit.TextIterEndsLine(end) {
             const step = sit.TextIterForwardToLineEnd(end)
             end = step.At
@@ -1174,6 +1177,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             const step = sit.TextIterForwardChar(end)
             end = step.At
         }
+        LineSpan { Start = start End = end }
     }
 
     fn ReadLineStyle(self, line i32) LineStyle {
@@ -1198,9 +1202,9 @@ struct RichEditor implements cells.Handle<RichEditor> {
     }
 
     fn ApplyLineStyle(self, line i32, st LineStyle) void {
-        var start = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-        var end = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-        self.LineRange(line, &start, &end)
+        const around = self.LineRange(line)
+        const start = around.Start
+        const end = around.End
         for i in range(1, 6 + 1, 1) {
             sit.TextBufferRemoveTag(self.Buffer(), self.TagH().At(i - 1), start, end)
         }
@@ -1228,7 +1232,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
     }
 
     fn ChipCount(self, line i32) i32 {
-        const it = self.LineIter(line)
+        var it = self.LineIter(line)
         var n = 0
         while !sit.TextIterEndsLine(it) {
             const a = sit.TextIterChildAnchor(it)
@@ -1242,7 +1246,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
 
     fn LineTags(self, line i32) cells.List<String> {
         const list = cells.Texts()
-        const it = self.LineIter(line)
+        var it = self.LineIter(line)
         while !sit.TextIterEndsLine(it) {
             const a = sit.TextIterChildAnchor(it)
             if a.IsNone() || !self.Chips().Has(values.Must(a)) break
@@ -1255,7 +1259,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
 
     fn ListKind(self, line i32, &prefixLen i32) BlockKind {
         const chipn = self.ChipCount(line)
-        const it = self.LineIter(line)
+        var it = self.LineIter(line)
         const step = sinty.TextIterMoved(it, chipn)
         it = step.At
         prefixLen = chipn
@@ -1297,14 +1301,14 @@ struct RichEditor implements cells.Handle<RichEditor> {
 
     fn inserted(self, pos sit.TextIter, text String) void {
         if self.Loading() || self.InternalEdit() return
-        const start = pos
+        var start = pos
         const step = sinty.TextIterMoved(start, -cells.CharCount(text))
         start = step.At
         const first = sit.TextIterLine(start)
         const last = sit.TextIterLine(pos)
         const posOffset = sit.TextIterOffset(pos)
         const startOffset = sit.TextIterOffset(start)
-        const before = start
+        var before = start
         const step2 = sit.TextIterBackwardChar(before)
         before = step2.At
         const hasBefore = step2.Done && sit.TextIterLine(before) == first
@@ -1324,9 +1328,9 @@ struct RichEditor implements cells.Handle<RichEditor> {
         }
         if text != "\n" {
             for key in self.Typing().Keys().Items() {
-                const t2 = self.TypingTag(key)
-                if !t2.IsNone() {
-                    sit.TextBufferApplyTag(self.Buffer(), t2, start, pos)
+                match self.TypingTag(key) {
+                    Some(t2): { sit.TextBufferApplyTag(self.Buffer(), t2, start, pos) }
+                    None: {}
                 }
             }
             if self.InDoneLine(first) {
@@ -1342,7 +1346,6 @@ struct RichEditor implements cells.Handle<RichEditor> {
         if last > first {
             self.SetPendingStyle(NoLineStyle())
         }
-        pos = sit.TextBufferIterAtOffset(self.Buffer(), posOffset)
         if text == "[" && startOffset > 0 {
             const prev = sit.TextBufferIterAtOffset(self.Buffer(), startOffset - 1)
             if sit.TextIterChar(prev) == 91 {
@@ -1365,7 +1368,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
     fn InDoneLine(self, line i32) bool {
         var n = 0
         if self.ListKind(line, &n) != BlockKind.Check return false
-        const it = self.LineIter(line)
+        var it = self.LineIter(line)
         const step = sinty.TextIterMoved(it, self.ChipCount(line))
         it = step.At
         const a = sit.TextIterChildAnchor(it)
@@ -1421,11 +1424,11 @@ struct RichEditor implements cells.Handle<RichEditor> {
     }
 
     fn TagKey(self, t sit.TextTag) Option<String> {
-        if t.Same(self.TagBold()) return .Some("bold")
-        if t.Same(self.TagItalic()) return .Some("italic")
-        if t.Same(self.TagUnderline()) return .Some("underline")
-        if t.Same(self.TagStrike()) return .Some("strike")
-        if t.Same(self.TagMono()) return .Some("mono")
+        if t.Identity() == self.TagBold().Identity() return .Some("bold")
+        if t.Identity() == self.TagItalic().Identity() return .Some("italic")
+        if t.Identity() == self.TagUnderline().Identity() return .Some("underline")
+        if t.Identity() == self.TagStrike().Identity() return .Some("strike")
+        if t.Identity() == self.TagMono().Identity() return .Some("mono")
         if RichEditorIsStyleTag(t) return .Some(t.GetName())
         return .None
     }
@@ -1457,8 +1460,8 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const a = selection.Start
         const b = selection.End
         if selection.Any {
-            const t = self.TypingTag(key)
-            return !t.IsNone() && sinty.TextIterHasTag(a, t)
+            const t = self.TypingTag(key) else { return false }
+            return sinty.TextIterHasTag(a, t)
         }
         return self.Typing().Has(key)
     }
@@ -1572,9 +1575,9 @@ struct RichEditor implements cells.Handle<RichEditor> {
     }
 
     fn MarkValue(self, map cells.Map<sit.TextMark, String>, line i32) Option<String> {
-        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-        self.LineRange(line, &s, &e)
+        const around = self.LineRange(line)
+        const s = around.Start
+        const e = around.End
         var found Option<String> = .None
         var best = 2147483647
         for key in map.Keys().Items() {
@@ -1645,7 +1648,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             b = NewBlock(kind)
             b.SetIndent(st.Indent())
             if kind == BlockKind.Check {
-                const it = self.LineIter(line)
+                var it = self.LineIter(line)
                 const step = sinty.TextIterMoved(it, self.ChipCount(line))
                 it = step.At
                 const a = sit.TextIterChildAnchor(it)
@@ -1672,11 +1675,11 @@ struct RichEditor implements cells.Handle<RichEditor> {
         if !anchor.IsNone() {
             b.SetAnchor(cells.OrEmpty(anchor))
         }
-        const it = self.LineIter(line)
+        var it = self.LineIter(line)
         const step = sinty.TextIterMoved(it, plen)
         it = step.At
         if b.Kind() == BlockKind.Code {
-            const e = it
+            var e = it
             if !sit.TextIterEndsLine(e) {
                 const step2 = sit.TextIterForwardToLineEnd(e)
                 e = step2.At
@@ -1693,7 +1696,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
     }
 
     fn CollectSpans(self, b Block, from sit.TextIter, stop i32) void {
-        const it = from
+        var it = from
         const sb = cells.NewWriter()
         var cur = NoSpan()
         while !sit.TextIterEndsLine(it) && !sit.TextIterIsEnd(it) && (stop < 0 || sit.TextIterLineOffset(it) < stop) {
@@ -1724,18 +1727,18 @@ struct RichEditor implements cells.Handle<RichEditor> {
         var plen = 0
         discard self.ListKind(line, &plen)
         const start = self.LineIter(line)
-        const end = start
+        var end = start
         if !sit.TextIterEndsLine(end) {
             const step = sit.TextIterForwardToLineEnd(end)
             end = step.At
         }
         const lineEnd = sit.TextIterLineOffset(end)
         if from <= plen && (to < 0 || to >= lineEnd) return b
-        const it = self.LineIter(line)
+        var it = self.LineIter(line)
         const step = sinty.TextIterMoved(it, numeric.MaxInt(plen, from))
         it = step.At
         if b.Kind() == BlockKind.Code {
-            const e = it
+            var e = it
             if to >= 0 && to < lineEnd {
                 e = sit.TextIterSetLineOffset(e, to)
             } else {
@@ -1908,7 +1911,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         self.Load(RichTextRender(all))
         self.SetTrailingNewline(tn)
         if cursorBlock >= 0 && cursorBlock < self.Buffer().GetLineCount() {
-            const it = self.LineIter(cursorBlock)
+            var it = self.LineIter(cursorBlock)
             if !sit.TextIterEndsLine(it) {
                 const step = sit.TextIterForwardToLineEnd(it)
                 it = step.At
@@ -1938,8 +1941,9 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const clipboard = self.View().base().GetClipboard()
         const handler3 = handler.Clone()
         const owner2 = self.Clone()
-        fibers.Start(fn() void capture(clipboard, $handler3, $owner2, mime) {
-            const data = appcore.ClipboardBytes(clipboard, mime) else fault {
+        const wanted = strings.Copy(mime)
+        fibers.Start(fn() void capture(clipboard, $handler3, $owner2, $wanted) {
+            const data = appcore.ClipboardBytes(clipboard, wanted) else fault {
                 discard fault
                 owner2.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't read the clipboard"))
                 return
@@ -1952,19 +1956,19 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const s = NewSpan("", false, false, "")
         const each = values.Shared<sit.TextTag>(sit.TextIterTags(it), fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
         for t in each.Items() {
-            if t.Same(self.TagBold()) {
+            if t.Identity() == self.TagBold().Identity() {
                 s.SetBold(true)
             } else {
-                if t.Same(self.TagItalic()) {
+                if t.Identity() == self.TagItalic().Identity() {
                     s.SetItalic(true)
                 } else {
-                    if t.Same(self.TagUnderline()) {
+                    if t.Identity() == self.TagUnderline().Identity() {
                         s.SetUnderline(true)
                     } else {
-                        if t.Same(self.TagStrike()) {
+                        if t.Identity() == self.TagStrike().Identity() {
                             s.SetStrike(true)
                         } else {
-                            if t.Same(self.TagMono()) {
+                            if t.Identity() == self.TagMono().Identity() {
                                 s.SetCode(true)
                             } else {
                                 if self.LinkTags().Has(t) {
@@ -2194,7 +2198,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const objLine = sit.TextIterLine(at)
         self.ApplyLineStyle(objLine, NewLineStyle())
         const obj = self.CreateObject(b)
-        self.InsertObjectAnchor(&at, obj)
+        at = self.InsertObjectAnchor(at, obj)
         if sit.TextIterIsEnd(at) || sit.TextIterEndsLine(at) && sit.TextIterLine(at) == self.Buffer().GetLineCount() - 1 {
             const offset = sit.TextIterOffset(at)
             const inserted = "\n"
@@ -2274,7 +2278,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
     fn FocusBeforeObject(self, obj NoteObject) void {
         const l = self.ObjectLine(obj)
         if l <= 0 return
-        const it = self.LineIter(l - 1)
+        var it = self.LineIter(l - 1)
         if !sit.TextIterEndsLine(it) {
             const step = sit.TextIterForwardToLineEnd(it)
             it = step.At
@@ -2372,7 +2376,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
                 if self.ListKind(line, &plen) != BlockKind.Paragraph {
                     self.RemoveListPrefix(line)
                 } else {
-                    const a = self.LineIter(line)
+                    var a = self.LineIter(line)
                     const step = sinty.TextIterMoved(a, prefix - 1)
                     a = step.At
                     const anchor = sit.TextIterChildAnchor(a)
@@ -2429,12 +2433,12 @@ struct RichEditor implements cells.Handle<RichEditor> {
             }
             return false
         }
-        const lineEnd = cursor
+        var lineEnd = cursor
         if !sit.TextIterEndsLine(lineEnd) {
             const step = sit.TextIterForwardToLineEnd(lineEnd)
             lineEnd = step.At
         }
-        const start = self.LineIter(line)
+        var start = self.LineIter(line)
         const step = sinty.TextIterMoved(start, prefix)
         start = step.At
         if cells.Strip(boundedText(self.Buffer(), start, lineEnd)) == "" && sit.TextIterOffset(start) >= sit.TextIterOffset(cursor) - 0 {
@@ -2454,7 +2458,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const nl = sit.TextIterLine(cursor)
         self.SetInternalEdit(true)
         if kind == BlockKind.Check {
-            self.InsertCheckAnchor(&cursor, false)
+            cursor = self.InsertCheckAnchor(cursor, false)
         } else {
             if kind == BlockKind.Bullet {
                 const offset2 = sit.TextIterOffset(cursor)
@@ -2471,7 +2475,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             }
         }
         const rs = self.LineIter(nl)
-        const re = rs
+        var re = rs
         if !sit.TextIterEndsLine(re) {
             const step2 = sit.TextIterForwardToLineEnd(re)
             re = step2.At
@@ -2510,9 +2514,9 @@ struct RichEditor implements cells.Handle<RichEditor> {
         sit.TextBufferDeleteRange(self.Buffer(), start, end)
         start = sit.TextBufferIterAtOffset(self.Buffer(), offset)
         end = sit.TextBufferIterAtOffset(self.Buffer(), offset)
-        var ls = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-        var le = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-        self.LineRange(line, &ls, &le)
+        const around = self.LineRange(line)
+        const ls = around.Start
+        const le = around.End
         sit.TextBufferRemoveTag(self.Buffer(), self.TagDone(), ls, le)
         self.ApplyLineStyle(line, st)
         self.SetInternalEdit(false)
@@ -2559,7 +2563,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             const step = sinty.TextIterMoved(at, self.ChipCount(l))
             at = step.At
             if kind == BlockKind.Check {
-                self.InsertCheckAnchor(&at, false)
+                at = self.InsertCheckAnchor(at, false)
             } else {
                 if kind == BlockKind.Bullet {
                     const offset = sit.TextIterOffset(at)
@@ -2681,8 +2685,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
     }
 
     fn ApplyInline(self, key String, on bool) void {
-        const tag = self.TypingTag(key)
-        if tag.IsNone() return
+        const tag = self.TypingTag(key) else { return }
         const selection = sinty.TextSelection(self.Buffer())
         const a = selection.Start
         const b = selection.End
@@ -2760,7 +2763,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const b = selection.End
         if selection.Any {
             for t in self.AllInlineTags().Items() {
-                if !self.LinkTags().Has(t) && !t.Same(self.TagDone()) {
+                if !self.LinkTags().Has(t) && t.Identity() != self.TagDone().Identity() {
                     sit.TextBufferRemoveTag(self.Buffer(), t, a, b)
                 }
             }
@@ -2789,7 +2792,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             if !self.ObjectAtLine(l).IsNull() continue
             const tags = self.LineTags(l)
             if remove {
-                const it = self.LineIter(l)
+                var it = self.LineIter(l)
                 for i in range(0, tags.Size(), 1) {
                     const a = sit.TextIterChildAnchor(it)
                     if !a.IsNone() && cells.IsText(self.Chips().Get(values.Must(a)), tagId) {
@@ -2807,7 +2810,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
                     var at = self.LineIter(l)
                     const step = sinty.TextIterMoved(at, tags.Size())
                     at = step.At
-                    self.InsertChip(&at, tagId)
+                    at = self.InsertChip(at, tagId)
                     self.ApplyLineStyle(l, st)
                 }
             }
@@ -2844,12 +2847,12 @@ struct RichEditor implements cells.Handle<RichEditor> {
     fn OnCheckToggled(self, anchor sit.TextChildAnchor, check sit.CheckButton) void {
         if anchor.GetDeleted() return
         var start = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
-        const end = start
+        var end = start
         if !sit.TextIterEndsLine(end) {
             const step = sit.TextIterForwardToLineEnd(end)
             end = step.At
         }
-        const textStart = start
+        var textStart = start
         const step = sit.TextIterForwardChar(textStart)
         textStart = step.At
         if check.GetActive() {
@@ -2928,7 +2931,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             const text = cells.Strip(label) if cells.Strip(label) != "" else strings.Copy(h)
             self.SetInternalEdit(true)
             const offset = sit.TextIterOffset(a)
-            const inserted = text
+            const inserted = strings.Copy(text)
             sit.TextBufferInsertAt(self.Buffer(), a, inserted)
             a = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
             self.SetInternalEdit(false)
@@ -2967,7 +2970,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         const it = self.LineIter(line)
         sit.TextBufferPlaceCursor(self.Buffer(), it)
         discard self.View().base().GrabFocus()
-        discard self.View().base().ScrollToIter(it, 0.1, true, 0.0, 0.3)
+        discard sit.TextViewScrollToIter(self.View().base(), it, 0.1, true, 0.0, 0.3)
     }
 
     fn CurrentLine(self) i32 {
@@ -3048,7 +3051,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         e = sit.TextBufferIterAtOffset(self.Buffer(), self.FindEnds().At(self.FindIndex()))
         sit.TextBufferApplyTag(self.Buffer(), self.TagFindCurrent(), s, e)
         sit.TextBufferSelectRange(self.Buffer(), s, e)
-        discard self.View().base().ScrollToIter(s, 0.1, true, 0.0, 0.3)
+        discard sit.TextViewScrollToIter(self.View().base(), s, 0.1, true, 0.0, 0.3)
         return self.FindIndex()
     }
 
@@ -3061,7 +3064,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
         s = sit.TextBufferIterAtOffset(self.Buffer(), offset)
         e = sit.TextBufferIterAtOffset(self.Buffer(), offset)
         const offset2 = sit.TextIterOffset(s)
-        const inserted = replacement
+        const inserted = strings.Copy(replacement)
         sit.TextBufferInsertAt(self.Buffer(), s, inserted)
         s = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
         return 1
@@ -3077,7 +3080,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
             s = sit.TextBufferIterAtOffset(self.Buffer(), offset)
             e = sit.TextBufferIterAtOffset(self.Buffer(), offset)
             const offset2 = sit.TextIterOffset(s)
-            const inserted = replacement
+            const inserted = strings.Copy(replacement)
             sit.TextBufferInsertAt(self.Buffer(), s, inserted)
             s = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
         }
@@ -3092,19 +3095,19 @@ struct RichEditor implements cells.Handle<RichEditor> {
         sit.TextBufferRemoveTag(self.Buffer(), self.TagPlay(), s, e)
         for l in lines.Items() {
             if l < 0 || l >= self.Buffer().GetLineCount() continue
-            var a = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-            var b = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
-            self.LineRange(l, &a, &b)
+            const around = self.LineRange(l)
+            const a = around.Start
+            const b = around.End
             sit.TextBufferApplyTag(self.Buffer(), self.TagPlay(), a, b)
         }
     }
 
     fn LineText(self, line i32) String {
         if line < 0 || line >= self.Buffer().GetLineCount() return ""
-        const a = self.LineIter(line)
+        var a = self.LineIter(line)
         const step = sinty.TextIterMoved(a, self.PrefixLength(line))
         a = step.At
-        const b = a
+        var b = a
         if !sit.TextIterEndsLine(b) {
             const step2 = sit.TextIterForwardToLineEnd(b)
             b = step2.At
@@ -3127,7 +3130,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
     fn InsertPlain(self, text String) void {
         var c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
         const offset = sit.TextIterOffset(c)
-        const inserted = text
+        const inserted = strings.Copy(text)
         sit.TextBufferInsertAt(self.Buffer(), c, inserted)
         c = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
         discard self.View().base().GrabFocus()
@@ -3156,12 +3159,12 @@ fn richEditorFields() richEditorData {
         tagFind = .None
         tagFindCurrent = .None
         tagPlay = .None
-        linkTags = cells.NewMap<sit.TextTag, String>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { left.Same(right) }, fn(value sit.TextTag) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
-        checks = cells.NewMap<sit.TextChildAnchor, sit.CheckButton>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Same(right) }, fn(value sit.TextChildAnchor) u64 { value.Id() }, fn(value sit.CheckButton) sit.CheckButton { value })
-        chips = cells.NewMap<sit.TextChildAnchor, String>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Same(right) }, fn(value sit.TextChildAnchor) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
-        objects = cells.NewMap<sit.TextChildAnchor, NoteObject>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Same(right) }, fn(value sit.TextChildAnchor) u64 { value.Id() }, fn(value NoteObject) NoteObject { value.Clone() })
-        anchorMarks = cells.NewMap<sit.TextMark, String>(fn(value sit.TextMark) sit.TextMark { value }, fn(left sit.TextMark, right sit.TextMark) bool { left.Same(right) }, fn(value sit.TextMark) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
-        langMarks = cells.NewMap<sit.TextMark, String>(fn(value sit.TextMark) sit.TextMark { value }, fn(left sit.TextMark, right sit.TextMark) bool { left.Same(right) }, fn(value sit.TextMark) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        linkTags = cells.NewMap<sit.TextTag, String>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { left.Identity() == right.Identity() }, fn(value sit.TextTag) u64 { value.Identity() }, fn(value String) String { strings.Copy(value) })
+        checks = cells.NewMap<sit.TextChildAnchor, sit.CheckButton>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Identity() == right.Identity() }, fn(value sit.TextChildAnchor) u64 { value.Identity() }, fn(value sit.CheckButton) sit.CheckButton { value })
+        chips = cells.NewMap<sit.TextChildAnchor, String>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Identity() == right.Identity() }, fn(value sit.TextChildAnchor) u64 { value.Identity() }, fn(value String) String { strings.Copy(value) })
+        objects = cells.NewMap<sit.TextChildAnchor, NoteObject>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Identity() == right.Identity() }, fn(value sit.TextChildAnchor) u64 { value.Identity() }, fn(value NoteObject) NoteObject { value.Clone() })
+        anchorMarks = cells.NewMap<sit.TextMark, String>(fn(value sit.TextMark) sit.TextMark { value }, fn(left sit.TextMark, right sit.TextMark) bool { left.Identity() == right.Identity() }, fn(value sit.TextMark) u64 { value.Identity() }, fn(value String) String { strings.Copy(value) })
+        langMarks = cells.NewMap<sit.TextMark, String>(fn(value sit.TextMark) sit.TextMark { value }, fn(left sit.TextMark, right sit.TextMark) bool { left.Identity() == right.Identity() }, fn(value sit.TextMark) u64 { value.Identity() }, fn(value String) String { strings.Copy(value) })
         loading = false
         internalEdit = false
         pendingStyle = NoLineStyle()
@@ -3284,10 +3287,10 @@ fn NewRichEditor(margin i32) RichEditor {
     discard made.Buffer().OnChanged(fn() void capture($owner2) { owner2.bufferChanged() })
     const owner3 = made.Clone()
     discard made.Buffer().OnMarkSet(fn(loc sit.TextIter, mark sit.TextMark) void capture($owner3) {
-        if mark.Same(owner3.Buffer().GetInsert()) {
+        if mark.Identity() == owner3.Buffer().GetInsert().Identity() {
             owner3.View().base().SetCursorVisible(true)
         }
-        if mark.Same(owner3.Buffer().GetInsert()) && !owner3.Loading() {
+        if mark.Identity() == owner3.Buffer().GetInsert().Identity() && !owner3.Loading() {
             owner3.SyncTyping()
             owner3.EmitCursorMoved()
         }
@@ -3388,10 +3391,9 @@ fn NewRichEditor(margin i32) RichEditor {
     const drop = sit.NewDropTarget(sit.ContentTypeFileList(), sit.DragActionCopy())
     const owner13 = made.Clone()
     discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner13) {
-        const list = valueValue
         const it = owner13.iterAt(x, y) else { sit.TextBufferEndIter(owner13.Buffer()) }
         sit.TextBufferPlaceCursor(owner13.Buffer(), it)
-        for f in appcore.FilesOf(list).Items() {
+        for f in appcore.FilesOf(valueValue).Items() {
             owner13.InsertFile(f)
         }
         return true

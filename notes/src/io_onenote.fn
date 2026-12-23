@@ -1768,7 +1768,7 @@ struct OnePackageReader implements cells.Handle<OnePackageReader> {
     fn Element(self, id String, typeValue u64) OneStreamObject {
         const e = values.ValueOr<OneStreamObject>(self.Elements().Get(id), NoOneStreamObject())
         const t = values.ValueOr<u64>(self.ElementTypes().Get(id), 0)
-        return e.Clone() if !e.IsNull() && !values.IsGap(t) && t == typeValue else NoOneStreamObject()
+        return e.Clone() if !e.IsNull() && t == typeValue else NoOneStreamObject()
     }
 
     fn ReadCell(self, manifestId String) Result<OneSpace, values.Fault> {
@@ -3124,7 +3124,7 @@ fn OneNoteImporterImportData(data values.Octets, store sinty.NoteStore, folder S
     }
     const list = cells.Handles<ImportedNote>()
     for page in pages.Items() {
-        const note = values.Must(store.Create("", folder))
+        const note = createNote(store, "", folder) else fault { return .Err(fault) }
         const imported = NewImportedNote()
         imported.SetTitle(page.Title())
         const got2 = OneNoteImporterRender(page, store.Dir(), note.Id()) else fault { return .Err(fault) }
@@ -3138,10 +3138,12 @@ fn OneNoteImporterImportData(data values.Octets, store sinty.NoteStore, folder S
         if imported.Created() > 0 {
             note.SetCreated(imported.Created())
         }
-        discard store.Save(note.Clone(), false)
+        const saved = saveNote(store, note, false) else fault { return .Err(fault) }
+        discard saved
         if imported.Modified() > 0 {
             note.SetModified(imported.Modified())
-            discard store.Save(note.Clone(), false)
+            const saved2 = saveNote(store, note, false) else fault { return .Err(fault) }
+            discard saved2
         }
         list.Add(imported.Clone())
     }

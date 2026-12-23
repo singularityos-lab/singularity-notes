@@ -72,9 +72,9 @@ struct NotesApp implements cells.Handle<NotesApp> {
 
     fn HasStore(self) bool { cells.Read(self.cell, fn(data notesAppData) bool { data.store.IsSome() }) }
 
-    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data notesAppData) sinty.NoteStore { values.Must(data.store) }) }
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data notesAppData) sinty.NoteStore { values.Must(cells.Kept(data.store)) }) }
 
-    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.store = .Some(value) }) }
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.store = .Some(value.Clone()) }) }
 
     fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data notesAppData) appcore.Settings { data.settings.Clone() }) }
 
@@ -121,7 +121,7 @@ struct NotesApp implements cells.Handle<NotesApp> {
         self.Host().AddIcons("singularity-notes/icons")
         const provider = sit.NewCssProvider()
         provider.LoadFromString(NotesAppCss() + NoteRowStyle())
-        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), provider, values.UintOfI32(sit.StyleProviderPriorityUser() + 1))
+        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), provider, sit.StyleProviderPriorityUser() + 1)
         if gio.SchemaInstalled("dev.sinty.notes") { self.SetSettings(appcore.NewSettings("dev.sinty.notes")) }
         self.SetStore(sinty.DefaultNoteStore())
         self.SetCollab(NewNotesCollab(self))
@@ -336,7 +336,7 @@ struct NotesApp implements cells.Handle<NotesApp> {
             const placeholderId = values.NewTextVar("")
             const n = w.CreatePage("", "", 0, 0.0)
             if n.IsNone() return
-            placeholderId.Set(values.Must(n).Id())
+            placeholderId.Set(keptNote(n).Id())
             w.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Clipping the page…")))
             const t2 = strings.Copy(t)
             const owner = self.Clone()
@@ -353,10 +353,10 @@ struct NotesApp implements cells.Handle<NotesApp> {
                     const got2 = got.Clone()
                     const note = owner.Store().Lookup(placeholderId2.Get())
                     if note.IsNone() return
-                    const d = PageDocParse(values.Must(note).Body())
+                    const d = PageDocParse(keptNote(note).Body())
                     d.SetTitle(got2.Title())
                     d.SetBody(got2.Body())
-                    const c = values.Must(note).Copy()
+                    const c = keptNote(note).Copy()
                     c.SetBody(d.Serialize())
                     const kept = saveNote(owner.Store(), c, true) else fault {
                         failure = .Some(fault)
@@ -369,12 +369,12 @@ struct NotesApp implements cells.Handle<NotesApp> {
                     Some(e): {
                         const note = owner.Store().Lookup(placeholderId2.Get())
                         if !note.IsNone() {
-                            const d = PageDocParse(values.Must(note).Body())
+                            const d = PageDocParse(keptNote(note).Body())
                             d.SetTitle(strings.Copy(t2))
                             const link = NewBlock(BlockKind.Paragraph)
                             link.Add(NewSpan(t2, false, false, values.Replaced(values.Replaced(t2, " ", "%20"), ")", "%29")))
                             d.SetBody(RichTextRenderBlock(link, 1))
-                            const c = values.Must(note).Copy()
+                            const c = keptNote(note).Copy()
                             c.SetBody(d.Serialize())
                             discard owner.Store().Save(c.Clone(), true)
                             w2.ShowNote(placeholderId2.Get())
@@ -414,7 +414,7 @@ struct NotesApp implements cells.Handle<NotesApp> {
             var failure Option<values.Fault> = .None
             while true {
                 if ImporterSupported(path) && uris.Size() == 1 && !strings.EndsWith(values.Down(path), ".txt") {
-                    const gone = storeDone(self.Store().Remove(values.Must(n).Id())) else fault {
+                    const gone = storeDone(self.Store().Remove(keptNote(n).Id())) else fault {
                         failure = .Some(fault)
                         break
                     }
@@ -441,7 +441,7 @@ struct NotesApp implements cells.Handle<NotesApp> {
                     })
                     return
                 }
-                const got = AttachmentsImportFile(self.Store().Dir(), values.Must(n).Id(), f, .None) else fault {
+                const got = AttachmentsImportFile(self.Store().Dir(), keptNote(n).Id(), f, .None) else fault {
                     failure = .Some(fault)
                     break
                 }
@@ -452,7 +452,7 @@ struct NotesApp implements cells.Handle<NotesApp> {
                     sb.Append("[" + RichTextEscape(cells.Or(f.GetBasename(), "")) + "](" + rel + ")\n")
                     if AttachmentsIsPdf(path) {
                         var page = 1
-                        const got2 = AttachmentsPdfPrintout(self.Store().Dir(), values.Must(n).Id(), values.JoinPath([self.Store().Dir(), strings.Copy(rel)]), 110.0) else fault {
+                        const got2 = AttachmentsPdfPrintout(self.Store().Dir(), keptNote(n).Id(), values.JoinPath([self.Store().Dir(), strings.Copy(rel)]), 110.0) else fault {
                             failure = .Some(fault)
                             break
                         }
@@ -473,16 +473,16 @@ struct NotesApp implements cells.Handle<NotesApp> {
             }
         }
         if sb.Len() == 0 {
-            discard self.Store().Remove(values.Must(n).Id())
+            discard self.Store().Remove(keptNote(n).Id())
             return
         }
         const d = NewPageDoc()
         d.SetTitle(strings.Copy(title))
         d.SetBody(sb.Text())
-        const c = values.Must(n).Copy()
+        const c = keptNote(n).Copy()
         c.SetBody(d.Serialize())
         discard self.Store().Save(c.Clone(), true)
-        self.Window().ShowNote(values.Must(n).Id())
+        self.Window().ShowNote(keptNote(n).Id())
     }
 
     fn ShowWindow(self) sit.Window {
@@ -589,8 +589,8 @@ struct NotesState implements sinty.AppState<NotesState> {
     folder String
 
     fn Startup(&self, host sinty.AppHost) void {
-        self.notes = exportObject(host, "/dev/sinty/notes/Notes", NotesBusXml(), "dev.sinty.Notes1", notesCode())
-        self.collab = exportObject(host, "/dev/sinty/notes/Collab", NoteCollabBusXml(), "dev.sinty.Collab.Note1", collabCode())
+        self.notes = exportObject(host, "/dev/sinty/notes/Notes", notesBusXml(), "dev.sinty.Notes1", notesCode())
+        self.collab = exportObject(host, "/dev/sinty/notes/Collab", noteCollabBusXml(), "dev.sinty.Collab.Note1", collabCode())
         NotesIntentsInstall(self.app)
         self.app.Startup()
     }
@@ -627,8 +627,8 @@ struct NotesState implements sinty.AppState<NotesState> {
 
     fn Message(&self, code u64, $item Option<sinty.EventItem>) void {
         const found = item else { return }
-        if code == notesCode() { NotesBusAnswer(self.app, sinty.CallOf($found)) } else {
-            if code == collabCode() { NoteCollabBusAnswer(self.app, sinty.CallOf($found)) }
+        if code == notesCode() { answerNotesBus(NewNotesBus(self.app), sinty.CallOf($found)) } else {
+            if code == collabCode() { answerNoteCollabBus(NewNoteCollabBus(self.app), sinty.CallOf($found)) }
         }
     }
 

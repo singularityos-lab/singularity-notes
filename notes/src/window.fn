@@ -6,7 +6,6 @@ import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
-import sinty.jsondoc
 import sinty.numeric
 import sinty.platform
 import sinty.printing
@@ -78,12 +77,12 @@ struct notesWindowData {
     countLabel Option<sit.Label>
     page PageView
     ribbon Ribbon
-    ribbonSwitcher sinty.Switcher
+    ribbonSwitcher Option<sinty.Switcher>
     search Option<sinty.SearchBubble>
     pinBubble Option<sit.Button>
     pageMenuBubble Option<sit.Button>
     deleteBubble Option<sit.Button>
-    animator sinty.ListAnimator
+    animator Option<sinty.ListAnimator>
     tagSummary TagSummary
     trashDetail Option<sit.Box>
     trashTitle Option<sit.Label>
@@ -126,9 +125,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn SetApp(self, value NotesApp) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.app = value.Clone() }) }
 
-    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data notesWindowData) sinty.NoteStore { values.Must(data.store) }) }
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data notesWindowData) sinty.NoteStore { values.Must(cells.Kept(data.store)) }) }
 
-    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.store = .Some(value) }) }
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.store = .Some(value.Clone()) }) }
 
     fn Sidebar(self) sinty.AppSidebar { cells.Read(self.cell, fn(data notesWindowData) sinty.AppSidebar { values.Must(data.sidebar) }) }
 
@@ -170,9 +169,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn SetRibbon(self, value Ribbon) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.ribbon = value.Clone() }) }
 
-    fn RibbonSwitcher(self) sinty.Switcher { cells.Read(self.cell, fn(data notesWindowData) sinty.Switcher { data.ribbonSwitcher.Clone() }) }
+    fn RibbonSwitcher(self) sinty.Switcher { cells.Read(self.cell, fn(data notesWindowData) sinty.Switcher { values.Must(cells.Peek<sinty.Switcher, Option<sinty.Switcher>>(data.ribbonSwitcher, .None, fn(kept sinty.Switcher) Option<sinty.Switcher> { .Some(kept.Clone()) })) }) }
 
-    fn SetRibbonSwitcher(self, value sinty.Switcher) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.ribbonSwitcher = value.Clone() }) }
+    fn SetRibbonSwitcher(self, value sinty.Switcher) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.ribbonSwitcher = .Some(value.Clone()) }) }
 
     fn Search(self) sinty.SearchBubble { cells.Read(self.cell, fn(data notesWindowData) sinty.SearchBubble { values.Must(data.search) }) }
 
@@ -190,9 +189,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn SetDeleteBubble(self, value sit.Button) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.deleteBubble = .Some(value) }) }
 
-    fn Animator(self) sinty.ListAnimator { cells.Read(self.cell, fn(data notesWindowData) sinty.ListAnimator { data.animator }) }
+    fn Animator(self) sinty.ListAnimator { cells.Read(self.cell, fn(data notesWindowData) sinty.ListAnimator { values.Must(data.animator) }) }
 
-    fn SetAnimator(self, value sinty.ListAnimator) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.animator = value }) }
+    fn SetAnimator(self, value sinty.ListAnimator) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.animator = .Some(value) }) }
 
     fn TagSummary(self) TagSummary { cells.Read(self.cell, fn(data notesWindowData) TagSummary { data.tagSummary.Clone() }) }
 
@@ -226,9 +225,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn SetCurrentId(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.currentId = strings.Copy(value) }) }
 
-    fn Editing(self) Option<sinty.Note> { cells.Read(self.cell, fn(data notesWindowData) Option<sinty.Note> { data.editing.Clone() }) }
+    fn Editing(self) Option<sinty.Note> { cells.Read(self.cell, fn(data notesWindowData) Option<sinty.Note> { cells.Kept(data.editing) }) }
 
-    fn SetEditing(self, value Option<sinty.Note>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.editing = value.Clone() }) }
+    fn SetEditing(self, value Option<sinty.Note>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.editing = cells.Kept(value) }) }
 
     fn RefreshSource(self) u32 { cells.Read(self.cell, fn(data notesWindowData) u32 { data.refreshSource }) }
 
@@ -312,7 +311,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn BuildWelcome(self) sit.WidgetRef {
         const wp = sinty.NewWelcomePage("", "", "")
-        wp.SetAppIconName("dev.sinty.notes")
+        wp.SetIconName("dev.sinty.notes")
         wp.SetTitle(i18n.TrIn("singularity-notes", "Notes"))
         wp.SetSubtitle(i18n.TrIn("singularity-notes", "Notebooks for ideas, lists, drawings and recordings, kept in sync with your accounts"))
         const owner = self.Clone()
@@ -331,7 +330,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         wp.AddAction("singularity-account-nextcloud", i18n.TrIn("singularity-notes", "Sync with an Account"), i18n.TrIn("singularity-notes", "Nextcloud Notes or a WebDAV folder from Online Accounts"), fn() void capture($owner4) {
             owner4.OpenAccounts()
         })
-        return wp.AsWidget()
+        return wp.Root.AsWidget()
     }
 
     fn BuildMain(self) sit.WidgetRef {
@@ -444,7 +443,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         discard self.Page().OnDateChanged(fn(t i64) void capture($owner13) {
             const n = owner13.Store().Lookup(owner13.CurrentId())
             if n.IsNone() return
-            const c = values.Must(n).Copy()
+            const c = keptNote(n).Copy()
             c.SetCreated(t)
             owner13.Save(c, false)
             owner13.SetEditing(.Some(c.Copy()))
@@ -643,9 +642,17 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         self.base().AddCommand("sync-now", fn() void capture($syncNow) { syncNow.App().Sync().SyncNow() })
         const accountsRun = self.Clone()
         self.base().AddCommand("accounts", fn() void capture($accountsRun) { accountsRun.OpenAccounts() })
-        const chosen = sit.NewSimpleActionStateful("sync-with", .Some("s"), sinty.VariantText(""))
+        const chosen = sit.NewSimpleActionStateful("sync-with", .Some("s"), appcore.VariantString("").Value())
         const syncWith = self.Clone()
-        discard chosen.OnActivate(fn(value Option<gvariant.Variant>) void capture($syncWith) { syncWith.OnSyncWith(appcore.VariantFrom(value).GetString()) })
+        discard chosen.OnActivate(fn(value Option<gvariant.Variant>) void capture($syncWith) {
+            match value {
+                Some(given): {
+                    const account = sinty.VariantFromFoundation(given) else { return }
+                    syncWith.OnSyncWith(account.Text())
+                }
+                None: {}
+            }
+        })
         match self.base().Window.AsApplicationWindow() {
             Some(window): { window.AddAction(chosen) }
             None: {}
@@ -670,7 +677,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     fn CurrentParent(self) String {
         const f = self.ViewFolder()
         if f == "" return ""
-        const tree = self.App().Notebooks().Tree(self.Store().Folders())
+        const tree = self.App().Notebooks().Tree(values.PlainList(self.Store().Folders()))
         const node = self.FindNode(tree, f)
         if !node.IsNull() && node.Kind() == FolderKind.Section return NotebooksParentOf(f)
         return f
@@ -688,7 +695,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     /// Shows the account that the notes follow as the state of its action.
     fn followSyncAction(self, account String) void {
         match self.SyncAction() {
-            Some(followed): { followed.SetState(sinty.VariantText(account)) }
+            Some(followed): { followed.SetState(appcore.VariantString(account).Value()) }
             None: {}
         }
     }
@@ -716,17 +723,17 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn MoveNoteTo(self, id String, folder String) void {
         const n = self.Store().Lookup(id)
-        if n.IsNone() || values.Must(n).Folder() == folder return
+        if n.IsNone() || keptNote(n).Folder() == folder return
         if !self.App().Locks().IsUnlocked(folder) {
             self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Unlock the section first")))
             return
         }
-        const plain = self.PlainBody(values.Must(n))
-        const kids = self.ChildrenOf(values.Must(n))
-        if SectionLocksIsLockedBody(values.Must(n).Body()) {
-            self.App().LockedFiles().Unprotect(values.Must(n).Folder(), values.Must(n).Id(), plain)
+        const plain = self.PlainBody(keptNote(n))
+        const kids = self.ChildrenOf(keptNote(n))
+        if SectionLocksIsLockedBody(keptNote(n).Body()) {
+            self.App().LockedFiles().Unprotect(keptNote(n).Folder(), keptNote(n).Id(), plain)
         }
-        const c = values.Must(n).Copy()
+        const c = keptNote(n).Copy()
         c.SetFolder(folder)
         const d = PageDocParse(plain)
         d.Meta().SetLevel(0)
@@ -812,7 +819,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         discard self.AddViewRow(NotesWindowTrash(), "user-trash-symbolic", i18n.TrIn("singularity-notes", "Recycle Bin"), self.App().Trash().Items().Size(), 0)
         const notebooksLabel = sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-notes", "Notebooks"))
         self.Sidebar().Content.Append(notebooksLabel)
-        const tree = self.App().Notebooks().Tree(self.Store().Folders())
+        const tree = self.App().Notebooks().Tree(values.PlainList(self.Store().Folders()))
         for node in tree.Items() {
             self.AddFolderRows(node)
         }
@@ -822,7 +829,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             owner.NewFolder(FolderKind.Notebook, "")
         })
         const owner6 = self.Clone()
-        MenusOnSecondary(add.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner6) {
+        MenusOnSecondary(add.Button.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner6) {
             const owner2 = owner6.Clone()
             m.AddItem(i18n.TrIn("singularity-notes", "New Notebook"), "accessories-dictionary-symbolic", fn() void capture($owner2) {
                 owner2.NewFolder(FolderKind.Notebook, "")
@@ -841,7 +848,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             })
         }))
         self.Sidebar().Content.Append(add.Button)
-        const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+        const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionMove())
         const owner7 = self.Clone()
         discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner7) {
             const s = v.GetString()
@@ -920,7 +927,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         discard click.OnPressed(fn(n i32, x f64, y f64) void capture(row, $node3, $owner2) {
             const owner = owner2.Clone()
             const node2 = node3.Clone()
-            MenusPopup(row.AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void capture($owner, $node2) {
+            MenusPopup(row.Button.AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void capture($owner, $node2) {
                 owner.FolderMenu(m, node2)
             }))
         })
@@ -929,10 +936,10 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         drag.SetActions(sit.DragActionMove())
         const node4 = node.Clone()
         discard drag.OnPrepare(fn(valueValue f64, valueValue2 f64) Option<sit.ContentProvider> capture($node4) {
-            .Some(sit.NewContentProviderForValue("folder:" + node4.Path()))
+            .Some(sit.NewContentProviderForValue(sit.ContentValueOfString("folder:" + node4.Path())))
         })
         row.Button.AddController(drag)
-        const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+        const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionMove())
         const node5 = node.Clone()
         const owner3 = self.Clone()
         discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($node5, $owner3, row) {
@@ -965,7 +972,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     }
 
     fn SiblingsOf(self, parent String) cells.List<String> {
-        const tree = self.App().Notebooks().Tree(self.Store().Folders())
+        const tree = self.App().Notebooks().Tree(values.PlainList(self.Store().Folders()))
         var nodes = tree.Clone()
         if parent != "" {
             const p = self.FindNode(tree, parent)
@@ -1066,7 +1073,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 owner2.MoveFolder(path3, "", -1)
             })
         }
-        for target in self.AllContainers(self.App().Notebooks().Tree(self.Store().Folders())).Items() {
+        for target in self.AllContainers(self.App().Notebooks().Tree(values.PlainList(self.Store().Folders()))).Items() {
             if target.Path() == path || strings.StartsWith(target.Path(), path + "/") || target.Path() == NotebooksParentOf(path) continue
             const t = target.Path()
             const owner2 = self.Clone()
@@ -1169,7 +1176,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     fn AllSections(self, nodes cells.List<FolderNode>) cells.List<FolderNode> {
         const list = cells.Handles<FolderNode>()
         const found = nodes.Clone()
-        for n in (found.Clone() if !found.IsNull() else self.App().Notebooks().Tree(self.Store().Folders())).Items() {
+        for n in (found.Clone() if !found.IsNull() else self.App().Notebooks().Tree(values.PlainList(self.Store().Folders()))).Items() {
             if n.Kind() == FolderKind.Section {
                 list.Add(n.Clone())
             }
@@ -1181,11 +1188,11 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     fn BuildSyncMenu(self, menu sit.Menu) void {
         const targets = sit.NewMenu()
         const off = sit.NewMenuItem(.Some(i18n.TrIn("singularity-notes", "Keep Notes on This Computer")), .None)
-        off.SetActionAndTargetValue(.Some("win.sync-with"), .Some(appcore.VariantString("")))
+        off.SetActionAndTargetValue(.Some("win.sync-with"), .Some(appcore.VariantString("").Value()))
         targets.AppendItem(off)
         for a in self.App().Sync().Accounts().Items() {
             const item = sit.NewMenuItem(.Some(i18n.Fill1(i18n.TrIn("singularity-notes", "Sync with %s"), a.DisplayName())), .None)
-            item.SetActionAndTargetValue(.Some("win.sync-with"), .Some(appcore.VariantString(a.Id())))
+            item.SetActionAndTargetValue(.Some("win.sync-with"), .Some(appcore.VariantString(a.Id()).Value()))
             targets.AppendItem(item)
         }
         menu.AppendSection(.Some(i18n.TrIn("singularity-notes", "Sync")), targets)
@@ -1215,7 +1222,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             popover.Popup()
         })
         self.UpdateSyncRow()
-        return values.Must(self.SyncRow())
+        return values.Must(self.SyncRow()).Button.AsWidget()
     }
 
     fn UpdateSyncRow(self) void {
@@ -1285,7 +1292,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             owner.SelectView(id2)
         })
         if id == NotesWindowTrash() {
-            const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+            const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionMove())
             const owner2 = self.Clone()
             discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner2) {
                 const s = v.GetString()
@@ -1296,7 +1303,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             })
             row.Button.AddController(drop)
             const owner4 = self.Clone()
-            MenusOnSecondary(row.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner4) {
+            MenusOnSecondary(row.Button.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner4) {
                 const owner3 = owner4.Clone()
                 m.AddItem(i18n.TrIn("singularity-notes", "Empty Recycle Bin"), "user-trash-symbolic", fn() void capture($owner3) {
                     owner3.ConfirmEmptyTrash()
@@ -1304,7 +1311,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             }))
         }
         if id == NotesWindowQuick() {
-            const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+            const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionMove())
             const owner2 = self.Clone()
             discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner2) {
                 const s = v.GetString()
@@ -1363,7 +1370,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         if !self.Editing().IsNone() {
             const cur = self.Store().Lookup(values.Must(self.Editing()).Id())
             if !cur.IsNone() {
-                self.SetEditing(.Some(values.Must(cur).Copy()))
+                self.SetEditing(.Some(keptNote(cur).Copy()))
             }
         }
         self.QueueRefresh()
@@ -1373,7 +1380,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const accounts = cells.NewList<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() }, fn(left sinty.Account, right sinty.Account) bool { false })
         for a in self.App().Sync().Accounts().Items() {
             if a.HasCapability(sinty.AccountsCapability.Files) && !a.GetEndpoint("webdav").IsNone() {
-                accounts.Add(a)
+                accounts.Add(a.Clone())
             }
         }
         if accounts.Size() == 0 {
@@ -1606,7 +1613,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const list = noteList()
         for n in allNotes(self.Store()).Items() {
             if n.Folder() == path || strings.StartsWith(n.Folder(), path + "/") {
-                list.Add(n)
+                list.Add(n.Clone())
             }
         }
         return list
@@ -1635,7 +1642,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             if !owner.Editing().IsNone() {
                 const cur = owner.Store().Lookup(values.Must(owner.Editing()).Id())
                 if !cur.IsNone() {
-                    owner.SetEditing(.Some(values.Must(cur).Copy()))
+                    owner.SetEditing(.Some(keptNote(cur).Copy()))
                 }
             }
             owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "The section is protected")))
@@ -1743,7 +1750,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const l = noteList()
         for n in allNotes(self.Store()).Items() {
             if n.Folder() == folder {
-                l.Add(n)
+                l.Add(n.Clone())
             }
         }
         return self.Ordered(l)
@@ -1793,7 +1800,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                     }
                 }
                 if ok {
-                    l.Add(n)
+                    l.Add(n.Clone())
                 }
             }
             return l
@@ -1802,21 +1809,21 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             const l = noteList()
             for n in allNotes(self.Store()).Items() {
                 if n.Pinned() {
-                    l.Add(n)
+                    l.Add(n.Clone())
                 }
             }
             return l
         }
         if self.View() == NotesWindowQuick() return self.SectionPages("")
-        if self.View() == NotesWindowAll() return self.Store().All()
+        if self.View() == NotesWindowAll() return allNotes(self.Store())
         const f = self.ViewFolder()
-        if f == "" return self.Store().All()
+        if f == "" return allNotes(self.Store())
         const direct = self.SectionPages(f)
         if direct.Size() > 0 || !self.HasChildFolders(f) return direct
         const l = noteList()
         for n in allNotes(self.Store()).Items() {
             if strings.StartsWith(n.Folder(), f + "/") {
-                l.Add(n)
+                l.Add(n.Clone())
             }
         }
         return l
@@ -1881,7 +1888,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 }
             }
             if !sel.IsNull() {
-                self.List().SelectRow(.Some(sel.base()))
+                self.List().SelectRow(sel.base())
             }
             self.ShowEmptyOrList(items.Size(), "user-trash-symbolic", i18n.TrIn("singularity-notes", "The Recycle Bin Is Empty"), i18n.TrIn("singularity-notes", "Deleted pages stay here for 60 days"))
             self.UpdateBubbles()
@@ -1955,9 +1962,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 const note = owner3.Store().Lookup(nid3)
                 if !note.IsNone() {
                     const owner2 = owner3.Clone()
-                    const note2 = note.Clone()
+                    const note2 = cells.Kept(note)
                     MenusPopup(row2.base().AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void capture($owner2, $note2) {
-                        owner2.PageMenu(m, values.Must(note2))
+                        owner2.PageMenu(m, keptNote(note2))
                     }))
                 }
             })
@@ -1968,7 +1975,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             }
         }
         if !selected.IsNull() {
-            self.List().SelectRow(values.Must(selected.Clone()))
+            self.List().SelectRow(selected.base())
         }
         if notes.Size() == 0 {
             if self.Query() != "" {
@@ -2014,10 +2021,10 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const id = row.Note().Id()
         const id2 = strings.Copy(id)
         discard drag.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($id2) {
-            .Some(sit.NewContentProviderForValue("page:" + id2))
+            .Some(sit.NewContentProviderForValue(sit.ContentValueOfString("page:" + id2)))
         })
         row.base().AddController(drag)
-        const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+        const drop = sit.NewDropTarget(sit.ContentTypeString(), sit.DragActionMove())
         const owner = self.Clone()
         const id3 = strings.Copy(id)
         const row2 = row.Clone()
@@ -2070,15 +2077,15 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const target = self.Store().Lookup(targetId)
         if src.IsNone() || target.IsNone() return
         self.Page().Flush()
-        if values.Must(src).Folder() != values.Must(target).Folder() {
-            self.MoveNoteTo(srcId, values.Must(target).Folder())
+        if keptNote(src).Folder() != keptNote(target).Folder() {
+            self.MoveNoteTo(srcId, keptNote(target).Folder())
         }
         src = self.Store().Lookup(srcId)
         const pages = noteList()
-        pages.AddAll(self.SectionPages(values.Must(target).Folder()))
+        pages.AddAll(self.SectionPages(keptNote(target).Folder()))
         const moving = noteList()
-        moving.Add(values.Must(src))
-        moving.AddAll(self.ChildrenOf(values.Must(src)))
+        moving.Add(keptNote(src))
+        moving.AddAll(self.ChildrenOf(keptNote(src)))
         for m in moving.Items() {
             var i = 0
             while i < pages.Size() {
@@ -2105,10 +2112,10 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 insertAt += 1
             }
         }
-        const baseLevel = self.LevelOf(values.Must(src))
-        var newLevel = numeric.MinInt(2, self.LevelOf(values.Must(target)) + 1) if asSub else self.LevelOf(values.Must(target))
+        const baseLevel = self.LevelOf(keptNote(src))
+        var newLevel = numeric.MinInt(2, self.LevelOf(keptNote(target)) + 1) if asSub else self.LevelOf(keptNote(target))
         if !after && !asSub {
-            newLevel = self.LevelOf(values.Must(target))
+            newLevel = self.LevelOf(keptNote(target))
         }
         const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
         for m2 in moving.Items() {
@@ -2124,16 +2131,16 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     fn MovePage(self, delta i32) void {
         const n = self.Store().Lookup(self.CurrentId())
         if n.IsNone() return
-        const pages = self.SectionPages(values.Must(n).Folder())
+        const pages = self.SectionPages(keptNote(n).Folder())
         var idx = -1
         for i in range(0, pages.Size(), 1) {
-            if pages.At(i).Id() == values.Must(n).Id() {
+            if pages.At(i).Id() == keptNote(n).Id() {
                 idx = i
             }
         }
         const target = idx + delta
         if idx < 0 || target < 0 || target >= pages.Size() return
-        self.DropPage(values.Must(n).Id(), pages.At(target).Id(), delta > 0, false)
+        self.DropPage(keptNote(n).Id(), pages.At(target).Id(), delta > 0, false)
     }
 
     fn ChangeLevel(self, delta i32) void {
@@ -2141,21 +2148,21 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         if n.IsNone() return
         self.Page().Flush()
         n = self.Store().Lookup(self.CurrentId())
-        const pages = self.SectionPages(values.Must(n).Folder())
+        const pages = self.SectionPages(keptNote(n).Folder())
         var idx = -1
         for i in range(0, pages.Size(), 1) {
-            if pages.At(i).Id() == values.Must(n).Id() {
+            if pages.At(i).Id() == keptNote(n).Id() {
                 idx = i
             }
         }
         if idx < 0 return
-        const level = self.LevelOf(values.Must(n))
+        const level = self.LevelOf(keptNote(n))
         const max = numeric.MinInt(2, self.LevelOf(pages.At(idx - 1)) + 1) if idx > 0 else 0
         const want = numeric.ClampInt(level + delta, 0, max)
         if want == level return
         const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
-        levels.Set(values.Must(n).Id(), want)
-        for c in self.ChildrenOf(values.Must(n)).Items() {
+        levels.Set(keptNote(n).Id(), want)
+        for c in self.ChildrenOf(keptNote(n)).Items() {
             levels.Set(c.Id(), numeric.ClampInt(self.LevelOf(c) + (want - level), 0, 2))
         }
         self.WriteOrder(pages, levels)
@@ -2170,8 +2177,8 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         self.PageMenuBubble().SetVisible(shown)
         self.DeleteBubble().SetVisible(shown)
         self.RibbonSwitcher().Root.SetVisible(shown)
-        self.PinBubble().SetTooltipText(i18n.TrIn("singularity-notes", "Unpin Page") if !n.IsNone() && values.Must(n).Pinned() else i18n.TrIn("singularity-notes", "Pin Page"))
-        if !n.IsNone() && values.Must(n).Pinned() {
+        self.PinBubble().SetTooltipText(i18n.TrIn("singularity-notes", "Unpin Page") if !n.IsNone() && keptNote(n).Pinned() else i18n.TrIn("singularity-notes", "Pin Page"))
+        if !n.IsNone() && keptNote(n).Pinned() {
             self.PinBubble().AddCssClass("notes-pinned")
         } else {
             self.PinBubble().RemoveCssClass("notes-pinned")
@@ -2182,7 +2189,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         if self.View() == NotesWindowTrash() {
             const row = NoteRowOf(self.List().GetRowAtIndex(0))
             if !row.IsNull() {
-                self.List().SelectRow(.Some(row.base()))
+                self.List().SelectRow(row.base())
             } else {
                 self.SetSelectedTrash("")
                 self.EditorStack().SetVisibleChildName("nothing")
@@ -2215,49 +2222,49 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         if !self.LiveClient().IsNull() && id != self.LiveNote() {
             self.LeaveLive(true)
         }
-        if !self.Readable(values.Must(n)) {
-            self.AskUnlock(values.Must(n).Folder())
+        if !self.Readable(keptNote(n)) {
+            self.AskUnlock(keptNote(n).Folder())
             return
         }
         self.Page().Flush()
         self.SetCurrentId(strings.Copy(id))
-        self.SetEditing(.Some(values.Must(n).Copy()))
+        self.SetEditing(.Some(keptNote(n).Copy()))
         if !self.App().Settings().IsNull() {
             discard self.App().Settings().SetString("last-note", id)
         }
-        const pb = self.PlainBody(values.Must(n))
-        if SectionLocksIsLockedBody(values.Must(n).Body()) {
-            self.App().LockedFiles().Prepare(values.Must(n).Folder(), values.Must(n).Id(), pb)
+        const pb = self.PlainBody(keptNote(n))
+        if SectionLocksIsLockedBody(keptNote(n).Body()) {
+            self.App().LockedFiles().Prepare(keptNote(n).Folder(), keptNote(n).Id(), pb)
             self.Page().SetNotesDir(self.App().LockedFiles().Root())
         } else {
             self.Page().SetNotesDir(self.Store().Dir())
         }
-        self.Page().Load(id, pb, values.Must(n).Created())
+        self.Page().Load(id, pb, keptNote(n).Created())
         const focusNow = self.base().Window.GetFocus()
         if !focusNow.IsNone() && values.Must(focusNow).IsAncestor(self.Page().base()) && !(!values.Must(focusNow).AsTextView().IsNone()) {
             self.Page().FocusStart()
         }
         self.EditorStack().SetVisibleChildName("editor")
         self.Page().base().SetOpacity(0.0)
-        discard sinty.Tween(self.Page(), "opacity", 1.0, sinty.Duration.Small, sinty.Curve.Enter)
+        discard sinty.Tween(sinty.WidgetProperties(self.Page().base()), "opacity", 1.0, sinty.DurationMs(.Small), sinty.Curve.Enter)
         var i = 0
         while true {
             const row = NoteRowOf(self.List().GetRowAtIndex(i))
             if row.IsNull() break
             if row.Note().Id() == id {
                 if !NoteRowOf(self.List().GetSelectedRow()).Same(row) {
-                    self.List().SelectRow(.Some(row.base()))
+                    self.List().SelectRow(row.base())
                 }
                 break
             }
             i += 1
         }
-        if !SectionLocksIsLockedBody(values.Must(n).Body()) && (self.App().Settings().IsNull() || self.App().Settings().GetBoolean("recognize-images")) {
-            OcrIndexGetDefault().IndexNote(self.Store().Dir(), values.Must(n).Id(), values.Must(n).Body())
+        if !SectionLocksIsLockedBody(keptNote(n).Body()) && (self.App().Settings().IsNull() || self.App().Settings().GetBoolean("recognize-images")) {
+            OcrIndexGetDefault().IndexNote(self.Store().Dir(), keptNote(n).Id(), keptNote(n).Body())
         }
-        self.App().Locks().Touch(values.Must(n).Folder())
-        self.App().Sync().SetCurrentPage(values.Must(n).Id())
-        self.App().Sync().SetCurrentFolder(values.Must(n).Folder())
+        self.App().Locks().Touch(keptNote(n).Folder())
+        self.App().Sync().SetCurrentPage(keptNote(n).Id())
+        self.App().Sync().SetCurrentFolder(keptNote(n).Folder())
         self.UpdatePresence()
         self.UpdateBubbles()
     }
@@ -2292,11 +2299,11 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Open a page to start a live session")))
             return
         }
-        if SectionLocksIsLockedBody(values.Must(n).Body()) {
+        if SectionLocksIsLockedBody(keptNote(n).Body()) {
             self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Pages in password-protected sections cannot be edited live")))
             return
         }
-        if !self.LiveServer().IsNull() && self.LiveNote() == values.Must(n).Id() {
+        if !self.LiveServer().IsNull() && self.LiveNote() == keptNote(n).Id() {
             self.ShowLiveInvite()
             return
         }
@@ -2334,9 +2341,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             None: {}
         }
         self.SetLiveServer(server.Clone())
-        self.SetLiveNote(values.Must(n).Id())
-        self.SetLiveLink(CollabClientMakeLink(WebAccessLanAddress(), server.Port(), values.Must(n).Id(), server.Token()))
-        self.ConnectLive("ws://127.0.0.1:" + format.U32(server.Port()) + "/live", server.Token(), values.Must(n).Id(), .Some(self.Page().Serialize()), true)
+        self.SetLiveNote(keptNote(n).Id())
+        self.SetLiveLink(CollabClientMakeLink(WebAccessLanAddress(), server.Port(), keptNote(n).Id(), server.Token()))
+        self.ConnectLive("ws://127.0.0.1:" + format.U32(server.Port()) + "/live", server.Token(), keptNote(n).Id(), .Some(self.Page().Serialize()), true)
     }
 
     fn ConnectLive(self, url String, token String, doc String, initial Option<String>, host bool) void {
@@ -2650,7 +2657,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const table = self.App().Sync().Presence()
         for key in table.Keys().Items() {
             const entry = table.At(key)
-            if SyncEngineUnder(values.Must(n).Folder(), key) {
+            if SyncEngineUnder(keptNote(n).Folder(), key) {
                 self.Page().SetPresence(entry)
                 return
             }
@@ -2671,7 +2678,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             }
         }
         if !visible || self.View() == NotesWindowTags() || self.View() == NotesWindowTrash() {
-            self.SetView("folder:" + values.Must(n).Folder() if values.Must(n).Folder() != "" else NotesWindowQuick())
+            self.SetView("folder:" + keptNote(n).Folder() if keptNote(n).Folder() != "" else NotesWindowQuick())
             self.Refresh()
         }
         self.Stack().SetVisibleChildName("main")
@@ -2715,26 +2722,26 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         if n.IsNone() {
             const found = self.Store().Lookup(self.Page().NoteId())
             if found.IsNone() return
-            n = .Some(values.Must(found).Copy())
+            n = .Some(keptNote(found).Copy())
         }
-        const stored = self.SealFor(values.Must(n).Folder(), body, values.Must(n).Id())
-        values.Must(n).SetBody(stored)
-        self.Save(values.Must(n), !self.Page().Cosmetic())
-        discard self.App().History().Record(values.Must(n).Id(), values.Must(n).Serialize(), false)
-        self.SetEditing(.Some(values.Must(n).Copy()))
-        const back = self.PlainBody(values.Must(n))
-        if back != body && values.Must(n).Id() == self.Page().NoteId() {
+        const stored = self.SealFor(keptNote(n).Folder(), body, keptNote(n).Id())
+        keptNote(n).SetBody(stored)
+        self.Save(keptNote(n), !self.Page().Cosmetic())
+        discard self.App().History().Record(keptNote(n).Id(), keptNote(n).Serialize(), false)
+        self.SetEditing(.Some(keptNote(n).Copy()))
+        const back = self.PlainBody(keptNote(n))
+        if back != body && keptNote(n).Id() == self.Page().NoteId() {
             self.Page().Reload(back)
         }
-        self.App().Locks().Touch(values.Must(n).Folder())
+        self.App().Locks().Touch(keptNote(n).Folder())
     }
 
     fn FollowStore(self) void {
         if self.Editing().IsNone() || self.CurrentId() == "" || values.Must(self.Editing()).Id() != self.CurrentId() || self.Page().Pending() return
         const n = self.Store().Lookup(self.CurrentId())
-        if n.IsNone() || values.Must(n).SameVersion(values.Must(self.Editing())) return
-        self.SetEditing(.Some(values.Must(n).Copy()))
-        const plain = self.PlainBody(values.Must(n))
+        if n.IsNone() || keptNote(n).SameVersion(values.Must(self.Editing())) return
+        self.SetEditing(.Some(keptNote(n).Copy()))
+        const plain = self.PlainBody(keptNote(n))
         if plain != self.Page().Serialize() {
             self.Page().Reload(plain)
         }
@@ -2742,7 +2749,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
 
     fn Save(self, n sinty.Note, touch bool) void {
         const previous = self.Store().Lookup(n.Id())
-        LinkedTasksPush(.Some(values.Must(previous).Body()) if !previous.IsNone() else .None, n.Body())
+        LinkedTasksPush(.Some(keptNote(previous).Body()) if !previous.IsNone() else .None, n.Body())
         const kept = saveNote(self.Store(), n, touch) else fault {
             self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "The page could not be saved: %s"), fault.Message)))
             return
@@ -2771,7 +2778,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     fn TargetFolder(self) String {
         const f = self.ViewFolder()
         if f == "" return ""
-        const node = self.FindNode(self.App().Notebooks().Tree(self.Store().Folders()), f)
+        const node = self.FindNode(self.App().Notebooks().Tree(values.PlainList(self.Store().Folders())), f)
         if !node.IsNull() && node.Kind() != FolderKind.Section {
             for c in node.Children().Items() {
                 if c.Kind() == FolderKind.Section return c.Path()
@@ -2813,7 +2820,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         }
         self.Stack().SetVisibleChildName("main")
         self.Refresh()
-        self.OpenNote(values.Must(n).Id())
+        self.OpenNote(keptNote(n).Id())
         if body == "" {
             self.Page().FocusTitle()
         } else {
@@ -2828,32 +2835,32 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             return
         }
         self.Page().Flush()
-        const level = numeric.MinInt(2, self.LevelOf(values.Must(parent)) + 1)
-        const n = self.CreatePage("", values.Must(parent).Folder(), level, 0.5)
+        const level = numeric.MinInt(2, self.LevelOf(keptNote(parent)) + 1)
+        const n = self.CreatePage("", keptNote(parent).Folder(), level, 0.5)
         if n.IsNone() return
         const pages = noteList()
-        for p in self.SectionPages(values.Must(parent).Folder()).Items() {
-            if p.Id() != values.Must(n).Id() {
-                pages.Add(p)
+        for p in self.SectionPages(keptNote(parent).Folder()).Items() {
+            if p.Id() != keptNote(n).Id() {
+                pages.Add(p.Clone())
             }
         }
         var idx = -1
         for i in range(0, pages.Size(), 1) {
-            if pages.At(i).Id() == values.Must(parent).Id() {
+            if pages.At(i).Id() == keptNote(parent).Id() {
                 idx = i
             }
         }
         var at = idx + 1
-        while at < pages.Size() && self.LevelOf(pages.At(at)) > self.LevelOf(values.Must(parent)) {
+        while at < pages.Size() && self.LevelOf(pages.At(at)) > self.LevelOf(keptNote(parent)) {
             at += 1
         }
-        pages.Insert(at, values.Must(self.Store().Lookup(values.Must(n).Id())))
+        pages.Insert(at, values.Must(self.Store().Lookup(keptNote(n).Id())))
         const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
-        levels.Set(values.Must(n).Id(), level)
+        levels.Set(keptNote(n).Id(), level)
         self.WriteOrder(pages, levels)
-        discard self.CollapsedPages().Remove(values.Must(parent).Id())
+        discard self.CollapsedPages().Remove(keptNote(parent).Id())
         self.Refresh()
-        self.OpenNote(values.Must(n).Id())
+        self.OpenNote(keptNote(n).Id())
         self.Page().FocusTitle()
     }
 
@@ -2867,7 +2874,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
     fn TogglePin(self) void {
         const n = self.Store().Lookup(self.CurrentId())
         if n.IsNone() return
-        const c = values.Must(n).Copy()
+        const c = keptNote(n).Copy()
         c.SetPinned(!c.Pinned())
         self.Save(c, false)
         self.SetEditing(.Some(c.Copy()))
@@ -2880,7 +2887,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             self.DeleteCurrent()
             return
         }
-        discard self.TrashNote(values.Must(n))
+        discard self.TrashNote(keptNote(n))
     }
 
     fn DeleteCurrent(self) void {
@@ -2891,7 +2898,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const shown = self.VisibleNotes()
         var index = -1
         for i in range(0, shown.Size(), 1) {
-            if shown.At(i).Id() == values.Must(n).Id() {
+            if shown.At(i).Id() == keptNote(n).Id() {
                 index = i
             }
         }
@@ -2903,9 +2910,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 nextId = .Some(shown.At(index - 1).Id())
             }
         }
-        const kids = self.ChildrenOf(values.Must(n))
-        const savedId = values.Must(n).Id()
-        if !self.TrashNote(values.Must(n)) return
+        const kids = self.ChildrenOf(keptNote(n))
+        const savedId = keptNote(n).Id()
+        if !self.TrashNote(keptNote(n)) return
         for k in kids.Items() {
             const kc = k.Copy()
             const d = PageDocParse(self.PlainBody(k))
@@ -2931,9 +2938,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                     failure = .Some(fault)
                     break
                 }
-                const r = got.Clone()
+                const r = cells.Kept(got)
                 if !r.IsNone() {
-                    owner.ShowNote(values.Must(r).Id())
+                    owner.ShowNote(keptNote(r).Id())
                 }
                 break
             }
@@ -2967,9 +2974,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 failure = .Some(fault)
                 break
             }
-            const n = got.Clone()
+            const n = cells.Kept(got)
             if !n.IsNone() {
-                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "“%s” restored"), (PageDocTitleOf(self.PlainBody(values.Must(n))) if PageDocTitleOf(self.PlainBody(values.Must(n))) != "" else i18n.TrIn("singularity-notes", "Untitled Page")))))
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "“%s” restored"), (PageDocTitleOf(self.PlainBody(keptNote(n))) if PageDocTitleOf(self.PlainBody(keptNote(n))) != "" else i18n.TrIn("singularity-notes", "Untitled Page")))))
                 self.SetSelectedTrash("")
                 self.Refresh()
                 self.SelectFirst()
@@ -3216,15 +3223,15 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Unlock the section first")))
             return
         }
-        var body = self.PlainBody(values.Must(n))
-        const sourceLocked = SectionLocksIsLockedBody(values.Must(n).Body())
+        var body = self.PlainBody(keptNote(n))
+        const sourceLocked = SectionLocksIsLockedBody(keptNote(n).Body())
         const copy = self.CreatePage("", folder, 0, 0.0)
         if copy.IsNone() return
         const srcDir = AttachmentsDirFor(self.Store().Dir(), id)
         if values.IsDirectory(srcDir) {
             var failure Option<values.Fault> = .None
             while true {
-                const dstDir = AttachmentsDirFor(self.Store().Dir(), values.Must(copy).Id())
+                const dstDir = AttachmentsDirFor(self.Store().Dir(), keptNote(copy).Id())
                 discard values.MakePrivateDirectories(dstDir)
                 const got = values.OpenFolder(srcDir) else fault {
                     failure = .Some(fault)
@@ -3241,7 +3248,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                     }
                 }
                 if !failure.IsNone() break
-                body = values.Replaced(body, "attachments/" + id + "/", "attachments/" + values.Must(copy).Id() + "/")
+                body = values.Replaced(body, "attachments/" + id + "/", "attachments/" + keptNote(copy).Id() + "/")
                 if sourceLocked {
                     const got2 = values.OpenFolder(dstDir) else fault {
                         failure = .Some(fault)
@@ -3259,7 +3266,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                     }
                     for ln in sealedFiles.Items() {
                         const src = values.JoinPath([strings.Copy(dstDir), strings.Copy(ln)])
-                        if self.App().Locks().DecryptFile(values.Must(n).Folder(), src, cells.Substring(src, 0, cells.Length(src) - cells.Length(LockedFilesSuffix()))) {
+                        if self.App().Locks().DecryptFile(keptNote(n).Folder(), src, cells.Substring(src, 0, cells.Length(src) - cells.Length(LockedFilesSuffix()))) {
                             discard values.RemoveFile(src)
                         }
                     }
@@ -3270,8 +3277,8 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const pd = PageDocParse(body)
         pd.Meta().SetLevel(0)
         pd.Meta().SetOrder(self.NextOrder(folder))
-        values.Must(copy).SetBody(self.SealFor(folder, pd.Serialize(), values.Must(copy).Id()))
-        self.Save(values.Must(copy), false)
+        keptNote(copy).SetBody(self.SealFor(folder, pd.Serialize(), keptNote(copy).Id()))
+        self.Save(keptNote(copy), false)
         self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Page copied")))
     }
 
@@ -3307,7 +3314,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         }
         const n = self.Store().Lookup(id)
         if n.IsNone() return ""
-        const t = PageDocTitleOf(self.PlainBody(values.Must(n)))
+        const t = PageDocTitleOf(self.PlainBody(keptNote(n)))
         return strings.Copy(t) if t != "" else i18n.TrIn("singularity-notes", "Untitled Page")
     }
 
@@ -3361,18 +3368,18 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         self.Page().Flush()
         const n = self.Store().Lookup(self.CurrentId())
         if n.IsNone() return
-        discard self.App().History().Record(values.Must(n).Id(), values.Must(n).Serialize(), true)
+        discard self.App().History().Record(keptNote(n).Id(), keptNote(n).Serialize(), true)
         const owner = self.Clone()
-        const noted = values.Must(n).Id()
-        const dialog = NewVersionsDialog(self.base().Window, self.App().History(), values.Must(n).Id(), NewPlainFunc(fn(text String) String capture($owner, $noted) {
+        const noted = keptNote(n).Id()
+        const dialog = NewVersionsDialog(self.base().Window, self.App().History(), keptNote(n).Id(), NewPlainFunc(fn(text String) String capture($owner, $noted) {
             owner.PlainBody(sinty.ParseNote(noted, text))
         }))
         const owner2 = self.Clone()
         discard dialog.OnRestore(fn(text String) void capture($owner2) {
             const cur = owner2.Store().Lookup(owner2.CurrentId())
             if cur.IsNone() return
-            const restored = sinty.ParseNote(values.Must(cur).Id(), text)
-            const c = values.Must(cur).Copy()
+            const restored = sinty.ParseNote(keptNote(cur).Id(), text)
+            const c = keptNote(cur).Copy()
             c.SetBody(restored.Body())
             owner2.Save(c, true)
             discard owner2.App().History().Record(c.Id(), c.Serialize(), true)
@@ -3388,8 +3395,8 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         if !section {
             const n = self.Store().Lookup(self.CurrentId())
             if !n.IsNone() {
-                const b = self.PlainBody(values.Must(n))
-                list.Add(NewExportPage(values.Must(n).Id(), PageDocTitleOf(b), values.Must(n).Created(), b))
+                const b = self.PlainBody(keptNote(n))
+                list.Add(NewExportPage(keptNote(n).Id(), PageDocTitleOf(b), keptNote(n).Created(), b))
             }
             return list
         }
@@ -3405,9 +3412,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         var locked = false
         for p in pages.Items() {
             const n = self.Store().Lookup(p.IdValue())
-            if !n.IsNone() && SectionLocksIsLockedBody(values.Must(n).Body()) {
+            if !n.IsNone() && SectionLocksIsLockedBody(keptNote(n).Body()) {
                 locked = true
-                self.App().LockedFiles().Prepare(values.Must(n).Folder(), values.Must(n).Id(), p.Body())
+                self.App().LockedFiles().Prepare(keptNote(n).Folder(), keptNote(n).Id(), p.Body())
             }
         }
         if !locked return self.Store().Dir()
@@ -3499,11 +3506,11 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         self.Page().Flush()
         const n = self.Store().Lookup(self.CurrentId())
         if n.IsNone() return
-        const outline = NotesWindowOutlineOf(values.Must(n).Title(), values.Must(n).Body())
+        const outline = NotesWindowOutlineOf(keptNote(n).Title(), keptNote(n).Body())
         if outline == "" return
         const outline2 = strings.Copy(outline)
         fibers.Start(fn() void capture($outline2) {
-            sinty.ShareTargetsActivateAppAction("dev.sinty.slides", "new-from-outline", .Some(appcore.VariantString(outline2)))
+            sinty.ShareTargetsActivateAppAction("dev.sinty.slides", "new-from-outline", .Some(sinty.VariantText(outline2)))
         })
     }
 
@@ -3548,8 +3555,8 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             filter.AddPattern(p)
         }
         const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        fd.SetFilters(filters)
+        filters.Add(filter)
+        filters.Apply(fd)
         const owner2 = self.Clone()
         fibers.Start(fn() void capture(fd, $owner2) {
             const files = appcore.ChooseSeveral(.Some(owner2.base().Window), fd) else fault {
@@ -3585,7 +3592,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             return .Err(values.NewFault("MigrationError.UNSUPPORTED", i18n.TrIn("singularity-notes", "Leave the live page before moving Notes")))
         }
         const n = self.Store().Lookup(self.CurrentId())
-        if !n.IsNone() && SectionLocksIsLockedBody(values.Must(n).Body()) {
+        if !n.IsNone() && SectionLocksIsLockedBody(keptNote(n).Body()) {
             return .Err(values.NewFault("MigrationError.UNSUPPORTED", i18n.TrIn("singularity-notes", "Pages in locked sections stay on this device")))
         }
         self.Page().Flush()
@@ -3661,12 +3668,12 @@ fn notesWindowFields() notesWindowData {
         countLabel = .None
         page = NoPageView()
         ribbon = NoRibbon()
-        ribbonSwitcher = sinty.Switcher { Root = sit.NoWidget() }
+        ribbonSwitcher = .None
         search = .None
         pinBubble = .None
         pageMenuBubble = .None
         deleteBubble = .None
-        animator = sinty.ListAnimator { Container = sit.NoWidget() }
+        animator = .None
         tagSummary = NoTagSummary()
         trashDetail = .None
         trashTitle = .None
@@ -3701,12 +3708,12 @@ fn NewNotesWindow(app NotesApp) NotesWindow {
     made.base().SetSidebar(made.Sidebar().Root)
     made.SetStack(sit.NewStack())
     made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
-    made.Stack().SetTransitionDuration(sinty.Duration.Medium)
+    made.Stack().SetTransitionDuration(sinty.DurationMs(.Medium))
     discard made.Stack().AddNamed(made.BuildWelcome(), "welcome")
     discard made.Stack().AddNamed(made.BuildMain(), "main")
     made.base().SetContent(made.Stack())
     made.SetRibbonSwitcher(made.Ribbon().base().Tabs())
-    made.Ribbon().base().Attach(made.Clone())
+    made.Ribbon().base().Attach(made.base())
     const owner = made.Clone()
     made.SetSearch(made.base().AddBubbleSearch(i18n.TrIn("singularity-notes", "Search Notes"), fn(t String) void capture($owner) {
         owner.SetQuery(cells.Strip(t))
@@ -3725,9 +3732,9 @@ fn NewNotesWindow(app NotesApp) NotesWindow {
         const n = owner5.Store().Lookup(owner5.CurrentId())
         if !n.IsNone() {
             const owner4 = owner5.Clone()
-            const n2 = n.Clone()
+            const n2 = cells.Kept(n)
             MenusPopup(owner5.PageMenuBubble().AsWidget(), f64.From(owner5.PageMenuBubble().GetWidth()) / 2.0, f64.From(owner5.PageMenuBubble().GetHeight()), NewBuild(fn(m sinty.ContextMenu) void capture($owner4, $n2) {
-                owner4.PageMenu(m, values.Must(n2))
+                owner4.PageMenu(m, keptNote(n2))
             }))
         }
     }))
@@ -3754,13 +3761,13 @@ fn NewNotesWindow(app NotesApp) NotesWindow {
         owner8.PlainCache().Clear()
         app2.LockedFiles().Wipe()
         const curNote = owner8.Store().Lookup(owner8.CurrentId())
-        if !curNote.IsNone() && SectionLocksIsLockedBody(values.Must(curNote).Body()) && app2.Locks().IsUnlocked(values.Must(curNote).Folder()) {
-            app2.LockedFiles().Prepare(values.Must(curNote).Folder(), values.Must(curNote).Id(), owner8.PlainBody(values.Must(curNote)))
+        if !curNote.IsNone() && SectionLocksIsLockedBody(keptNote(curNote).Body()) && app2.Locks().IsUnlocked(keptNote(curNote).Folder()) {
+            app2.LockedFiles().Prepare(keptNote(curNote).Folder(), keptNote(curNote).Id(), owner8.PlainBody(keptNote(curNote)))
         }
         owner8.QueueRefresh()
         if owner8.CurrentId() != "" {
             const n = owner8.Store().Lookup(owner8.CurrentId())
-            if !n.IsNone() && !app2.Locks().IsUnlocked(values.Must(n).Folder()) {
+            if !n.IsNone() && !app2.Locks().IsUnlocked(keptNote(n).Folder()) {
                 owner8.SetCurrentId("")
                 owner8.EditorStack().SetVisibleChildName("nothing")
             }

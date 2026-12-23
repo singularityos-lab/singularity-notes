@@ -220,7 +220,7 @@ struct TextOperation implements cells.Handle<TextOperation> {
                 }
             }
         }
-        const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Array)
         node.SetArray(arr)
         return node
     }
@@ -978,7 +978,7 @@ fn NewCollabServer(token Option<String>) CollabServer {
 }
 
 fn CollabServerEncode(o jsondoc.Object) String {
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(o)
     return jsondoc.ToString(node, false)
 }
@@ -1121,7 +1121,7 @@ struct CollabClient implements cells.Handle<CollabClient> {
 
     fn Send(self, o jsondoc.Object) void {
         if self.Ws().IsNull() || self.Ws().State() != websocket.State.Open return
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(o)
         self.Ws().SendText(jsondoc.ToString(node, false))
     }
@@ -1205,10 +1205,10 @@ struct CollabClient implements cells.Handle<CollabClient> {
             }
             None: {}
         }
-        const kind = o.GetStringMember("type")
+        const message = o.GetStringMember("type")
         var failure2 Option<values.Fault> = .None
         while true {
-            if kind == "doc" {
+            if message == "doc" {
                 self.SetMyId(o.GetStringMember("id"))
                 self.SetText(o.GetStringMember("text"))
                 self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
@@ -1220,10 +1220,10 @@ struct CollabClient implements cells.Handle<CollabClient> {
                 self.EmitReady(self.Text())
                 self.EmitPeersChanged()
             }
-            if kind == "refused" {
+            if message == "refused" {
                 self.EmitClosed(i18n.TrIn("singularity-notes", "The live session link is not valid"))
             }
-            if kind == "ack" {
+            if message == "ack" {
                 self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
                 self.SetOutstanding(self.Buffer())
                 self.SetBuffer(NoTextOperation())
@@ -1231,7 +1231,7 @@ struct CollabClient implements cells.Handle<CollabClient> {
                     self.SendOp(self.Outstanding())
                 }
             }
-            if kind == "op" {
+            if message == "op" {
                 const got = TextOperationFromJson(o.GetMember("op")) else fault {
                     failure2 = .Some(fault)
                     break
@@ -1267,18 +1267,18 @@ struct CollabClient implements cells.Handle<CollabClient> {
                 self.SetText(strings.Copy(got2))
                 self.EmitRemoteText(self.Text(), op)
             }
-            if kind == "resync" {
+            if message == "resync" {
                 self.SetText(o.GetStringMember("text"))
                 self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
                 self.SetOutstanding(NoTextOperation())
                 self.SetBuffer(NoTextOperation())
                 self.EmitRemoteText(self.Text(), NewTextOperation())
             }
-            if kind == "join" || kind == "cursor" {
+            if message == "join" || message == "cursor" {
                 discard self.PeerFrom(o.GetObjectMember("peer"))
                 self.EmitPeersChanged()
             }
-            if kind == "leave" {
+            if message == "leave" {
                 discard self.Peers().Unset(o.GetStringMember("id"))
                 self.EmitPeersChanged()
             }

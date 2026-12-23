@@ -24,7 +24,10 @@ fn takenBuffer(handle u64) values.Octets {
     }
 }
 
-fn octetPointer(data values.Octets) *const u8 { pointerCast<*const u8>(data.Data()) }
+fn octetPointer(data values.Octets) *const u8 {
+    // SAFETY: both pointers name the same bytes, read only.
+    unsafe { return pointerCast<*const u8>(data.Data()) }
+}
 
 /// Returns random bytes fit for keys.
 fn CryptoRandom(length i32) values.Octets { takenBuffer(cryptoRandom(values.UlongOfI32(length))) }

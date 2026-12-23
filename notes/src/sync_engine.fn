@@ -169,9 +169,9 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
 
     fn SetItems(self, value cells.Map<String, SyncItem>) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.items = value.Clone() }) }
 
-    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data syncEngineData) sinty.NoteStore { values.Must(data.store) }) }
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data syncEngineData) sinty.NoteStore { values.Must(cells.Kept(data.store)) }) }
 
-    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.store = .Some(value) }) }
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.store = .Some(value.Clone()) }) }
 
     fn Remote(self) NotesRemote { cells.Read(self.cell, fn(data syncEngineData) NotesRemote { data.remote.Clone() }) }
 
@@ -238,7 +238,7 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
         const root = jsondoc.NewObject()
         root.SetStringMember("kind", self.Remote().Kind())
         root.SetObjectMember("items", itemsObj)
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(root)
         discard values.MakePrivateDirectories(values.DirectoryName(self.StatePath()))
         const text = jsondoc.ToString(node, true)
@@ -262,13 +262,14 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
         var n = self.Store().Lookup(id)
         if n.IsNone() {
             n = .Some(sinty.NewNote(id))
-            values.Must(n).SetCreated(modified if modified > 0 else values.RealMicros() / 1000000)
+            keptNote(n).SetCreated(modified if modified > 0 else values.RealMicros() / 1000000)
         }
-        values.Must(n).SetBody(stateValue.Content())
-        values.Must(n).SetFolder(stateValue.Folder())
-        values.Must(n).SetPinned(stateValue.Pinned())
-        values.Must(n).SetModified(modified if modified > 0 else values.RealMicros() / 1000000)
-        discard self.Store().Save(values.Must(n.Clone()), false)
+        keptNote(n).SetBody(stateValue.Content())
+        keptNote(n).SetFolder(stateValue.Folder())
+        keptNote(n).SetPinned(stateValue.Pinned())
+        keptNote(n).SetModified(modified if modified > 0 else values.RealMicros() / 1000000)
+        const saved = saveNote(self.Store(), keptNote(n), false) else fault { return .Err(fault) }
+        discard saved
         .Ok(true)
     }
 
@@ -290,7 +291,7 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
         for it2 in self.Items().Values().Copy().Items() {
             discard handledLocal.Add(it2.LocalId())
             const localNote = self.Store().Lookup(it2.LocalId())
-            if !localNote.IsNone() && !self.Accepts(values.Must(localNote).Folder()) {
+            if !localNote.IsNone() && !self.Accepts(keptNote(localNote).Folder()) {
                 const gone = values.ValueOr<RemoteNote>(remoteById.Get(it2.RemoteId()), NoRemoteNote())
                 if !gone.IsNull() {
                     discard handledRemote.Add(it2.RemoteId())
@@ -333,7 +334,7 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
             if !r2.IsNull() && remoteState.IsNull() {
                 remoteState = it2.BaseState()
             }
-            const decision = SyncMergeDecide(it2.BaseState(), SyncEngineStateOf(values.Must(localNote)) if !localNote.IsNone() else NoNoteState(), remoteState)
+            const decision = SyncMergeDecide(it2.BaseState(), SyncEngineStateOf(keptNote(localNote)) if !localNote.IsNone() else NoNoteState(), remoteState)
             const done = self.Apply(it2, decision, r2, localNote, report, pendingConflicts, cancellable) else fault { return .Err(fault) }
             discard done
         }
@@ -408,17 +409,17 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
     }
 
     fn Apply(self, it SyncItem, d MergeResult, r RemoteNote, localNote Option<sinty.Note>, report SyncReport, conflicts cells.List<sinty.Note>, cancellable streams.Cancellable) Result<bool, values.Fault> {
-        const localModified i64 = values.Must(localNote).Modified() if !localNote.IsNone() else 0
+        const localModified i64 = keptNote(localNote).Modified() if !localNote.IsNone() else 0
         const matchValue = r.Etag() if !r.IsNull() else it.Etag()
         if !d.ConflictCopy().IsNone() {
             report.SetConflicts(report.Conflicts() + 1)
             const copy = sinty.NewNote(sinty.NewNoteId())
             copy.SetBody(sinty.ConflictedCopyBody(cells.OrEmpty(d.ConflictCopy())))
-            copy.SetFolder(values.Must(localNote).Folder() if !localNote.IsNone() else (d.Result().Folder() if !d.Result().IsNull() else ""))
+            copy.SetFolder(keptNote(localNote).Folder() if !localNote.IsNone() else (d.Result().Folder() if !d.Result().IsNull() else ""))
             copy.SetCreated(values.RealMicros() / 1000000)
             copy.SetModified(copy.Created())
             const kept = saveNote(self.Store(), copy, false) else fault { return .Err(fault) }
-            conflicts.Add(copy)
+            conflicts.Add(copy.Clone())
         }
         if d.DeleteLocal() {
             const gone = storeDone(self.Store().Remove(it.LocalId())) else fault { return .Err(fault) }

@@ -57,7 +57,7 @@ fn NotesIntentsFind(args jsondoc.Object) Result<sinty.Note, values.Fault> {
     if note.IsNone() {
         return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no note with this id"))
     }
-    return .Ok(values.Must(note))
+    return .Ok(keptNote(note))
 }
 
 fn NotesIntentsBrief(note sinty.Note) jsondoc.Node {
@@ -80,7 +80,7 @@ fn NotesIntentsBriefs(notes cells.List<sinty.Note>, limit i64) jsondoc.Node {
         if i64.From(list.GetLength()) == limit break
         list.AddElement(NotesIntentsBrief(n))
     }
-    const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Array)
     node.SetArray(list)
     return node
 }
@@ -146,9 +146,9 @@ fn NotesIntentsInstall(app NotesApp) void {
         }
         const kept = saveNote(NotesIntentsStore(), note, true) else fault { return .Err(fault) }
         const saved = NotesIntentsStore().Lookup(note.Id())
-        const found = saved.Clone()
-        const node = NotesIntentsBrief(values.Must(found.Clone() if !found.IsNone() else .Some(note)))
-        node.GetObject().SetBooleanMember("verified", !saved.IsNone() && strings.Equal(values.Must(saved).Body(), note.Body()) && strings.Equal(values.Must(saved).Folder(), note.Folder()))
+        const shown = keptNote(saved) if !saved.IsNone() else note.Clone()
+        const node = NotesIntentsBrief(shown)
+        node.GetObject().SetBooleanMember("verified", !saved.IsNone() && strings.Equal(keptNote(saved).Body(), note.Body()) && strings.Equal(keptNote(saved).Folder(), note.Folder()))
         return .Ok(node)
     })
     const app2 = app.Clone()

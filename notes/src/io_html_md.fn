@@ -717,7 +717,7 @@ fn HtmlConverterHexOf(v Option<String>) Option<String> {
     const s = cells.Strip(cells.OrEmpty(v))
     if strings.StartsWith(s, "#") && (cells.Length(s) == 7 || cells.Length(s) == 4) return .Some(strings.Copy(s))
     if strings.StartsWith(s, "rgb") {
-        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
         const parsed = sit.ParseRgba(s)
         match parsed {
             Some(color): { c = color }

@@ -415,7 +415,7 @@ struct Ribbon implements cells.Handle<Ribbon> {
         })
         const owner = self.Clone()
         discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, $owner, dialog) {
-            if r.Same(sinty.ConfirmResponse.Primary) && cells.Strip(entry.GetText()) != "" && !owner.Ed().IsNull() {
+            if r == sinty.ConfirmResponse.Primary && cells.Strip(entry.GetText()) != "" && !owner.Ed().IsNull() {
                 owner.Ed().ToggleTag(TagCatalogGetDefault().AddCustom(cells.Strip(entry.GetText())))
             }
             dialog.CloseDialog()
@@ -640,7 +640,7 @@ struct Ribbon implements cells.Handle<Ribbon> {
         discard self.Menu(c, "color-select-symbolic", i18n.TrIn("singularity-notes", "Page Color"), .None, true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner5) {
             const owner3 = owner5.Clone()
             m.AddItem(i18n.TrIn("singularity-notes", "None"), "", fn() void capture($owner3) {
-                owner3.Page().ApplyBackground("")
+                owner3.Page().SetPageBackground("")
             })
             const ids = cells.TextsOf(["yellow", "green", "blue", "pink", "purple", "orange", "grey"])
             const names = cells.TextsOf([i18n.TrIn("singularity-notes", "Yellow"), i18n.TrIn("singularity-notes", "Green"), i18n.TrIn("singularity-notes", "Blue"), i18n.TrIn("singularity-notes", "Pink"), i18n.TrIn("singularity-notes", "Purple"), i18n.TrIn("singularity-notes", "Orange"), i18n.TrIn("singularity-notes", "Grey")])
@@ -650,7 +650,7 @@ struct Ribbon implements cells.Handle<Ribbon> {
                 const owner4 = owner5.Clone()
                 const id2 = strings.Copy(id)
                 m.AddWidget(owner5.SwatchRow(names.At(i), colorText(values.Must(colValue)), NewAct(fn() void capture($owner4, $id2) {
-                    owner4.Page().ApplyBackground(id2)
+                    owner4.Page().SetPageBackground(id2)
                 })))
             }
         }))

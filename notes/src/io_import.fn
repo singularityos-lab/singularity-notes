@@ -323,7 +323,7 @@ fn ImporterImportFile(file platform.File, store sinty.NoteStore, folder String) 
     }
     const n = NewImportedNote()
     n.SetTitle(strings.Copy(stem))
-    const note = values.Must(store.Create("", folder))
+    const note = createNote(store, "", folder) else fault { return .Err(fault) }
     if strings.EndsWith(p, ".html") || strings.EndsWith(p, ".htm") {
         const conv = NewHtmlConverter()
         conv.SetBaseUrl(file.GetUri())
@@ -386,7 +386,8 @@ fn ImporterImportFile(file platform.File, store sinty.NoteStore, folder String) 
     doc.SetTitle(n.Title())
     doc.SetBody(n.Body())
     note.SetBody(doc.Serialize())
-    discard store.Save(note.Clone(), true)
+    const saved = saveNote(store, note, true) else fault { return .Err(fault) }
+    discard saved
     list.Add(n.Clone())
     return .Ok(list)
 }
@@ -441,7 +442,7 @@ fn ImporterEnex(xml String, store sinty.NoteStore, folder String) Result<cells.L
             }
             c = c.Next()
         }
-        const note = values.Must(store.Create("", folder))
+        const note = createNote(store, "", folder) else fault { return .Err(fault) }
         const saved = cells.TextTable()
         for r in resourceList.Items() {
             var dataB64 = ""
@@ -518,10 +519,12 @@ fn ImporterEnex(xml String, store sinty.NoteStore, folder String) Result<cells.L
         if imported.Created() > 0 {
             note.SetCreated(imported.Created())
         }
-        discard store.Save(note.Clone(), false)
+        const saved2 = saveNote(store, note, false) else fault { return .Err(fault) }
+        discard saved2
         if imported.Modified() > 0 {
             note.SetModified(imported.Modified())
-            discard store.Save(note.Clone(), false)
+            const saved3 = saveNote(store, note, false) else fault { return .Err(fault) }
+            discard saved3
         }
         list.Add(imported.Clone())
         n = n.Next()
@@ -733,7 +736,7 @@ fn ImporterDocxToMarkdown(data values.Octets, notesDir String, noteId String) Re
         }
         p = p.Next()
     }
-    for name in zip.Names().Keys().Items() {
+    for name in zip.Names().Items() {
         if !strings.StartsWith(name, "word/media/") continue
         const got3 = zip.Read(name) else fault { return .Err(fault) }
         const raw = got3.Clone()

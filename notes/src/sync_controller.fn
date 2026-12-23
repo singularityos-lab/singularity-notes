@@ -119,9 +119,9 @@ struct SyncController implements cells.Handle<SyncController> {
 
     fn SetSharedPoll(self, value u32) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.sharedPoll = value }) }
 
-    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data syncControllerData) sinty.NoteStore { values.Must(data.store) }) }
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data syncControllerData) sinty.NoteStore { values.Must(cells.Kept(data.store)) }) }
 
-    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.store = .Some(value) }) }
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.store = .Some(value.Clone()) }) }
 
     fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data syncControllerData) appcore.Settings { data.settings.Clone() }) }
 
@@ -139,9 +139,9 @@ struct SyncController implements cells.Handle<SyncController> {
 
     fn SetLastSync(self, value i64) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.lastSync = value }) }
 
-    fn Account(self) Option<sinty.Account> { cells.Read(self.cell, fn(data syncControllerData) Option<sinty.Account> { data.account.Clone() }) }
+    fn Account(self) Option<sinty.Account> { cells.Read(self.cell, fn(data syncControllerData) Option<sinty.Account> { cells.Kept(data.account) }) }
 
-    fn SetAccount(self, value Option<sinty.Account>) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.account = value.Clone() }) }
+    fn SetAccount(self, value Option<sinty.Account>) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.account = cells.Kept(value) }) }
 
     fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data syncControllerData) Notebooks { data.notebooks.Clone() }) }
 
@@ -194,7 +194,8 @@ struct SyncController implements cells.Handle<SyncController> {
         self.SetManager(.Some(sinty.AccountsManagerDefault()))
         const manager = sinty.AccountsManagerDefault()
         discard fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(manager) {
-            manager.Load(fn() void capture($answer) { answer.Give(true) })
+            const reply = answer.Clone()
+            manager.Load(fn() void capture($reply) { reply.Give(true) })
         })
         const owner = self.Clone()
         discard values.Must(self.Manager()).OnAccountAdded(fn(valueValue sinty.Account) void capture($owner) {
@@ -255,7 +256,7 @@ struct SyncController implements cells.Handle<SyncController> {
         }
         for a in each.Items() {
             if SyncControllerEligible(a) {
-                list.Add(a)
+                list.Add(a.Clone())
             }
         }
         return list
@@ -277,12 +278,12 @@ struct SyncController implements cells.Handle<SyncController> {
         var found Option<sinty.Account> = .None
         if id != "" && !self.Manager().IsNone() {
             const a = values.Must(self.Manager()).GetAccount(id)
-            if !a.IsNone() && SyncControllerEligible(values.Must(a)) {
-                found = a.Clone()
+            if !a.IsNone() && SyncControllerEligible(keptAccount(a)) {
+                found = cells.Kept(a)
             }
         }
-        if !found.Same(self.Account()) {
-            self.SetAccount(found.Clone())
+        if !sameAccount(found, self.Account()) {
+            self.SetAccount(found)
             if !self.Cancellable().IsNull() {
                 self.Cancellable().Cancel()
             }
@@ -337,7 +338,7 @@ struct SyncController implements cells.Handle<SyncController> {
         if self.Notebooks().IsNull() || self.Manager().IsNone() return list
         for info in self.Notebooks().Shared().Items() {
             const acc = values.Must(self.Manager()).GetAccount(info.ShareAccount())
-            if !acc.IsNone() && values.Must(acc).HasCapability(sinty.AccountsCapability.Files) && !values.Must(acc).GetEndpoint("webdav").IsNone() {
+            if !acc.IsNone() && keptAccount(acc).HasCapability(sinty.AccountsCapability.Files) && !keptAccount(acc).GetEndpoint("webdav").IsNone() {
                 list.Add(info.Clone())
             }
         }
@@ -419,11 +420,11 @@ struct SyncController implements cells.Handle<SyncController> {
             excluded.Add(info.Path())
         }
         if !mainValue.IsNone() {
-            const engine = NewSyncEngine(self.Store(), self.RemoteFor(values.Must(mainValue)), SyncEngineStatePathFor(self.Store(), values.Must(mainValue).Id()))
+            const engine = NewSyncEngine(self.Store(), self.RemoteFor(keptAccount(mainValue)), SyncEngineStatePathFor(self.Store(), keptAccount(mainValue).Id()))
             engine.SetExcludePrefixes(excluded.Copy())
             const got = engine.Sync(cancellable) else fault { return .Err(fault) }
             const report = got.Clone()
-            values.Say("notes sync " + values.Must(mainValue).Id() + ": " + report.Describe())
+            values.Say("notes sync " + keptAccount(mainValue).Id() + ": " + report.Describe())
             if engine.MetaChanged() {
                 self.EmitMetaUpdated()
             }
@@ -432,8 +433,8 @@ struct SyncController implements cells.Handle<SyncController> {
         for info2 in shared.Items() {
             const acc = values.Must(self.Manager()).GetAccount(info2.ShareAccount())
             if acc.IsNone() continue
-            const key = values.Must(acc).Id() + "-share-" + cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha1, info2.SharePath()), 0, 12)
-            const sharedRemote = NewWebDavNotesRemote(values.Must(acc), info2.SharePath())
+            const key = keptAccount(acc).Id() + "-share-" + cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha1, info2.SharePath()), 0, 12)
+            const sharedRemote = NewWebDavNotesRemote(keptAccount(acc), info2.SharePath())
             const engine = NewSyncEngine(self.Store(), sharedRemote.base, SyncEngineStatePathFor(self.Store(), key))
             engine.SetIncludePrefix(info2.Path())
             engine.SetSyncNotebooks(false)

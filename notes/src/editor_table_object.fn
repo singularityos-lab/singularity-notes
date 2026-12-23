@@ -22,6 +22,16 @@ struct tableObjectData {
     focusCol i32
 }
 
+/// Opens a file with a program and gives the problem, if there is one.
+fn openWith(info gio.AppInfo, path String) Option<String> {
+    var uris = col.NewVec<String>()
+    uris.Push(platform.FileForPath(path).GetUri())
+    match info.LaunchUris(uris, gio.NewAppLaunchContext()) {
+        Ok: .None
+        Err(problem): .Some(strings.Copy(problem.Message))
+    }
+}
+
 struct TableObject implements cells.Handle<TableObject> {
     base NoteObject
     cell cells.Cell<tableObjectData>
@@ -407,24 +417,22 @@ struct TableObject implements cells.Handle<TableObject> {
             }
             None: {}
         }
-        var app Option<gio.AppInfo> = .None
         const programs = gio.AppInfoGetAllForType("text/csv")
+        var pick = -1
         for at in range(0, programs.Len(), 1) {
-            const id = programs.At(at, fn(info gio.AppInfo) String { info.GetId() }) else { continue }
-            if id == "dev.sinty.spreadsheet.desktop" || id == "dev.sinty.Spreadsheet.desktop" { app = programs.At(at, fn(info gio.AppInfo) gio.AppInfo { info.Clone() }) }
+            programs.Visit(at, fn(info gio.AppInfo) void capture(at, &pick) {
+                const id = info.GetId() else { return }
+                if id == "dev.sinty.spreadsheet.desktop" || id == "dev.sinty.Spreadsheet.desktop" { pick = at + 0 }
+            })
         }
-        if app.IsNone() { app = gio.AppInfoGetDefaultForType("text/csv", false) }
         var failure2 Option<String> = .None
-        match app {
-            Some(info): {
-                var uris = col.NewVec<String>()
-                uris.Push(platform.FileForPath(path).GetUri())
-                match info.LaunchUris(uris, gio.NewAppLaunchContext()) {
-                    Ok(_): {}
-                    Err(problem): { failure2 = .Some(problem.Message) }
-                }
+        if pick >= 0 {
+            programs.Visit(pick, fn(info gio.AppInfo) void capture(path, &failure2) { failure2 = openWith(info, path) })
+        } else {
+            match gio.AppInfoGetDefaultForType("text/csv", false) {
+                Some(info): { failure2 = openWith(info, path) }
+                None: { ImageObjectOpenExternal(path, self.base.Window()) }
             }
-            None: { ImageObjectOpenExternal(path, self.base.Window()) }
         }
         match failure2 {
             Some(e): {
@@ -473,8 +481,8 @@ fn freshTableObject() TableObject {
 
 fn NewTableObject(data TableData) TableObject {
     const made = freshTableObject()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetEditor(NoteObjectBuilding())
     made.base.base().AddCssClass("notes-object")
     made.base.base().SetMarginTop(4)

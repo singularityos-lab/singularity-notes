@@ -1,0 +1,647 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.drawing
+import sinty.fibers
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+fn InkSource() String { "https://github.com/msiemens/onenote.rs/blob/master/crates/parser/tests/samples/handwriting_recognition.one" }
+
+fn ScaledInkSource() String { "https://github.com/msiemens/onenote.rs/blob/master/crates/parser/tests/samples/joplin/scaled_ink.one" }
+
+fn oneFixture(name String) String {
+    return values.JoinPath([cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures"), "one", strings.Copy(name)])
+}
+
+
+
+fn PagesOf(name String) cells.List<OnePage> {
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(oneFixture(name)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        const got2 = OneNoteImporterRead(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got2.Clone()
+    }
+    match failure {
+        Some(e): {
+            panic(name + ": " + e.Message)
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn PageTitled(pages cells.List<OnePage>, title String) OnePage {
+    for p in pages.Items() {
+        if p.Title() == title return p.Clone()
+    }
+    panic("page " + title + " missing")
+    panic("not reached")
+}
+
+fn Markdown(p OnePage) String {
+    return RichTextRender(p.Blocks())
+}
+
+fn HasCell(p OnePage, text String) bool {
+    for b in p.Blocks().Items() {
+        if b.Kind() != BlockKind.Table continue
+        for row in b.Table().Rows().Items() {
+            for c in row.Items() {
+                if c == text return true
+            }
+        }
+    }
+    return false
+}
+
+fn checkTableCellsPlain() void {
+    var tables = 0
+    for name in cells.TextsOf(["tika1.one", "testOneNote2.one", "onenote-rs-handwriting.one"]).Items() {
+        for p in PagesOf(name).Items() {
+            for b in p.Blocks().Items() {
+                if b.Kind() != BlockKind.Table continue
+                tables += 1
+                values.Assert(b.Table().Rows().Size() > 0 && b.Table().Columns() > 0)
+                var header = false
+                for c in b.Table().Rows().At(0).Items() {
+                    if c != "" {
+                        header = true
+                    }
+                }
+                values.Assert(header)
+                var colValue = 0
+                while colValue < b.Table().Columns() {
+                    var used = false
+                    for row in b.Table().Rows().Items() {
+                        if row.At(colValue) != "" {
+                            used = true
+                        }
+                    }
+                    values.Assert(used)
+                    colValue += 1
+                }
+                for row in b.Table().Rows().Items() {
+                    for c2 in row.Items() {
+                        values.Assert(!strings.Contains(c2, "](") && !strings.Contains(c2, "<br>") && !strings.Contains(c2, "**") && !strings.Contains(c2, "\n") && !strings.Contains(c2, "<u>") && !strings.Contains(c2, "~~"))
+                    }
+                }
+            }
+        }
+    }
+    values.Assert(tables >= 6)
+    var basics = NoOnePage()
+    for p in PagesOf("tika1.one").Items() {
+        if p.Title() == "OneNote Basics" {
+            basics = p.Clone()
+        }
+    }
+    values.Assert(HasCell(basics, "Remember everything ▹Add Tags to any notes ▹Make checklists and to-do lists ▹Create your own custom tags"))
+}
+
+fn CountKind(p OnePage, kind BlockKind) i32 {
+    var n = 0
+    for b in p.Blocks().Items() {
+        if b.Kind() == kind {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn AssertLoads(data values.Octets, name String) void {
+    const loader = drawing.NewPictureLoader()
+    var failure Option<values.Fault> = .None
+    while true {
+        loader.Write(data)
+        const done = loader.Close() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(name + " does not load: " + e.Message)
+        }
+        None: {}
+    }
+    const pix = loader.Picture()
+    values.Assert(!pix.IsNull() && pix.Width() > 0 && pix.Height() > 0)
+}
+
+fn checkFirstNotebook() void {
+    const pages = PagesOf("tika1.one")
+    values.Assert(pages.Size() == 2)
+    values.Assert(pages.At(0).Title() == "OneNote: one place for all of your notes")
+    values.Assert(pages.At(1).Title() == "OneNote Basics")
+    const first = pages.At(0)
+    values.Assert(first.Created() == 1336059427)
+    values.Assert(first.Modified() == 1446572147)
+    const md = Markdown(first)
+    values.Assert(strings.Contains(md, "Take notes anywhere on the page"))
+    values.Assert(strings.Contains(md, "Write your name here"))
+    values.Assert(HasCell(first, "Clip from the web"))
+    values.Assert(HasCell(first, "Watch the 2 minute video"))
+    values.Assert(CountKind(first, BlockKind.Table) >= 2)
+    values.Assert(CountKind(first, BlockKind.Numbered) >= 1)
+    const basics = pages.At(1).PlainText()
+    values.Assert(strings.Contains(basics, "Remember everything"))
+    values.Assert(strings.Contains(basics, "Convert tables to Excel spreadsheets"))
+    var images = 0
+    for p in pages.Items() {
+        for b in p.Blocks().Items() {
+            const f = values.ValueOr<OneFile>(p.Files().Get(b), NoOneFile())
+            if f.IsNull() continue
+            values.Assert(b.Kind() == BlockKind.Image)
+            values.Assert(!strings.Contains(b.Alt(), "\n"))
+            AssertLoads(f.Data(), f.Name())
+            images += 1
+        }
+    }
+    values.Assert(images == 36)
+}
+
+fn checkSectionsWithHistory() void {
+    const two = PagesOf("testOneNote2.one")
+    values.Assert(two.Size() == 2)
+    const s1 = PageTitled(two, "Section1HeaderTitle")
+    const t1 = s1.PlainText()
+    values.Assert(strings.Contains(t1, "wow this is neat"))
+    values.Assert(strings.Contains(t1, "Section1TextArea1"))
+    values.Assert(strings.Contains(t1, "Section1TextArea2"))
+    values.Assert(strings.Contains(t1, "tubular"))
+    values.Assert(!strings.Contains(t1, "Section1HeaderTitle"))
+    values.Assert(CountKind(s1, BlockKind.Image) == 1)
+    discard PageTitled(two, "OneNote Basics")
+    const three = PagesOf("testOneNote3.one")
+    values.Assert(three.Size() == 1)
+    const s2 = three.At(0)
+    values.Assert(s2.Title() == "Section2HeaderTitle")
+    values.Assert(s2.Modified() == 1574426624)
+    const md = Markdown(s2)
+    values.Assert(strings.Contains(md, "Section2TextArea1"))
+    values.Assert(strings.Contains(md, "Section2TextArea2"))
+    values.Assert(strings.Contains(md, "neat info about **totally killin it bro**"))
+    values.Assert(!strings.Contains(md, "Friday, November 22, 2019"))
+}
+
+fn checkOnenote2016() void {
+    const pages = PagesOf("testOneNote2016.one")
+    values.Assert(pages.Size() == 1)
+    values.Assert(pages.At(0).Title() == "So good")
+    values.Assert(strings.Contains(pages.At(0).PlainText(), "This is one note 2016"))
+    values.Assert(pages.At(0).Modified() == 1576107480)
+}
+
+fn checkEmbeddedWordDocument() void {
+    const pages = PagesOf("testOneNoteEmbeddedWordDoc.one")
+    values.Assert(pages.Size() == 1)
+    const p = pages.At(0)
+    values.Assert(p.Title() == "Embedded doc sheet")
+    var doc = NoOneFile()
+    for b in p.Blocks().Items() {
+        if b.Kind() != BlockKind.File continue
+        doc = values.ValueOr<OneFile>(p.Files().Get(b), NoOneFile())
+        values.Assert(b.Alt() == "Dude this is a super cool embedded doc.docx")
+    }
+    values.Assert(!doc.IsNull())
+    values.Assert(strings.EndsWith(doc.Name(), ".docx"))
+    const raw = doc.Data()
+    values.Assert(raw.Size() > 1000 && i32.From(raw.At(0)) == 80 && i32.From(raw.At(1)) == 75)
+    var failure Option<values.Fault> = .None
+    while true {
+        const dir = scratchNamed("onenote")
+        const got = ImporterDocxToMarkdown(raw, dir, "probe") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const md = strings.Copy(got)
+        values.Assert(cells.Strip(md) != "")
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkOffice365Package() void {
+    for name in cells.TextsOf(["testOneNoteFromOffice365.one", "testOneNoteFromOffice365-2.one"]).Items() {
+        const pages = PagesOf(name)
+        values.Assert(pages.Size() == 2)
+        values.Assert(pages.At(0).Title() == "Section1Page1")
+        values.Assert(pages.At(1).Title() == "Section1Page2")
+        values.Assert(strings.Contains(pages.At(0).PlainText(), "Section1Page1Content"))
+        values.Assert(strings.Contains(pages.At(1).PlainText(), "Section1Page2Content"))
+        values.Assert(pages.At(0).Created() > 0 && pages.At(1).Modified() >= pages.At(1).Created())
+    }
+    values.Assert(PagesOf("testOneNoteFromOffice365.one").At(1).Modified() == 1636621448)
+}
+
+fn checkImportIntoStore() void {
+    const dir = scratchNamed("onenote")
+    const store = openStore(dir)
+    values.Assert(ImporterSupported("/x/Section.ONE"))
+    const loop = fibers.NewMainLoop()
+    const got = values.NewVar<cells.List<ImportedNote>>(cells.NullList<ImportedNote>(), fn(value cells.List<ImportedNote>) cells.List<ImportedNote> { value.Clone() })
+    const err = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+    const got3 = got.Clone()
+    const err2 = err.Clone()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture(store, $got3, $err2, $loop2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("tika1.one")), store, "OneNote")
+            const got2 = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            got3.Set(got2.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                err2.Set(e.Clone())
+            }
+            None: {}
+        }
+        loop2.Quit()
+    })
+    loop.Run()
+    if !err.Get().IsNull() {
+        panic(err.Get().Message)
+    }
+    values.Assert(got.Get().Size() == 2)
+    const again = openStore(dir)
+    var first Option<sinty.Note> = .None
+    var notes = 0
+    const found = again.All()
+    const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+    for at in range(0, found.Len(), 1) {
+        each.Add(col.At(found, at))
+    }
+    for n in each.Items() {
+        if n.Folder() != "OneNote" continue
+        notes += 1
+        if PageDocTitleOf(n.Body()) == "OneNote: one place for all of your notes" {
+            first = .Some(n)
+        }
+    }
+    values.Assert(notes == 2)
+    values.Assert(!first.IsNone())
+    values.Assert(values.Must(first).Created() == 1336059427)
+    values.Assert(values.Must(first).Modified() == 1446572147)
+    const prefix = "attachments/" + values.Must(first).Id() + "/"
+    values.Assert(strings.Contains(values.Must(first).Body(), prefix))
+    const blocks = RichTextParse(PageDocParse(values.Must(first).Body()).Body())
+    var loaded = 0
+    for b in blocks.Items() {
+        if b.Kind() != BlockKind.Image continue
+        values.Assert(strings.StartsWith(b.Image(), prefix))
+        const path = values.JoinPath([strings.Copy(dir), b.Image()])
+        var failure Option<values.Fault> = .None
+        while true {
+            const got4 = drawing.OpenPicture(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const pix = got4.Clone()
+            values.Assert(pix.Width() > 0)
+            break
+        }
+        match failure {
+            Some(e): {
+                panic(path + ": " + e.Message)
+            }
+            None: {}
+        }
+        loaded += 1
+    }
+    values.Assert(loaded == 16)
+    var table = false
+    for b2 in blocks.Items() {
+        if b2.Kind() == BlockKind.Table {
+            table = true
+        }
+    }
+    values.Assert(table)
+    const word = values.NewVar<cells.List<ImportedNote>>(cells.NullList<ImportedNote>(), fn(value cells.List<ImportedNote>) cells.List<ImportedNote> { value.Clone() })
+    const loop22 = fibers.NewMainLoop()
+    const word2 = word.Clone()
+    const err3 = err.Clone()
+    const loop222 = loop22.Clone()
+    fibers.Start(fn() void capture(store, $word2, $err3, $loop222) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("testOneNoteEmbeddedWordDoc.one")), store, "OneNote")
+            const got4 = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            word2.Set(got4.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                err3.Set(e.Clone())
+            }
+            None: {}
+        }
+        loop222.Quit()
+    })
+    loop22.Run()
+    if !err.Get().IsNull() {
+        panic(err.Get().Message)
+    }
+    values.Assert(word.Get().Size() == 1)
+    values.Assert(strings.Contains(word.Get().At(0).Body(), "[Dude this is a super cool embedded doc.docx](attachments/"))
+}
+
+fn checkDamagedInput() void {
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(oneFixture("testOneNote3.one")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    for cut in cells.IntsOf([0, 100, 2000, 9000, data.Size() / 2]).Items() {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = OneNoteImporterRead(data.Slice(0, cut)) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+    }
+    const noise = values.NewOctets(4096)
+    for i in range(0, noise.Size(), 1) {
+        noise.Set(i, values.ByteOfI32(chanceBetween(0, 256)))
+    }
+    var rejected = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = OneNoteImporterRead(noise) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            rejected = true
+        }
+        None: {}
+    }
+    values.Assert(rejected)
+    const flipped = data.Copy()
+    for i in range(1024, flipped.Size(), 97) {
+        flipped.Set(i, values.ByteOfI32(i32.From(flipped.At(i)) ^ 0x5a))
+    }
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got = OneNoteImporterRead(flipped) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        break
+    }
+}
+
+fn AssertInkInRange(doc InkDoc) void {
+    for s in doc.Strokes().Items() {
+        values.Assert(s.Points().Size() > 0)
+        for p in s.Points().Items() {
+            values.Assert(p.X() >= 0.0 && p.Y() >= 0.0 && p.X() <= f64.From(doc.Width()) && p.Y() <= f64.From(doc.Height()))
+        }
+    }
+}
+
+fn HandwritingPage() OnePage {
+    const pages = PagesOf("onenote-rs-handwriting.one")
+    for p in pages.Items() {
+        if p.Inks().Size() > 0 return p.Clone()
+    }
+    panic("no ink in " + InkSource() + " (" + InkFixtureLicense() + ")")
+    panic("not reached")
+}
+
+fn checkInkSample() void {
+    const p = HandwritingPage()
+    values.Assert(p.Title() == "Test Page")
+    values.Assert(CountKind(p, BlockKind.Ink) == 1)
+    values.Assert(strings.Contains(p.PlainText(), "Lorem ipsum dolor sit amet"))
+    var inkBlock = NoBlock()
+    for b in p.Blocks().Items() {
+        if b.Kind() == BlockKind.Ink {
+            inkBlock = b.Clone()
+        }
+    }
+    const doc = values.ValueOr<InkDoc>(p.Inks().Get(inkBlock), NoInkDoc())
+    values.Assert(doc.Strokes().Size() == 62)
+    values.Assert(doc.Width() == 638 && doc.Height() == 608)
+    values.Assert(inkBlock.Width() == doc.Width())
+    AssertInkInRange(doc)
+    var points = 0
+    for s in doc.Strokes().Items() {
+        values.Assert(s.Color() == "#000000")
+        values.Assert(s.Tool() == "pen" && s.Opacity() == 1.0)
+        values.Assert(s.Width() > 0.4 && s.Width() < 20.0)
+        points = points + s.Points().Size()
+    }
+    values.Assert(points == 4145)
+    values.Assert(p.RecognizedText() == "Hello World\nHello World")
+    values.Assert(p.Recognized().Size() == 2)
+    const first = p.Recognized().At(0)
+    values.Assert(first.Size() == 2)
+    values.Assert(cells.Join("|", first.At(0).Copy()) == "Hello|Hallo|Hell|HellO|Hella")
+    values.Assert(cells.Join("|", first.At(1).Copy()) == "World|world|Worlds|Word|World.")
+    values.Assert(cells.Join("|", p.Recognized().At(1).At(1).Copy()) == "World|world|Worlds|Word|Would")
+    const scaled = PagesOf("onenote-rs-scaled-ink.one")
+    if scaled.Size() != 1 {
+        panic("unexpected page count in " + ScaledInkSource())
+    }
+    values.Assert(scaled.At(0).Title() == "Scaled")
+    var sdoc = NoInkDoc()
+    const table = scaled.At(0).Inks()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        sdoc = entry.Clone()
+    }
+    values.Assert(!sdoc.IsNull() && sdoc.Strokes().Size() == 2)
+    values.Assert(sdoc.Height() > sdoc.Width())
+    AssertInkInRange(sdoc)
+    const colors = cells.TextSet()
+    for s2 in sdoc.Strokes().Items() {
+        discard colors.Add(s2.Color())
+    }
+    values.Assert(colors.Size() == 2 && colors.Has("#000000"))
+}
+
+fn checkInkImportRoundTrip() void {
+    const dir = scratchNamed("onenote")
+    const store = openStore(dir)
+    const loop = fibers.NewMainLoop()
+    const err = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+    const err2 = err.Clone()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture(store, $err2, $loop2) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("onenote-rs-handwriting.one")), store, "Ink")
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard got
+            break
+        }
+        match failure {
+            Some(e): {
+                err2.Set(e.Clone())
+            }
+            None: {}
+        }
+        loop2.Quit()
+    })
+    loop.Run()
+    if !err.Get().IsNull() {
+        panic(err.Get().Message)
+    }
+    var note Option<sinty.Note> = .None
+    const found = openStore(dir).All()
+    const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+    for at in range(0, found.Len(), 1) {
+        each.Add(col.At(found, at))
+    }
+    for n in each.Items() {
+        if n.Folder() == "Ink" && strings.Contains(n.Body(), "ink-") {
+            note = .Some(n)
+        }
+    }
+    values.Assert(!note.IsNone())
+    const blocks = RichTextParse(PageDocParse(values.Must(note).Body()).Body())
+    var ink = NoBlock()
+    for b in blocks.Items() {
+        if b.Kind() == BlockKind.Ink {
+            ink = b.Clone()
+        }
+    }
+    values.Assert(!ink.IsNull())
+    values.Assert(strings.StartsWith(ink.Image(), "attachments/" + values.Must(note).Id() + "/ink-") && strings.EndsWith(ink.Image(), ".svg"))
+    const original = HandwritingPage()
+    var source = NoInkDoc()
+    const table = original.Inks()
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        source = entry.Clone()
+    }
+    const doc = InkDocLoad(values.JoinPath([strings.Copy(dir), ink.Image()]))
+    values.Assert(doc.Strokes().Size() == 62)
+    values.Assert(doc.Width() == 638 && doc.Height() == 608)
+    AssertInkInRange(doc)
+    for i in range(0, doc.Strokes().Size(), 1) {
+        const a = source.Strokes().At(i)
+        const b2 = doc.Strokes().At(i)
+        values.Assert(a.Points().Size() == b2.Points().Size() && a.Color() == b2.Color())
+        values.Assert(numeric.Abs(a.Points().At(0).X() - b2.Points().At(0).X()) <= 0.051 && numeric.Abs(a.Points().At(0).Y() - b2.Points().At(0).Y()) <= 0.051)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = drawing.OpenPicture(values.JoinPath([strings.Copy(dir), ink.Image()])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const pix = got.Clone()
+        values.Assert(pix.Width() > 0)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkInkPathEncoding() void {
+    const raw = values.OctetsOfInts([0x06, 0x0a, 0x07, 0xd8, 0x04])
+    const valuesValue = OneInkDecodeSigned(raw)
+    values.Assert(valuesValue.Size() == 3 && valuesValue.At(0) == 5 && valuesValue.At(1) == -3 && valuesValue.At(2) == 300)
+    const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    items.Add(2540)
+    items.Add(0)
+    items.Add(2540)
+    items.Add(-127)
+    items.Add(0)
+    items.Add(5080)
+    items.Add(0)
+    items.Add(254)
+    const path = items.Clone()
+    const encoded = OneInkEncodeSigned(path)
+    const back = OneInkDecodeSigned(encoded)
+    values.Assert(back.Size() == path.Size())
+    for i in range(0, path.Size(), 1) {
+        values.Assert(back.At(i) == path.At(i))
+    }
+    const dims = cells.TextsOf(["598a6a8f-52c0-4ba0-93af-af357411a561", "b53f9f75-04e0-4498-a7ee-c30dbb5a9011"])
+    const pts = OneInkPath(back, dims, 1.0, 1.0)
+    values.Assert(pts.Size() == 4)
+    values.Assert(numeric.Abs(pts.At(0).X() - 96.0) < 0.01 && numeric.Abs(pts.At(0).Y()) < 0.01)
+    values.Assert(numeric.Abs(pts.At(1).X() - 96.0) < 0.01 && numeric.Abs(pts.At(1).Y() - 192.0) < 0.01)
+    values.Assert(numeric.Abs(pts.At(2).X() - 192.0) < 0.01 && numeric.Abs(pts.At(2).Y() - 192.0) < 0.01)
+    values.Assert(numeric.Abs(pts.At(3).X() - 187.2) < 0.01 && numeric.Abs(pts.At(3).Y() - 201.6) < 0.01)
+    const swapped = OneInkPath(back, cells.TextsOf([dims.At(1), dims.At(0)]), 2.0, 1.0)
+    values.Assert(numeric.Abs(swapped.At(0).Y() - 96.0) < 0.01 && numeric.Abs(swapped.At(0).X()) < 0.01)
+    values.Assert(numeric.Abs(swapped.At(1).X() - 384.0) < 0.01 && numeric.Abs(swapped.At(1).Y() - 96.0) < 0.01)
+    values.Assert(OneInkColor(0x073a8c) == "#8c3a07")
+}
+
+test "onenote first notebook" { checkFirstNotebook() }
+
+test "onenote sections" { checkSectionsWithHistory() }
+
+test "onenote onenote 2016" { checkOnenote2016() }
+
+test "onenote embedded word" { checkEmbeddedWordDocument() }
+
+test "onenote office365 package" { checkOffice365Package() }
+
+test "onenote import into store" { checkImportIntoStore() }
+
+test "onenote damaged" { checkDamagedInput() }
+
+test "onenote table cells plain" { checkTableCellsPlain() }
+
+test "onenote ink sample" { checkInkSample() }
+
+test "onenote ink import" { checkInkImportRoundTrip() }
+
+test "onenote ink path encoding" { checkInkPathEncoding() }

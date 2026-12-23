@@ -1,0 +1,399 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.values
+import std.format
+import std.text as strings
+
+fn checkSerializeRoundTrip() void {
+    const n = sinty.NewNote("abc")
+    n.SetFolder("Work/Ideas")
+    n.SetPinned(true)
+    n.SetCreated(1790000000)
+    n.SetModified(1790000100)
+    n.SetBody("# Plan\n\n- [ ] buy milk\n---\nnot a header")
+    const text = n.Serialize()
+    values.Assert(strings.StartsWith(text, "---\nfolder: Work/Ideas\npinned: true\ncreated: "))
+    const back = sinty.ParseNote("abc", text)
+    values.Assert(back.Folder() == "Work/Ideas")
+    values.Assert(back.Pinned())
+    values.Assert(back.Created() == 1790000000)
+    values.Assert(back.Modified() == 1790000100)
+    values.Assert(back.Body() == n.Body())
+    values.Assert(back.Title() == "Plan")
+    values.Assert(back.Snippet() == "buy milk --- not a header")
+}
+
+fn checkParseWithoutHeader() void {
+    const n = sinty.ParseNote("x", "Just text\nsecond")
+    values.Assert(n.Body() == "Just text\nsecond")
+    values.Assert(n.Folder() == "")
+    values.Assert(!n.Pinned())
+    const empty = sinty.ParseNote("y", "---\n---\nbody")
+    values.Assert(empty.Body() == "body")
+}
+
+fn checkTitleStripsMarkup() void {
+    values.Assert(sinty.NoteTitleOf("\n\n## **Big** *idea*\nrest") == "Big idea")
+    values.Assert(sinty.NoteTitleOf("- [x] [Link](https://a.b) done") == "Link done")
+    values.Assert(sinty.NoteTitleOf("   ") == "")
+}
+
+fn checkStoreSaveLoadSearch() void {
+    const dir = scratchNamed("test")
+    const store = sinty.NewNoteStore(dir)
+    store.SetLegacyDataDir(dir + "/none")
+    store.SetLegacyDocumentsDir(dir + "/none")
+    var failure Option<values.Fault> = .None
+    while true {
+        const a = values.Must(store.Create("Groceries\n- eggs", "Home"))
+        const b = values.Must(store.Create("Meeting notes\nquarterly budget", "Work"))
+        b.SetPinned(true)
+        mustSave(store, b)
+        discard store.AddFolder("Empty")
+        const again = sinty.NewNoteStore(dir)
+        again.Load()
+        values.Assert(allNotes(again).Size() == 2)
+        values.Assert(allNotes(again).At(0).Id() == b.Id())
+        values.Assert(values.Must(again.Lookup(a.Id())).Folder() == "Home")
+        values.Assert(notesOf(again.Search("budget")).Size() == 1)
+        values.Assert(notesOf(again.Search("EGGS")).Size() == 1)
+        values.Assert(notesOf(again.SearchFolder("", "Work")).Size() == 1)
+        const folders = again.Folders()
+        values.Assert(folders.Size() == 3)
+        values.Assert(folders.At(0) == "Empty" && folders.At(1) == "Home" && folders.At(2) == "Work")
+        discard again.Remove(a.Id())
+        values.Assert(!values.FileExists(store.PathFor(a.Id())))
+        discard again.RemoveFolder("Work")
+        const third = sinty.NewNoteStore(dir)
+        third.Load()
+        values.Assert(values.Must(third.Lookup(b.Id())).Folder() == "")
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkInvalidIdsRejected() void {
+    values.Assert(!sinty.ValidNoteId("../evil"))
+    values.Assert(!sinty.ValidNoteId(".hidden"))
+    values.Assert(!sinty.ValidNoteId("a/b"))
+    values.Assert(sinty.ValidNoteId("widget-12ab_3"))
+}
+
+fn checkLegacyImport() void {
+    const dir = scratchNamed("test")
+    const data = dir + "/data/singularity"
+    const docs = dir + "/Documents"
+    discard values.MakeDirectories(data)
+    discard values.MakeDirectories(docs)
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = values.WriteFile(data + "/quick-notes.txt", values.OctetsOfText("Call the plumber\nTuesday")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = values.WriteFile(docs + "/singularity-note-w42.txt", values.OctetsOfText("Sticky from the desktop")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = values.WriteFile(docs + "/singularity-note-empty.txt", values.OctetsOfText("   \n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = values.WriteFile(docs + "/unrelated.txt", values.OctetsOfText("keep me out")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+    const store = sinty.NewNoteStore(dir + "/notes")
+    store.SetLegacyDataDir(data)
+    store.SetLegacyDocumentsDir(docs)
+    values.Assert(store.ImportLegacy() == 2)
+    store.Load()
+    const quick = store.Lookup(sinty.QuickNoteId())
+    values.Assert(!quick.IsNone())
+    values.Assert(values.Must(quick).Body() == "Call the plumber\nTuesday")
+    values.Assert(values.Must(quick).Pinned())
+    const sticky = store.Lookup("widget-w42")
+    values.Assert(!sticky.IsNone() && values.Must(sticky).Body() == "Sticky from the desktop")
+    values.Assert(allNotes(store).Size() == 2)
+    values.Assert(values.FileExists(data + "/quick-notes.txt"))
+    values.Assert(store.ImportLegacy() == 0)
+    var failure2 Option<values.Fault> = .None
+    while true {
+        discard store.Remove("widget-w42")
+        break
+    }
+    match failure2 {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    values.Assert(store.ImportLegacy() == 0)
+    store.Load()
+    values.Assert(store.Lookup("widget-w42").IsNone())
+}
+
+fn CheckRoundTrip(md String) void {
+    const blocks = RichTextParse(md)
+    const back = RichTextRender(blocks)
+    if back != md {
+        panic("round trip failed:\n[" + md + "]\n[" + back + "]")
+    }
+}
+
+fn checkRichTextRoundTrip() void {
+    CheckRoundTrip("# Title\n## Sub\n### Small\nplain **bold** and *italic* and ***both***")
+    CheckRoundTrip("- [ ] open\n- [x] done\n- bullet with [a link](https://example.com/x?y=1)")
+    CheckRoundTrip("![Photo](attachments/n1/photo.png)\nafter image")
+    CheckRoundTrip("price 2 \\* 3 and \\[not a link\\]")
+    CheckRoundTrip("\\# not a heading\n\\- not a bullet")
+    CheckRoundTrip("")
+}
+
+fn checkRichTextBlocks() void {
+    const blocks = RichTextParse("# Head\n- [x] **Done** thing\n![Cat](a.png)\nsee [site](https://s.t)")
+    values.Assert(blocks.Size() == 4)
+    values.Assert(blocks.At(0).Kind() == BlockKind.Heading1 && blocks.At(0).PlainText() == "Head")
+    values.Assert(blocks.At(1).Kind() == BlockKind.Check && blocks.At(1).Checked())
+    values.Assert(blocks.At(1).Spans().At(0).Bold() && blocks.At(1).Spans().At(0).Text() == "Done")
+    values.Assert(!blocks.At(1).Spans().At(1).Bold() && blocks.At(1).Spans().At(1).Text() == " thing")
+    values.Assert(blocks.At(2).Kind() == BlockKind.Image && blocks.At(2).Image() == "a.png" && blocks.At(2).Alt() == "Cat")
+    values.Assert(blocks.At(3).Spans().At(1).Href() == "https://s.t" && blocks.At(3).Spans().At(1).Text() == "site")
+    const lone = RichTextParse("a * b")
+    values.Assert(lone.At(0).Spans().Size() == 1 && lone.At(0).Spans().At(0).Text() == "a * b")
+}
+
+
+fn checkConcurrentSavesMerge() void {
+    const dir = scratchNamed("test")
+    const one = openStore(dir)
+    const two = openStore(dir)
+    var failure Option<values.Fault> = .None
+    while true {
+        const created = values.Must(one.Create("Plan\nfirst\nsecond\nthird", ""))
+        two.Load()
+        const mine = values.Must(one.Lookup(created.Id())).Copy()
+        const theirs = values.Must(two.Lookup(created.Id())).Copy()
+        mine.SetBody("Plan\nFIRST\nsecond\nthird")
+        mustSave(one, mine)
+        theirs.SetBody("Plan\nfirst\nsecond\nTHIRD")
+        theirs.SetPinned(true)
+        mustSave(two, theirs)
+        values.Assert(theirs.Body() == "Plan\nFIRST\nsecond\nTHIRD")
+        mine.SetFolder("Work")
+        mustSave(one, mine)
+        values.Assert(mine.Body() == "Plan\nFIRST\nsecond\nTHIRD")
+        values.Assert(mine.Pinned())
+        values.Assert(mine.Folder() == "Work")
+        const fresh = openStore(dir)
+        const back = fresh.Lookup(created.Id())
+        values.Assert(values.Must(back).Body() == "Plan\nFIRST\nsecond\nTHIRD" && values.Must(back).Pinned() && values.Must(back).Folder() == "Work")
+        values.Assert(allNotes(fresh).Size() == 1)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkConcurrentConflictKeepsBoth() void {
+    const dir = scratchNamed("test")
+    const one = openStore(dir)
+    const two = openStore(dir)
+    var failure Option<values.Fault> = .None
+    while true {
+        const created = values.Must(one.Create("Plan\nsame line", ""))
+        two.Load()
+        const mine = values.Must(one.Lookup(created.Id())).Copy()
+        const theirs = values.Must(two.Lookup(created.Id())).Copy()
+        mine.SetBody("Plan\nmine")
+        mustSave(one, mine)
+        theirs.SetBody("Plan\ntheirs")
+        mustSave(two, theirs)
+        values.Assert(theirs.Body() == "Plan\ntheirs")
+        const fresh = openStore(dir)
+        values.Assert(allNotes(fresh).Size() == 2)
+        var copyFound = false
+        const found = fresh.All()
+        const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
+        for at in range(0, found.Len(), 1) {
+            each.Add(col.At(found, at))
+        }
+        for n in each.Items() {
+            if n.Id() == created.Id() {
+                values.Assert(n.Body() == "Plan\ntheirs")
+            } else {
+                copyFound = n.Body() == sinty.ConflictedCopyBody("Plan\nmine") && strings.EndsWith(n.Title(), "(Conflicted Copy)")
+            }
+        }
+        values.Assert(copyFound)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn checkRemoveUnchangedKeepsEdited() void {
+    const dir = scratchNamed("test")
+    const one = openStore(dir)
+    const two = openStore(dir)
+    var failure Option<values.Fault> = .None
+    while true {
+        const created = values.Must(one.Create("Quick\ntext", ""))
+        two.Load()
+        const stale = values.Must(two.Lookup(created.Id())).Copy()
+        const editValue = values.Must(one.Lookup(created.Id())).Copy()
+        editValue.SetBody("Quick\ntext\nmore")
+        mustSave(one, editValue)
+        values.Assert(!two.RemoveUnchanged(stale.Clone()))
+        values.Assert(values.FileExists(one.PathFor(created.Id())))
+        values.Assert(values.Must(two.Lookup(created.Id())).Body() == "Quick\ntext\nmore")
+        values.Assert(one.RemoveUnchanged(editValue.Clone()))
+        values.Assert(!values.FileExists(one.PathFor(created.Id())))
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn RunWriter(dir String, id String, from String, to String) i32 {
+    const store = openStore(dir)
+    const n = values.Must(store.Lookup(id)).Copy()
+    for i in range(0, 40, 1) {
+        const lines = cells.Split(n.Body(), "\n", 0)
+        for l in range(0, lines.Size(), 1) {
+            if lines.At(l) == from + format.I32(i) {
+                lines.Set(l, to + format.I32(i))
+            }
+        }
+        n.SetBody(cells.Join("\n", lines))
+        var failure Option<values.Fault> = .None
+        while true {
+            mustSave(store, n)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.PrintError(e.Message + "\n")
+                return 1
+            }
+            None: {}
+        }
+        pauseMicros(chanceBetween(200, 3000))
+    }
+    return 0
+}
+
+fn startWriter(dir String, id String, from String, to String) i32 {
+    // SAFETY: the child only edits its files and ends without returning to the tests.
+    unsafe {
+        const process = forkWriter()
+        if process == 0 { endWriter(RunWriter(dir, id, from, to)) }
+        return process
+    }
+}
+
+fn writerEnded(process i32) bool {
+    if process <= 0 return false
+    var status = -1
+    // SAFETY: the process was started by this test and is waited for once.
+    unsafe { return waitWriter(process, &status, 0) == process && status == 0 }
+}
+
+fn checkTwoProcessesKeepEveryEdit() void {
+    const dir = scratchNamed("test")
+    const store = openStore(dir)
+    const body = cells.NewWriterWith("Shared")
+    for i in range(0, 40, 1) {
+        body.Append("\na" + format.I32(i))
+    }
+    body.Append("\n--")
+    for i in range(0, 40, 1) {
+        body.Append("\nb" + format.I32(i))
+    }
+    var created Option<sinty.Note> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        created = .Some(values.Must(store.Create(body.Text(), "")))
+        const first = startWriter(dir, values.Must(created).Id(), "a", "A")
+        const second = startWriter(dir, values.Must(created).Id(), "b", "B")
+        values.Assert(writerEnded(first) && writerEnded(second))
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    const fresh = openStore(dir)
+    const result = values.Must(fresh.Lookup(values.Must(created).Id())).Body()
+    for i in range(0, 40, 1) {
+        if !strings.Contains(result + "\n", "\nA" + format.I32(i) + "\n") {
+            panic("lost A" + format.I32(i) + ":\n" + result)
+        }
+        if !strings.Contains(result + "\n", "\nB" + format.I32(i) + "\n") {
+            panic("lost B" + format.I32(i) + ":\n" + result)
+        }
+    }
+    values.Assert(allNotes(fresh).Size() == 1)
+}
+
+test "notes concurrent saves merge" { checkConcurrentSavesMerge() }
+
+test "notes concurrent conflict keeps both" { checkConcurrentConflictKeepsBoth() }
+
+test "notes remove unchanged keeps edited" { checkRemoveUnchangedKeepsEdited() }
+
+test "notes two processes keep every edit" { checkTwoProcessesKeepEveryEdit() }
+
+test "notes serialize round trip" { checkSerializeRoundTrip() }
+
+test "notes parse without header" { checkParseWithoutHeader() }
+
+test "notes title strips markup" { checkTitleStripsMarkup() }
+
+test "notes store save load search" { checkStoreSaveLoadSearch() }
+
+test "notes invalid ids" { checkInvalidIdsRejected() }
+
+test "notes legacy import" { checkLegacyImport() }
+
+test "notes rich text round trip" { checkRichTextRoundTrip() }
+
+test "notes rich text blocks" { checkRichTextBlocks() }

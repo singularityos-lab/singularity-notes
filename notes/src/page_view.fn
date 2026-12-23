@@ -339,7 +339,7 @@ struct PageView implements cells.Handle<PageView> {
         if root.IsNone() return false
         var f = values.Must(root).GetFocus()
         while !f.IsNone() {
-            if f.Same(self) return true
+            if isWidget(f, self.base()) return true
             f = values.Must(f).GetParent()
         }
         return false
@@ -476,7 +476,7 @@ struct PageView implements cells.Handle<PageView> {
             const eds = self.Canvas().Editors()
             self.SetActiveEditor(eds.At(0) if eds.Size() > 0 else NoRichEditor())
         } else {
-            if !self.Header().GetParent().Same(self.PageBox()) {
+            if !isWidget(self.Header().GetParent(), self.PageBox()) {
                 if !self.Header().GetParent().IsNone() {
                     values.Must(values.Must(self.Header().GetParent()).AsBox()).Remove(self.Header())
                 }
@@ -829,7 +829,7 @@ struct PageView implements cells.Handle<PageView> {
         self.ScheduleEmit()
     }
 
-    fn ApplyBackground(self, color String) void {
+    fn SetPageBackground(self, color String) void {
         self.Doc().Meta().SetBackground(strings.Copy(color))
         self.ApplyBackground()
         self.ScheduleEmit()
@@ -855,13 +855,13 @@ struct PageView implements cells.Handle<PageView> {
         const timeRow = sit.NewBox(sit.Orientation.Horizontal, 6)
         timeRow.SetHalign(sit.Align.Center)
         const timePicker = sinty.NewTimePicker("00:00")
-        timePicker.SetHour(whenValue.GetHour())
-        timePicker.SetMinute(whenValue.GetMinute())
+        timePicker.SetHour(day.GetHour())
+        timePicker.SetMinute(day.GetMinute())
         timeRow.Append(timePicker.AsWidget())
         dialog.CustomArea().Append(timeRow)
         const owner = self.Clone()
         discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(cal, timePicker, $owner, dialog) {
-            if r.Same(sinty.ConfirmResponse.Primary) {
+            if r == sinty.ConfirmResponse.Primary {
                 const d = platform.DateTimeLocal(cal.GetYear(), cal.GetMonth() + 1, cal.GetDay(), 0, 0, 0.0)
                 const t = platform.DateTimeLocal(d.GetYear(), d.GetMonth(), d.GetDayOfMonth(), timePicker.Hour(), timePicker.Minute(), 0.0)
                 owner.SetCreated(t.ToUnix())
@@ -1023,8 +1023,8 @@ struct PageView implements cells.Handle<PageView> {
         dialog.SetTitle(title)
         if !filter.IsNone() {
             const filters = sinty.NewFileFilters()
-            filters.Append(values.Must(filter))
-            dialog.SetFilters(filters)
+            filters.Add(values.Must(filter))
+            filters.Apply(dialog)
         }
         const owner = self.Clone()
         const cb2 = cb.Clone()
@@ -1236,7 +1236,7 @@ struct PageView implements cells.Handle<PageView> {
                 a = sit.TextBufferIterAtOffset(ed2.Buffer(), offset)
                 b = sit.TextBufferIterAtOffset(ed2.Buffer(), offset)
                 const offset2 = sit.TextIterOffset(a)
-                const inserted = result3
+                const inserted = strings.Copy(result3)
                 sit.TextBufferInsertAt(ed2.Buffer(), a, inserted)
                 a = sit.TextBufferIterAtOffset(ed2.Buffer(), offset2 + cells.CharCount(inserted))
             } else {

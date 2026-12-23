@@ -813,7 +813,7 @@ struct NoteRenderer implements cells.Handle<NoteRenderer> {
         }
         surface.Surface().Finish()
         if surface.Surface().Status() != 0 {
-            return .Err(values.NewFault("GLib.IOError.FAILED", surface.Surface().Status().NickName()))
+            return .Err(values.NewFault("GLib.IOError.FAILED", sit.CanvasStatusText(surface.Surface().Status())))
         }
         .Ok(true)
     }
@@ -842,7 +842,7 @@ fn freshNoteRenderer() NoteRenderer {
     NoteRenderer { cell = cells.NewCell(noteRendererFields()) }
 }
 
-fn pangoPoints(units i64) f64 { f64.From(units) / 1024.0 }
+fn pangoPoints(units i64) f64 { values.RealOfI64(units) / 1024.0 }
 
 fn NewNoteRenderer(notesDir String) NoteRenderer {
     const made = freshNoteRenderer()

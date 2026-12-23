@@ -1,6 +1,7 @@
 package notes
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.collab
 import sinty.fibers
@@ -55,6 +56,33 @@ struct NoteCollabBus implements cells.Handle<NoteCollabBus> {
         discard done
         .Ok(true)
     }
+}
+
+/// The description of dev.sinty.Collab.Note1.
+fn noteCollabBusXml() String {
+    "<node><interface name='dev.sinty.Collab.Note1'>" +
+        "<method name='Receive'>" + busArgument("title", "s", "in") + busArgument("payload", "s", "in") + busArgument("from", "s", "in") + "</method>" +
+        "<method name='Join'>" + busArgument("session", "s", "in") + busArgument("title", "s", "in") + busArgument("snapshot", "s", "in") + busArgument("role", "s", "in") + busArgument("from", "s", "in") + "</method></interface></node>"
+}
+
+/// Answers a call of dev.sinty.Collab.Note1.
+fn answerNoteCollabBus(bus NoteCollabBus, $call sinty.Call) void {
+    const method = strings.Copy(call.Invocation.Method)
+    if method == "Receive" {
+        match bus.Receive(call.Parameters.At(0).Text(), call.Parameters.At(1).Text(), call.Parameters.At(2).Text()) {
+            Ok(_): { call.Invocation.Return(sinty.VariantTuple0()) }
+            Err(fault): { call.Invocation.Fail(appcore.BusFailureName(fault), fault.Message) }
+        }
+        return
+    }
+    if method == "Join" {
+        match bus.Join(call.Parameters.At(0).Text(), call.Parameters.At(1).Text(), call.Parameters.At(2).Text(), call.Parameters.At(3).Text(), call.Parameters.At(4).Text()) {
+            Ok(_): { call.Invocation.Return(sinty.VariantTuple0()) }
+            Err(fault): { call.Invocation.Fail(appcore.BusFailureName(fault), fault.Message) }
+        }
+        return
+    }
+    call.Invocation.FailUnknownMethod()
 }
 
 fn NoNoteCollabBus() NoteCollabBus { NoteCollabBus { cell = cells.NullCell<noteCollabBusData>() } }
@@ -180,13 +208,13 @@ struct NotesCollab implements cells.Handle<NotesCollab> {
 
     fn BodyOf(self, noteId String) String {
         const n = self.Store().Lookup(noteId)
-        return values.Must(n).Body() if !n.IsNone() else ""
+        return keptNote(n).Body() if !n.IsNone() else ""
     }
 
     fn WriteBody(self, noteId String, body String) void {
         const n = self.Store().Lookup(noteId)
         if n.IsNone() return
-        const copy = values.Must(n).Copy()
+        const copy = keptNote(n).Copy()
         copy.SetBody(body)
         var failure Option<values.Fault> = .None
         while true {
@@ -206,7 +234,7 @@ struct NotesCollab implements cells.Handle<NotesCollab> {
 
     fn Bind(self, noteId String, text collab.Text, title String) Link {
         const l = NewLink()
-        l.SetSession(collab.NewSession("Note", title, text.base))
+        l.SetSession(collab.NewSession("Note", title, text.Base()))
         const id = strings.Copy(noteId)
         const owner = self.Clone()
         const id2 = strings.Copy(id)
@@ -245,7 +273,7 @@ struct NotesCollab implements cells.Handle<NotesCollab> {
         if n.IsNone() return
         var l = values.ValueOr<Link>(self.Links().Get(noteId), NoLink())
         if l.IsNull() {
-            l = self.Bind(noteId, collab.NewText(values.Must(n).Body()), values.Must(n).Title())
+            l = self.Bind(noteId, collab.NewText(keptNote(n).Body()), keptNote(n).Title())
         }
         const session = l.Session()
         const owner = self.Clone()
@@ -270,9 +298,9 @@ struct NotesCollab implements cells.Handle<NotesCollab> {
         const n = self.Store().Lookup(noteId)
         if n.IsNone() return
         const payload = jsondoc.NewObject()
-        payload.SetStringMember("markdown", values.Must(n).Body())
+        payload.SetStringMember("markdown", keptNote(n).Body())
         const owner = self.Clone()
-        collab.SendTo(anchor, "Note", values.Must(n).Title(), collab.SharedEncode(payload), values.Must(n).Body(), collab.NewSent(fn(person collab.Person) void capture($owner) {
+        collab.SendTo(anchor, "Note", keptNote(n).Title(), collab.SharedEncode(payload), keptNote(n).Body(), collab.NewSent(fn(person collab.Person) void capture($owner) {
             owner.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "Sent to %s"), person.Name()))
         }))
     }

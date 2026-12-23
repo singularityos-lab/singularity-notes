@@ -35,14 +35,14 @@ struct NotesBus implements cells.Handle<NotesBus> {
 
     fn Target(self, noteId String, newTitle String) Result<sinty.Note, values.Fault> {
         if noteId != "" && !self.Store().Lookup(noteId).IsNone() return .Ok(values.Must(self.Store().Lookup(noteId)).Copy())
-        createNote(self.Store(), "# " + (newTitle if newTitle != "" else i18n.TrIn("singularity-notes", "Untitled Note")) + "\n", "")
+        createNote(self.Store(), "# " + (strings.Copy(newTitle) if newTitle != "" else i18n.TrIn("singularity-notes", "Untitled Note")) + "\n", "")
     }
 
     fn ListRecent(self, limit i32, &notes appcore.Variant) Result<bool, values.Fault> {
         const recent = noteList()
         for n in allNotes(self.Store()).Items() {
             if n.Id() == sinty.QuickNoteId() || strings.StartsWith(n.Id(), sinty.WidgetNotePrefix()) continue
-            recent.Add(n)
+            recent.Add(n.Clone())
         }
         recent.Sort(fn(a sinty.Note, b sinty.Note) i32 {
             -1 if a.Modified() > b.Modified() else (1 if a.Modified() < b.Modified() else 0)
@@ -132,6 +132,57 @@ struct NotesBus implements cells.Handle<NotesBus> {
         self.App().ActivateAction("show-note", appcore.VariantString(noteId))
         .Ok(true)
     }
+}
+
+fn busArgument(name String, kind String, direction String) String { "<arg type='" + kind + "' name='" + name + "' direction='" + direction + "'/>" }
+
+/// The description of dev.sinty.Notes1.
+fn notesBusXml() String {
+    const target = busArgument("note_id", "s", "in") + busArgument("new_title", "s", "in")
+    "<node><interface name='dev.sinty.Notes1'>" +
+        "<method name='ListRecent'>" + busArgument("limit", "i", "in") + busArgument("notes", "a(ss)", "out") + "</method>" +
+        "<method name='Append'>" + target + busArgument("markdown", "s", "in") + busArgument("id", "s", "out") + busArgument("title", "s", "out") + "</method>" +
+        "<method name='AttachFile'>" + target + busArgument("path", "s", "in") + busArgument("name", "s", "in") + busArgument("id", "s", "out") + busArgument("link", "s", "out") + "</method>" +
+        "<method name='Show'>" + busArgument("note_id", "s", "in") + "</method></interface></node>"
+}
+
+/// Answers a call of dev.sinty.Notes1.
+fn answerNotesBus(bus NotesBus, $call sinty.Call) void {
+    const method = strings.Copy(call.Invocation.Method)
+    if method == "ListRecent" {
+        var notes = appcore.NoVariant()
+        match bus.ListRecent(call.Parameters.At(0).Int32(), &notes) {
+            Ok(_): { call.Invocation.Return(sinty.VariantTuple1(appcore.SintyVariant(notes))) }
+            Err(fault): { call.Invocation.Fail(appcore.BusFailureName(fault), fault.Message) }
+        }
+        return
+    }
+    if method == "Append" {
+        var id = ""
+        var title = ""
+        match bus.Append(call.Parameters.At(0).Text(), call.Parameters.At(1).Text(), call.Parameters.At(2).Text(), &id, &title) {
+            Ok(_): { call.Invocation.Return(sinty.VariantTuple2(sinty.VariantText(id), sinty.VariantText(title))) }
+            Err(fault): { call.Invocation.Fail(appcore.BusFailureName(fault), fault.Message) }
+        }
+        return
+    }
+    if method == "AttachFile" {
+        var id = ""
+        var link = ""
+        match bus.AttachFile(call.Parameters.At(0).Text(), call.Parameters.At(1).Text(), call.Parameters.At(2).Text(), call.Parameters.At(3).Text(), &id, &link) {
+            Ok(_): { call.Invocation.Return(sinty.VariantTuple2(sinty.VariantText(id), sinty.VariantText(link))) }
+            Err(fault): { call.Invocation.Fail(appcore.BusFailureName(fault), fault.Message) }
+        }
+        return
+    }
+    if method == "Show" {
+        match bus.Show(call.Parameters.At(0).Text()) {
+            Ok(_): { call.Invocation.Return(sinty.VariantTuple0()) }
+            Err(fault): { call.Invocation.Fail(appcore.BusFailureName(fault), fault.Message) }
+        }
+        return
+    }
+    call.Invocation.FailUnknownMethod()
 }
 
 fn NoNotesBus() NotesBus { NotesBus { cell = cells.NullCell<notesBusData>() } }

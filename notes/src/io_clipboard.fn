@@ -437,15 +437,12 @@ struct NoteClip implements cells.Handle<NoteClip> {
     }
 
     fn Provider(self) sit.ContentProvider {
-        var list = cells.NewList<sit.ContentProvider>(fn(value sit.ContentProvider) sit.ContentProvider { value }, fn(left sit.ContentProvider, right sit.ContentProvider) bool { false })
-        list.Add(sit.NewContentProviderForBytes(NoteClipMime(), values.OctetsOfText(self.Native())))
-        list.Add(sit.NewContentProviderForBytes("text/html", values.OctetsOfText(self.Html())))
+        const native = sit.NewContentProviderForBytes(NoteClipMime(), values.OctetsOfText(self.Native()).ToBytes())
+        const html = sit.NewContentProviderForBytes("text/html", values.OctetsOfText(self.Html()).ToBytes())
+        const plain = sit.NewContentProviderForValue(sit.ContentValueOfString(self.Plain()))
         const png = self.SinglePng()
-        if !png.IsNull() {
-            list.Add(sit.NewContentProviderForBytes("image/png", values.Must(png.Clone())))
-        }
-        list.Add(sit.NewContentProviderForValue(self.Plain()))
-        return sit.NewContentProviderUnion(values.Must(list.Copy()))
+        if png.IsNull() return sit.NewContentProviderUnion([native, html, plain])
+        sit.NewContentProviderUnion([native, html, sit.NewContentProviderForBytes("image/png", png.ToBytes()), plain])
     }
 
     fn ImportInto(self, destDir String, destNote String) void {
@@ -617,7 +614,8 @@ fn pictureHeader(data values.Octets) headerFacts {
             if mark <= 0xFFCF && mark != 0xFFC4 && mark != 0xFFC8 && mark != 0xFFCC {
                 return headerFacts { kind = "jpeg" width = wordAt(data, at + 7) height = wordAt(data, at + 5) alpha = false }
             }
-            at += 2 + wordAt(data, at + 2)
+            const length = wordAt(data, at + 2)
+            at += 2 + length
         }
         return headerFacts { kind = "jpeg" width = 0 height = 0 alpha = false }
     }

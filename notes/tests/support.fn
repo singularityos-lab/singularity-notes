@@ -1,0 +1,73 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.platform
+import sinty.values
+import sit
+
+extern c fn forkWriter() i32 as fork
+extern c fn endWriter(status i32) void as _exit
+extern c fn napMicros(amount u32) i32 as usleep
+extern c fn waitWriter(process i32, &status i32, options i32) i32 as waitpid
+
+@threadlocal
+var chanceKept platform.Rand = platform.NoRand()
+
+fn chance() platform.Rand {
+    if chanceKept.With(fn(held platform.Rand) bool { held.IsNull() }) { seedChance(values.RandomUint()) }
+    chanceKept.With(fn(held platform.Rand) platform.Rand { held.Clone() })
+}
+
+fn seedChance(seed u32) void {
+    chanceKept.Edit(fn(&held platform.Rand) void capture(seed) { held = platform.NewRandWithSeed(seed) })
+}
+
+fn chanceBetween(first i32, last i32) i32 { chance().IntRange(first, last) }
+
+fn scratchNamed(name String) String {
+    const made = platform.MakeTemporaryFolder("notes-" + name + "-XXXXXX") else fault { panic(fault.Message) }
+    made
+}
+
+fn fixtureFolder() String { cells.Or(values.EnvironmentText("NOTES_FIXTURES"), "tests/fixtures") }
+
+fn openStore(folder String) sinty.NoteStore {
+    const store = sinty.NewNoteStore(folder)
+    store.SetLegacyDataDir(folder + "/none")
+    store.SetLegacyDocumentsDir(folder + "/none")
+    store.Load()
+    store
+}
+
+fn skipped(reason String) void { values.Print("skipped: " + reason + "\n") }
+
+fn secondsSince(start i64) f64 { f64.From(values.MonotonicMicros() - start) / 1000000.0 }
+
+fn mustSave(store sinty.NoteStore, note sinty.Note) void {
+    const saved = saveNote(store, note, true) else fault { panic(fault.Message) }
+    values.Assert(saved)
+}
+
+fn drawWords(canvas sit.Canvas, value String, x f64, y f64, size f64, bold bool) void {
+    const font = drawing.NewFontSpec()
+    font.SetFamily("Sans")
+    if bold { font.SetWeight(sit.FontWeight.Bold) }
+    font.SetAbsoluteSize(size * 1024.0)
+    const layout = drawing.NewTextLayout(canvas)
+    layout.SetFont(font)
+    layout.SetText(value)
+    canvas.MoveTo(x, y - f64.From(layout.Baseline()) / 1024.0)
+    layout.Show(canvas)
+}
+
+fn pauseMicros(amount i32) void {
+    // SAFETY: the call only waits.
+    unsafe { discard napMicros(values.UintOfI32(amount)) }
+}
+
+fn useHandwritingData() void {
+    discard platform.SetEnvironment("NOTES_HANDWRITING_DATA", "../data/handwriting/letters.json", false)
+    discard platform.SetEnvironment("NOTES_HANDWRITING_MODEL", "../data/handwriting/words.shwn", false)
+}

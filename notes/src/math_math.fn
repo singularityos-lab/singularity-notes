@@ -121,8 +121,8 @@ struct MathNode implements cells.Handle<MathNode> {
         if self.IsFuncNode() return self.AsFuncNode().Eval(x)
         if self.IsNegNode() return self.AsNegNode().Eval(x)
         if self.IsBinNode() return self.AsBinNode().Eval(x)
-        if self.IsVarNode() return self.AsVarNode().Eval(x)
-        if self.IsNumNode() return self.AsNumNode().Eval(x)
+        if self.IsVarNode() return .Ok(self.AsVarNode().Eval(x))
+        if self.IsNumNode() return .Ok(self.AsNumNode().Eval(x))
         panic("abstract")
     }
 
@@ -671,7 +671,13 @@ fn MathParserParse(text String) Result<MathNode, values.Fault> {
 fn MathParserNormalize(text String) String {
     var t = cells.Strip(text)
     t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(t, "\\left", ""), "\\right", ""), "\\cdot", "*"), "\\times", "*"), "\\div", "/")
-    t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(t, "\\pi", "pi"), "π", "pi"), "×", "*"), "÷", "/"), "−", "-"), "²", "^2"), "³", "^3")
+    t = values.Replaced(t, "\\pi", "pi")
+    t = values.Replaced(t, "π", "pi")
+    t = values.Replaced(t, "×", "*")
+    t = values.Replaced(t, "÷", "/")
+    t = values.Replaced(t, "−", "-")
+    t = values.Replaced(t, "²", "^2")
+    t = values.Replaced(t, "³", "^3")
     var failure Option<values.Fault> = .None
     while true {
         const got = platform.NewRegex("\\\\frac\\{([^{}]*)\\}\\{([^{}]*)\\}", 0) else fault {

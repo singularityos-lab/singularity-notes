@@ -55,9 +55,9 @@ struct WebAccess implements cells.Handle<WebAccess> {
 
     fn SetFailures(self, value i32) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.failures = value }) }
 
-    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data webAccessData) sinty.NoteStore { values.Must(data.store) }) }
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data webAccessData) sinty.NoteStore { values.Must(cells.Kept(data.store)) }) }
 
-    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.store = .Some(value) }) }
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.store = .Some(value.Clone()) }) }
 
     fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data webAccessData) Notebooks { data.notebooks.Clone() }) }
 
@@ -219,7 +219,7 @@ struct WebAccess implements cells.Handle<WebAccess> {
                 list = noteList()
                 groups.Set(n.Folder(), list.Clone())
             }
-            list.Add(n)
+            list.Add(n.Clone())
         }
         if groups.Size() == 0 {
             sb.Append("<p class=\"note\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "No notes match your search.") if query != "" else i18n.TrIn("singularity-notes", "There are no notes yet.")) + "</p>")
@@ -317,28 +317,28 @@ struct WebAccess implements cells.Handle<WebAccess> {
         if path == "/page" {
             while true {
                 if note.IsNone() break
-                self.Respond(msg, 200, self.ViewHtml(values.Must(note)))
+                self.Respond(msg, 200, self.ViewHtml(keptNote(note)))
                 return
             }
         }
         if path == "/edit" {
             while true {
-                if note.IsNone() || SectionLocksIsLockedBody(values.Must(note).Body()) break
+                if note.IsNone() || SectionLocksIsLockedBody(keptNote(note).Body()) break
                 if method == "POST" {
                     const form = self.FormOf(msg)
                     const mine = values.Replaced(cells.Or(form.Get("body"), ""), "\r\n", "\n")
                     const baseText = values.TextFrom(values.DecodeBase64(cells.Or(form.Get("base"), "")), 0)
-                    const current = values.Must(note).Body()
+                    const current = keptNote(note).Body()
                     const merged Option<String> = .Some(strings.Copy(mine)) if current == baseText else sinty.MergeNoteLines(baseText, mine, current)
                     if merged.IsNone() {
-                        const copy = values.Must(note).Copy()
+                        const copy = keptNote(note).Copy()
                         copy.SetBody(mine)
                         self.Respond(msg, 409, self.EditHtml(copy, i18n.TrIn("singularity-notes", "This page changed on the computer while you were editing. Review your text and save again.")))
                         return
                     }
                     var failure Option<values.Fault> = .None
                     while true {
-                        const n = values.Must(note).Copy()
+                        const n = keptNote(note).Copy()
                         n.SetBody(cells.OrEmpty(merged))
                         const kept = saveNote(self.Store(), n, true) else fault {
                             failure = .Some(fault)
@@ -355,10 +355,10 @@ struct WebAccess implements cells.Handle<WebAccess> {
                         }
                         None: {}
                     }
-                    self.Redirect(msg, "/page?id=" + WebAccessQarg(values.Must(note).Id()))
+                    self.Redirect(msg, "/page?id=" + WebAccessQarg(keptNote(note).Id()))
                     return
                 }
-                self.Respond(msg, 200, self.EditHtml(values.Must(note), ""))
+                self.Respond(msg, 200, self.EditHtml(keptNote(note), ""))
                 return
             }
         }
