@@ -1,0 +1,724 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.text as strings
+
+struct containerFrameData {
+    model Container
+    editor RichEditor
+    grip Option<sit.Box>
+    dragX i32
+    dragY i32
+    dragW i32
+    canvas weakCanvasView
+    fitSource u32
+    fitted i32
+}
+
+struct ContainerFrame implements cells.Handle<ContainerFrame> {
+    native Option<sit.Box>
+    cell cells.Cell<containerFrameData>
+
+    fn Clone(self) ContainerFrame { ContainerFrame { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ContainerFrame) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Model(self) Container { cells.Read(self.cell, fn(data containerFrameData) Container { data.model.Clone() }) }
+
+    fn SetModel(self, value Container) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.model = value.Clone() }) }
+
+    fn Editor(self) RichEditor { cells.Read(self.cell, fn(data containerFrameData) RichEditor { data.editor.Clone() }) }
+
+    fn SetEditor(self, value RichEditor) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.editor = value.Clone() }) }
+
+    fn Grip(self) sit.Box { cells.Read(self.cell, fn(data containerFrameData) sit.Box { values.Must(data.grip) }) }
+
+    fn SetGrip(self, value sit.Box) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.grip = .Some(value) }) }
+
+    fn DragX(self) i32 { cells.Read(self.cell, fn(data containerFrameData) i32 { data.dragX }) }
+
+    fn SetDragX(self, value i32) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.dragX = value }) }
+
+    fn DragY(self) i32 { cells.Read(self.cell, fn(data containerFrameData) i32 { data.dragY }) }
+
+    fn SetDragY(self, value i32) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.dragY = value }) }
+
+    fn DragW(self) i32 { cells.Read(self.cell, fn(data containerFrameData) i32 { data.dragW }) }
+
+    fn SetDragW(self, value i32) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.dragW = value }) }
+
+    fn Canvas(self) CanvasView { cells.Read(self.cell, fn(data containerFrameData) CanvasView { data.canvas.Get() }) }
+
+    fn SetCanvas(self, value CanvasView) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.canvas = value.Weak() }) }
+
+    fn FitSource(self) u32 { cells.Read(self.cell, fn(data containerFrameData) u32 { data.fitSource }) }
+
+    fn SetFitSource(self, value u32) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.fitSource = value }) }
+
+    fn Fitted(self) i32 { cells.Read(self.cell, fn(data containerFrameData) i32 { data.fitted }) }
+
+    fn SetFitted(self, value i32) void { self.cell.Edit(fn(&data containerFrameData) void capture(value) { data.fitted = value }) }
+
+    fn ScheduleFit(self) void {
+        if self.FitSource() != 0 return
+        const owner = self.Clone()
+        self.SetFitSource(sit.AddTimeout(0, 60, fn() bool capture($owner) {
+            owner.SetFitSource(0)
+            owner.FitHeight()
+            return false
+        }))
+    }
+
+    fn FitHeight(self) void {
+        const viewValue = self.Editor().View()
+        const end = sit.TextBufferIterAtOffset(viewValue.base().GetBuffer(), -1)
+        const line = sit.TextViewLineYrange(viewValue.base(), end)
+        const need = line.Y + line.Height + viewValue.base().GetTopMargin() + viewValue.base().GetBottomMargin()
+        if need <= 0 || need == self.Fitted() return
+        self.SetFitted(need)
+        viewValue.base().SetSizeRequest(-1, need)
+        self.Canvas().Place(self)
+    }
+}
+
+fn NoContainerFrame() ContainerFrame { ContainerFrame { native = .None cell = cells.NullCell<containerFrameData>() } }
+
+fn containerFrameFields() containerFrameData {
+
+    containerFrameData {
+        model = NoContainer()
+        editor = NoRichEditor()
+        grip = .None
+        dragX = 0
+        dragY = 0
+        dragW = 0
+        canvas = NoCanvasView().Weak()
+        fitSource = 0
+        fitted = 0
+    }
+}
+
+fn freshContainerFrame() ContainerFrame {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ContainerFrame { native = .Some(base) cell = cells.NewCell(containerFrameFields()) }
+}
+
+fn NewContainerFrame(canvas CanvasView, model Container, editor RichEditor) ContainerFrame {
+    const made = freshContainerFrame()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetCanvas(canvas.Clone())
+    made.SetModel(model.Clone())
+    made.SetEditor(editor.Clone())
+    made.base().AddCssClass("notes-container")
+    made.SetGrip(sit.NewBox(sit.Orientation.Horizontal, 0))
+    made.Grip().AddCssClass("notes-container-grip")
+    made.Grip().SetSizeRequest(-1, 10)
+    made.Grip().SetCursorFromName("move")
+    made.Grip().SetTooltipText(i18n.TrIn("singularity-notes", "Drag to move this note container"))
+    const move = sit.NewGestureDrag()
+    const owner = made.Clone()
+    const model2 = model.Clone()
+    discard move.OnDragBegin(fn(valueValue f64, valueValue2 f64) void capture($owner, $model2) {
+        owner.SetDragX(model2.X())
+        owner.SetDragY(model2.Y())
+    })
+    const model3 = model.Clone()
+    const owner2 = made.Clone()
+    const canvas2 = canvas.Clone()
+    discard move.OnDragUpdate(fn(dx f64, dy f64) void capture($model3, $owner2, $canvas2) {
+        model3.SetX(numeric.MaxInt(0, values.IntOfF64(f64.From(owner2.DragX()) + dx)))
+        model3.SetY(numeric.MaxInt(0, values.IntOfF64(f64.From(owner2.DragY()) + dy)))
+        canvas2.Place(owner2)
+    })
+    const canvas3 = canvas.Clone()
+    discard move.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($canvas3) {
+        canvas3.ContainerChanged()
+    })
+    made.Grip().AddController(move)
+    const canvas5 = canvas.Clone()
+    const owner4 = made.Clone()
+    MenusOnSecondary(made.Grip().AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($canvas5, $owner4) {
+        const canvas4 = canvas5.Clone()
+        const owner3 = owner4.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Delete Container"), "edit-delete-symbolic", fn() void capture($canvas4, $owner3) {
+            canvas4.RemoveFrame(owner3)
+        })
+    }))
+    made.base().Append(made.Grip())
+    const row = sit.NewBox(sit.Orientation.Horizontal, 0)
+    editor.View().base().SetHexpand(true)
+    row.Append(editor.View().base())
+    const edge = sit.NewBox(sit.Orientation.Vertical, 0)
+    edge.AddCssClass("notes-container-edge")
+    edge.SetSizeRequest(8, -1)
+    edge.SetCursorFromName("ew-resize")
+    edge.SetTooltipText(i18n.TrIn("singularity-notes", "Drag to change the width"))
+    const resize = sit.NewGestureDrag()
+    const owner5 = made.Clone()
+    const model4 = model.Clone()
+    discard resize.OnDragBegin(fn(valueValue f64, valueValue2 f64) void capture($owner5, $model4) {
+        owner5.SetDragW(model4.Width())
+    })
+    const model5 = model.Clone()
+    const owner6 = made.Clone()
+    discard resize.OnDragUpdate(fn(dx f64, dy f64) void capture($model5, $owner6) {
+        model5.SetWidth(values.IntOfF64(numeric.Clamp(f64.From(owner6.DragW()) + dx, 120.0, 2400.0)))
+        owner6.base().SetSizeRequest(model5.Width(), -1)
+    })
+    const canvas6 = canvas.Clone()
+    discard resize.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($canvas6) {
+        canvas6.ContainerChanged()
+    })
+    edge.AddController(resize)
+    row.Append(edge)
+    made.base().Append(row)
+    made.base().SetSizeRequest(model.Width(), -1)
+    const owner7 = made.Clone()
+    discard editor.View().base().GetBuffer().OnChanged(fn() void capture($owner7) {
+        owner7.ScheduleFit()
+    })
+    const owner8 = made.Clone()
+    discard editor.View().OnResized(fn(width i32) void capture($owner8) {
+        owner8.ScheduleFit()
+    })
+    made.ScheduleFit()
+    made
+}
+
+struct weakCanvasView {
+    native Option<sit.Box>
+    cell cells.Weak<canvasViewData>
+
+    fn Clone(self) weakCanvasView { weakCanvasView { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) CanvasView { CanvasView { native = self.native cell = self.cell.Get() } }
+}
+
+struct canvasViewData {
+    notesDir String
+    noteId String
+    frames cells.List<ContainerFrame>
+    ink InkSurface
+    inkPath String
+    fixed Option<sit.Fixed>
+    overlay Option<sit.Overlay>
+    paper Option<sit.DrawingArea>
+    widthHint i32
+    heightHint i32
+    rule String
+    inkDirty bool
+    inkSource u32
+    correction HandwritingCorrection
+    pageSelected bool
+    selectingPage bool
+    changedEvent cells.Signal<bool>
+    editorCreatedEvent cells.Signal<RichEditor>
+}
+
+struct CanvasView implements cells.Handle<CanvasView> {
+    native Option<sit.Box>
+    cell cells.Cell<canvasViewData>
+
+    fn Clone(self) CanvasView { CanvasView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other CanvasView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Weak(self) weakCanvasView { weakCanvasView { native = self.native cell = self.cell.Weak() } }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data canvasViewData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn NoteId(self) String { cells.Read(self.cell, fn(data canvasViewData) String { strings.Copy(data.noteId) }) }
+
+    fn SetNoteId(self, value String) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.noteId = strings.Copy(value) }) }
+
+    fn Frames(self) cells.List<ContainerFrame> { cells.Read(self.cell, fn(data canvasViewData) cells.List<ContainerFrame> { data.frames.Clone() }) }
+
+    fn SetFrames(self, value cells.List<ContainerFrame>) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.frames = value.Clone() }) }
+
+    fn Ink(self) InkSurface { cells.Read(self.cell, fn(data canvasViewData) InkSurface { data.ink.Clone() }) }
+
+    fn SetInk(self, value InkSurface) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.ink = value.Clone() }) }
+
+    fn InkPath(self) String { cells.Read(self.cell, fn(data canvasViewData) String { strings.Copy(data.inkPath) }) }
+
+    fn SetInkPath(self, value String) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.inkPath = strings.Copy(value) }) }
+
+    fn Fixed(self) sit.Fixed { cells.Read(self.cell, fn(data canvasViewData) sit.Fixed { values.Must(data.fixed) }) }
+
+    fn SetFixed(self, value sit.Fixed) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.fixed = .Some(value) }) }
+
+    fn Overlay(self) sit.Overlay { cells.Read(self.cell, fn(data canvasViewData) sit.Overlay { values.Must(data.overlay) }) }
+
+    fn SetOverlay(self, value sit.Overlay) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.overlay = .Some(value) }) }
+
+    fn Paper(self) sit.DrawingArea { cells.Read(self.cell, fn(data canvasViewData) sit.DrawingArea { values.Must(data.paper) }) }
+
+    fn SetPaper(self, value sit.DrawingArea) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.paper = .Some(value) }) }
+
+    fn WidthHint(self) i32 { cells.Read(self.cell, fn(data canvasViewData) i32 { data.widthHint }) }
+
+    fn SetWidthHint(self, value i32) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.widthHint = value }) }
+
+    fn HeightHint(self) i32 { cells.Read(self.cell, fn(data canvasViewData) i32 { data.heightHint }) }
+
+    fn SetHeightHint(self, value i32) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.heightHint = value }) }
+
+    fn Rule(self) String { cells.Read(self.cell, fn(data canvasViewData) String { strings.Copy(data.rule) }) }
+
+    fn SetRule(self, value String) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.rule = strings.Copy(value) }) }
+
+    fn InkDirty(self) bool { cells.Read(self.cell, fn(data canvasViewData) bool { data.inkDirty }) }
+
+    fn SetInkDirty(self, value bool) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.inkDirty = value }) }
+
+    fn InkSource(self) u32 { cells.Read(self.cell, fn(data canvasViewData) u32 { data.inkSource }) }
+
+    fn SetInkSource(self, value u32) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.inkSource = value }) }
+
+    fn Correction(self) HandwritingCorrection { cells.Read(self.cell, fn(data canvasViewData) HandwritingCorrection { data.correction.Clone() }) }
+
+    fn SetCorrection(self, value HandwritingCorrection) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.correction = value.Clone() }) }
+
+    fn PageSelected(self) bool { cells.Read(self.cell, fn(data canvasViewData) bool { data.pageSelected }) }
+
+    fn SetPageSelected(self, value bool) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.pageSelected = value }) }
+
+    fn SelectingPage(self) bool { cells.Read(self.cell, fn(data canvasViewData) bool { data.selectingPage }) }
+
+    fn SetSelectingPage(self, value bool) void { self.cell.Edit(fn(&data canvasViewData) void capture(value) { data.selectingPage = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data canvasViewData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data canvasViewData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data canvasViewData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnEditorCreated(self, $handler fn(RichEditor) void) u64 { cells.Read(self.cell, fn(data canvasViewData) cells.Signal<RichEditor> { data.editorCreatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitEditorCreated(self, editor RichEditor) void { cells.Read(self.cell, fn(data canvasViewData) cells.Signal<RichEditor> { data.editorCreatedEvent.Clone() }).Emit(editor) }
+
+    fn ForgetEditorCreated(self, id u64) void { cells.Read(self.cell, fn(data canvasViewData) cells.Signal<RichEditor> { data.editorCreatedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data canvasViewData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data canvasViewData) cells.Signal<RichEditor> { data.editorCreatedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn CanvasHeight(self) i32 {
+        return self.HeightHint()
+    }
+
+    fn ConvertInk(self, strokes cells.List<Stroke>, math bool) void {
+        const r = HandwritingRecognizerGetDefault()
+        if strokes.Size() == 0 return
+        if r.Busy() {
+            self.Ink().EmitStatus(i18n.TrIn("singularity-notes", "Still reading the previous handwriting"))
+            return
+        }
+        for f in self.Frames().Items() {
+            r.AddText(f.Editor().Serialize())
+        }
+        const x0 = values.NewRealVar(numeric.MaxReal())
+        const y0 = values.NewRealVar(numeric.MaxReal())
+        for s in strokes.Items() {
+            var sx0 = 0.0
+            var sy0 = 0.0
+            var sx1 = 0.0
+            var sy1 = 0.0
+            s.Bounds(&sx0, &sy0, &sx1, &sy1)
+            x0.Set(numeric.Min(x0.Get(), sx0))
+            y0.Set(numeric.Min(y0.Get(), sy0))
+        }
+        self.Ink().EmitStatus(i18n.TrIn("singularity-notes", "Reading the handwriting…"))
+        const r2 = r.Clone()
+        const strokes2 = strokes.Clone()
+        const owner = self.Clone()
+        const x02 = x0.Clone()
+        const y02 = y0.Clone()
+        fibers.Start(fn() void capture($r2, $strokes2, $owner, math, $x02, $y02) {
+            const outcome = r2.RecognizeAsync(strokes2)
+            const text = cells.Strip(outcome)
+            if text == "" {
+                owner.Ink().EmitStatus(i18n.TrIn("singularity-notes", "No handwriting was recognized"))
+                return
+            }
+            if math {
+                MathAssistantOpen(owner.AddContainerAt(values.IntOfF64(x02.Get()), values.IntOfF64(y02.Get()), ""), values.Replaced(text, "\n", " "))
+                return
+            }
+            owner.Ink().RemoveStrokes(strokes2)
+            const ed = owner.AddContainerAt(values.IntOfF64(x02.Get()), values.IntOfF64(y02.Get()), CanvasViewMarkdownOf(text))
+            owner.EmitChanged()
+            const ed2 = ed.Clone()
+            owner.SetCorrection(NewHandwritingCorrection(strokes2, text, NewHandwritingReplace(fn(fixed String) void capture($ed2) {
+                ed2.Load(CanvasViewMarkdownOf(fixed))
+                ed2.EmitChanged()
+            })))
+            owner.Ink().SetCanCorrect(true)
+            owner.Correction().Offer(owner.base().AsWidget())
+        })
+    }
+
+    fn SyncInkTarget(self) void {
+        self.Ink().base.SetCanTarget(InkToolsGetDefault().Drawing())
+    }
+
+    fn DrawPaper(self, cr sit.Canvas, w i32, h i32) void {
+        if self.Rule() == "" return
+        cr.SetSourceRgba(0.48, 0.65, 0.85, 0.35)
+        cr.SetLineWidth(1.0)
+        var y = PageBackgroundSpacing()
+        while y < h {
+            cr.MoveTo(0.0, f64.From(y) + 0.5)
+            cr.LineTo(f64.From(w), f64.From(y) + 0.5)
+            y += PageBackgroundSpacing()
+        }
+        if self.Rule() == "grid" {
+            var x = PageBackgroundSpacing()
+            while x < w {
+                cr.MoveTo(f64.From(x) + 0.5, 0.0)
+                cr.LineTo(f64.From(x) + 0.5, f64.From(h))
+                x += PageBackgroundSpacing()
+            }
+        }
+        cr.Stroke()
+    }
+
+    fn Load(self, doc PageDoc) void {
+        for f in self.Frames().Items() {
+            self.Fixed().Remove(f.base())
+        }
+        self.Frames().Clear()
+        self.SetHeightHint(numeric.MaxInt(1200, doc.Meta().CanvasHeight()))
+        self.SetInkPath(doc.Meta().Ink())
+        self.Ink().SetDoc(InkDocLoad(values.JoinPath([self.NotesDir(), self.InkPath()])) if self.InkPath() != "" else NewInkDoc())
+        self.SetRule(doc.Meta().Rule())
+        for c in doc.Containers().Items() {
+            discard self.AddFrame(c, false)
+        }
+        self.GrowToFit()
+        self.Ink().base.QueueDraw()
+        self.Paper().QueueDraw()
+    }
+
+    fn AddFrame(self, c Container, focus bool) ContainerFrame {
+        const ed = NewRichEditor(8)
+        ed.SetNotesDir(self.NotesDir())
+        ed.SetNoteId(self.NoteId())
+        ed.View().base().SetTopMargin(2)
+        ed.View().base().SetBottomMargin(4)
+        ed.Load(c.Markdown())
+        const frame = NewContainerFrame(self, c, ed)
+        const owner = self.Clone()
+        discard ed.OnChanged(fn() void capture($owner) {
+            owner.EmitChanged()
+        })
+        const owner2 = self.Clone()
+        discard ed.OnSelectPageRequested(fn() void capture($owner2) {
+            owner2.SelectPage()
+        })
+        const owner3 = self.Clone()
+        discard ed.OnPageCutRequested(fn() void capture($owner3) {
+            owner3.CutPage()
+        })
+        const owner4 = self.Clone()
+        ed.SetPageClip(NewClipSource(fn() NoteClip capture($owner4) {
+            owner4.PageClip() if owner4.PageSelected() else NoNoteClip()
+        }))
+        const owner5 = self.Clone()
+        const ed2 = ed.Clone()
+        discard ed.Buffer().OnMarkSet(fn(loc sit.TextIter, mark sit.TextMark) void capture($owner5, $ed2) {
+            if owner5.PageSelected() && !owner5.SelectingPage() && (mark.Same(ed2.Buffer().GetInsert()) || mark.Same(ed2.Buffer().GetSelectionBound())) {
+                owner5.MarkPage(false)
+            }
+        })
+        self.Frames().Add(frame.Clone())
+        self.Fixed().Put(frame.base(), f64.From(c.X()), f64.From(c.Y()))
+        self.EmitEditorCreated(ed)
+        if focus {
+            const ed3 = ed.Clone()
+            discard sit.AddIdle(200, fn() bool capture($ed3) {
+                discard ed3.View().base().GrabFocus()
+                return false
+            })
+        }
+        return frame
+    }
+
+    fn AddContainerAt(self, x i32, y i32, markdown String) RichEditor {
+        const c = NewContainer(x, y, 480, markdown)
+        const f = self.AddFrame(c, true)
+        self.GrowToFit()
+        return f.Editor()
+    }
+
+    fn Place(self, f ContainerFrame) void {
+        self.Fixed().Move(f.base(), f64.From(f.Model().X()), f64.From(f.Model().Y()))
+        self.GrowToFit()
+    }
+
+    fn ContainerChanged(self) void {
+        self.GrowToFit()
+        self.EmitChanged()
+    }
+
+    fn RemoveFrame(self, f ContainerFrame) void {
+        self.Fixed().Remove(f.base())
+        discard self.Frames().Remove(f)
+        self.EmitChanged()
+    }
+
+    fn GrowToFit(self) void {
+        var w = 1400
+        var h = self.HeightHint()
+        for f in self.Frames().Items() {
+            const fh = f.base().GetHeight() if f.base().GetHeight() > 0 else 200
+            w = numeric.MaxInt(w, f.Model().X() + f.Model().Width() + 200)
+            h = numeric.MaxInt(h, f.Model().Y() + fh + 400)
+        }
+        var iw = 0
+        var ih = 0
+        self.Ink().Doc().Extent(&iw, &ih)
+        w = numeric.MaxInt(w, iw + 200)
+        h = numeric.MaxInt(h, ih + 400)
+        self.SetWidthHint(w)
+        self.Ink().Doc().SetWidth(w)
+        self.Ink().Doc().SetHeight(h)
+        self.Paper().SetSizeRequest(w, h)
+        self.Ink().base.QueueResize()
+    }
+
+    fn CommitInk(self) void {
+        if !self.InkDirty() || self.NoteId() == "" return
+        self.SetInkDirty(false)
+        const old = values.JoinPath([self.NotesDir(), self.InkPath()]) if self.InkPath() != "" else ""
+        if self.Ink().Doc().Strokes().Size() == 0 {
+            if old != "" {
+                discard values.RemoveFile(old)
+            }
+            self.SetInkPath("")
+            self.EmitChanged()
+            return
+        }
+        const fresh = AttachmentsNewPath(self.NotesDir(), self.NoteId(), "ink-", "svg")
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Ink().Doc().Save(fresh) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                return
+            }
+            None: {}
+        }
+        self.SetInkPath(AttachmentsRelative(self.NoteId(), fresh))
+        if old != "" && old != fresh {
+            discard values.RemoveFile(old)
+        }
+        self.EmitChanged()
+    }
+
+    fn FlushInk(self) void {
+        if self.InkSource() != 0 {
+            discard sit.RemoveSource(self.InkSource())
+            self.SetInkSource(0)
+            self.CommitInk()
+        }
+    }
+
+    fn Fill(self, doc PageDoc) void {
+        self.FlushInk()
+        doc.Containers().Clear()
+        for f in self.Frames().Items() {
+            f.Model().SetMarkdown(f.Editor().Serialize())
+            doc.Containers().Add(f.Model())
+        }
+        doc.Meta().SetInk(self.InkPath())
+        doc.Meta().SetCanvasHeight(0)
+    }
+
+    fn SelectPage(self) void {
+        self.SetSelectingPage(true)
+        for f in self.Frames().Items() {
+            f.Editor().SelectEverything()
+        }
+        self.SetSelectingPage(false)
+        self.MarkPage(true)
+    }
+
+    fn MarkPage(self, on bool) void {
+        self.SetPageSelected(on)
+        for f in self.Frames().Items() {
+            if on {
+                f.base().AddCssClass("page-selected")
+            } else {
+                f.base().RemoveCssClass("page-selected")
+            }
+        }
+    }
+
+    fn PageClip(self) NoteClip {
+        self.FlushInk()
+        const clip = NewNoteClip(self.NotesDir(), self.NoteId())
+        const sorted = cells.Handles<ContainerFrame>()
+        sorted.AddAll(self.Frames())
+        sorted.Sort(fn(a ContainerFrame, b ContainerFrame) i32 {
+            a.Model().Y() - b.Model().Y() if a.Model().Y() != b.Model().Y() else a.Model().X() - b.Model().X()
+        })
+        for f in sorted.Items() {
+            const md = f.Editor().Serialize()
+            if cells.Strip(md) == "" continue
+            clip.Blocks().AddAll(RichTextParse(md))
+        }
+        if self.InkPath() != "" {
+            clip.Blocks().Add(RichTextImageBlock(i18n.TrIn("singularity-notes", "Drawing"), self.InkPath(), 0))
+        }
+        return clip
+    }
+
+    fn CutPage(self) void {
+        self.MarkPage(false)
+        for f in self.Frames().Items() {
+            self.Fixed().Remove(f.base())
+        }
+        self.Frames().Clear()
+        self.Ink().Doc().Strokes().Clear()
+        self.SetInkDirty(true)
+        self.CommitInk()
+        self.Ink().base.QueueDraw()
+        self.EmitChanged()
+    }
+
+    fn Editors(self) cells.List<RichEditor> {
+        const list = cells.Handles<RichEditor>()
+        for f in self.Frames().Items() {
+            list.Add(f.Editor())
+        }
+        return list
+    }
+}
+
+fn NoCanvasView() CanvasView { CanvasView { native = .None cell = cells.NullCell<canvasViewData>() } }
+
+fn canvasViewFields() canvasViewData {
+
+    canvasViewData {
+        notesDir = ""
+        noteId = ""
+        frames = cells.Handles<ContainerFrame>()
+        ink = NoInkSurface()
+        inkPath = ""
+        fixed = .None
+        overlay = .None
+        paper = .None
+        widthHint = 1600
+        heightHint = 1200
+        rule = ""
+        inkDirty = false
+        inkSource = 0
+        correction = NoHandwritingCorrection()
+        pageSelected = false
+        selectingPage = false
+        changedEvent = cells.NewSignal<bool>()
+        editorCreatedEvent = cells.NewSignal<RichEditor>()
+    }
+}
+
+fn freshCanvasView() CanvasView {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    CanvasView { native = .Some(base) cell = cells.NewCell(canvasViewFields()) }
+}
+
+fn NewCanvasView() CanvasView {
+    const made = freshCanvasView()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base().AddCssClass("notes-canvas")
+    made.SetOverlay(sit.NewOverlay())
+    made.SetPaper(sit.NewDrawingArea())
+    const owner = made.Clone()
+    made.Paper().SetDrawFunc(fn(area sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($owner) {
+        owner.DrawPaper(cr, w, h)
+    })
+    made.Overlay().SetChild(made.Paper())
+    made.SetFixed(sit.NewFixed())
+    made.Overlay().AddOverlay(made.Fixed())
+    made.SetInk(NewInkSurface(NewInkDoc()))
+    made.Ink().SetGrow(true)
+    made.Ink().base.SetHalign(sit.Align.Start)
+    made.Ink().base.SetValign(sit.Align.Start)
+    made.Overlay().AddOverlay(made.Ink().base)
+    made.base().Append(made.Overlay())
+    const click = sit.NewGestureClick()
+    const owner2 = made.Clone()
+    discard click.OnReleased(fn(n i32, x f64, y f64) void capture($owner2) {
+        if InkToolsGetDefault().Drawing() return
+        const picked = owner2.Fixed().Pick(x, y, sit.PickFlagsDefault())
+        if picked.Same(owner2.Fixed()) || picked.Same(owner2.Paper()) || picked.IsNone() || picked.Same(owner2.Overlay()) {
+            discard owner2.AddContainerAt(values.IntOfF64(x), values.IntOfF64(y), "")
+        }
+    })
+    made.Fixed().AddController(click)
+    const owner4 = made.Clone()
+    discard made.Ink().OnChanged(fn() void capture($owner4) {
+        owner4.SetInkDirty(true)
+        if owner4.InkSource() != 0 {
+            discard sit.RemoveSource(owner4.InkSource())
+        }
+        const owner3 = owner4.Clone()
+        owner4.SetInkSource(sit.AddTimeout(0, 700, fn() bool capture($owner3) {
+            owner3.SetInkSource(0)
+            owner3.CommitInk()
+            return false
+        }))
+        owner4.GrowToFit()
+    })
+    const owner5 = made.Clone()
+    discard made.Ink().OnConvertTextRequested(fn(strokes cells.List<Stroke>) void capture($owner5) {
+        owner5.ConvertInk(strokes, false)
+    })
+    const owner6 = made.Clone()
+    discard made.Ink().OnConvertMathRequested(fn(strokes cells.List<Stroke>) void capture($owner6) {
+        owner6.ConvertInk(strokes, true)
+    })
+    const owner7 = made.Clone()
+    discard made.Ink().OnCorrectRequested(fn() void capture($owner7) {
+        if !owner7.Correction().IsNull() {
+            owner7.Correction().Open(owner7.base().AsWidget())
+        }
+    })
+    const owner8 = made.Clone()
+    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner8) { discard owner8.SyncInkTarget() })
+    made.SyncInkTarget()
+    made
+}
+
+fn CanvasViewMarkdownOf(text String) String {
+    return values.Replaced(text, "\n", "\n\n")
+}

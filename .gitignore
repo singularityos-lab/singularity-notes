@@ -1,2 +1,3 @@
-build/
-*.ui
+build*/
+_build/
+__pycache__/

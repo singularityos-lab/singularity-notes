@@ -1,0 +1,356 @@
+package notes
+
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import std.text as strings
+
+struct tagDefData {
+    id String
+    label String
+    icon String
+    shortcut String
+}
+
+struct TagDef implements cells.Handle<TagDef> {
+    cell cells.Cell<tagDefData>
+
+    fn Clone(self) TagDef { TagDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other TagDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data tagDefData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data tagDefData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data tagDefData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data tagDefData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Icon(self) String { cells.Read(self.cell, fn(data tagDefData) String { strings.Copy(data.icon) }) }
+
+    fn SetIcon(self, value String) void { self.cell.Edit(fn(&data tagDefData) void capture(value) { data.icon = strings.Copy(value) }) }
+
+    fn Shortcut(self) String { cells.Read(self.cell, fn(data tagDefData) String { strings.Copy(data.shortcut) }) }
+
+    fn SetShortcut(self, value String) void { self.cell.Edit(fn(&data tagDefData) void capture(value) { data.shortcut = strings.Copy(value) }) }
+}
+
+fn NoTagDef() TagDef { TagDef { cell = cells.NullCell<tagDefData>() } }
+
+fn tagDefFields() tagDefData {
+
+    tagDefData {
+        id = ""
+        label = ""
+        icon = ""
+        shortcut = ""
+    }
+}
+
+fn freshTagDef() TagDef {
+
+    TagDef { cell = cells.NewCell(tagDefFields()) }
+}
+
+fn NewTagDef(id String, label String, icon String) TagDef {
+    const made = freshTagDef()
+    made.SetIdValue(strings.Copy(id))
+    made.SetLabel(strings.Copy(label))
+    made.SetIcon(strings.Copy(icon))
+    made
+}
+
+struct tagCatalogData {
+    builtin cells.List<TagDef>
+    notebooks Notebooks
+}
+
+struct TagCatalog implements cells.Handle<TagCatalog> {
+    cell cells.Cell<tagCatalogData>
+
+    fn Clone(self) TagCatalog { TagCatalog { cell = self.cell.Clone() } }
+
+    fn Same(self, other TagCatalog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Builtin(self) cells.List<TagDef> { cells.Read(self.cell, fn(data tagCatalogData) cells.List<TagDef> { data.builtin.Clone() }) }
+
+    fn SetBuiltin(self, value cells.List<TagDef>) void { self.cell.Edit(fn(&data tagCatalogData) void capture(value) { data.builtin = value.Clone() }) }
+
+    fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data tagCatalogData) Notebooks { data.notebooks.Clone() }) }
+
+    fn SetNotebooks(self, value Notebooks) void { self.cell.Edit(fn(&data tagCatalogData) void capture(value) { data.notebooks = value.Clone() }) }
+
+    fn Add(self, id String, label String, icon String, shortcut String) void {
+        const t = NewTagDef(id, label, icon)
+        t.SetShortcut(strings.Copy(shortcut))
+        self.Builtin().Add(t.Clone())
+    }
+
+    fn All(self) cells.List<TagDef> {
+        const list = cells.Handles<TagDef>()
+        list.AddAll(self.Builtin())
+        if !self.Notebooks().IsNull() {
+            for id in self.Notebooks().CustomTags().Items() {
+                list.Add(NewTagDef(id, cells.OrEmpty(values.EitherText(self.Notebooks().CustomTagLabels().Get(id), .Some(strings.Copy(id)))), "notes-tag-symbolic"))
+            }
+        }
+        return list
+    }
+
+    fn Lookup(self, id String) TagDef {
+        if strings.StartsWith(id, "task-") return NewTagDef(id, i18n.TrIn("singularity-notes", "Task in Tasks"), "notes-task-symbolic")
+        for t in self.All().Items() {
+            if t.IdValue() == id return t.Clone()
+        }
+        return NewTagDef(id, id, "notes-tag-symbolic")
+    }
+
+    fn ByShortcut(self, key String) TagDef {
+        for t in self.Builtin().Items() {
+            if t.Shortcut() == key return t.Clone()
+        }
+        return NoTagDef()
+    }
+
+    fn AddCustom(self, label String) String {
+        const id = "custom-" + TagCatalogSlug(label)
+        if !self.Notebooks().IsNull() && !self.Notebooks().CustomTags().Contains(id) {
+            self.Notebooks().CustomTags().Add(strings.Copy(id))
+            self.Notebooks().CustomTagLabels().Set(strings.Copy(id), strings.Copy(label))
+            self.Notebooks().Save()
+        }
+        return id
+    }
+}
+
+fn NoTagCatalog() TagCatalog { TagCatalog { cell = cells.NullCell<tagCatalogData>() } }
+
+fn tagCatalogFields() tagCatalogData {
+
+    tagCatalogData {
+        builtin = cells.Handles<TagDef>()
+        notebooks = NoNotebooks()
+    }
+}
+
+fn freshTagCatalog() TagCatalog {
+
+    TagCatalog { cell = cells.NewCell(tagCatalogFields()) }
+}
+
+fn NewTagCatalog() TagCatalog {
+    const made = freshTagCatalog()
+    made.Add("important", i18n.TrIn("singularity-notes", "Important"), "starred-symbolic", "2")
+    made.Add("question", i18n.TrIn("singularity-notes", "Question"), "dialog-question-symbolic", "3")
+    made.Add("remember", i18n.TrIn("singularity-notes", "Remember for Later"), "bookmark-new-symbolic", "4")
+    made.Add("definition", i18n.TrIn("singularity-notes", "Definition"), "accessories-dictionary-symbolic", "5")
+    made.Add("highlight", i18n.TrIn("singularity-notes", "Highlight"), "notes-marker-symbolic", "6")
+    made.Add("contact", i18n.TrIn("singularity-notes", "Contact"), "notes-contact-symbolic", "7")
+    made.Add("address", i18n.TrIn("singularity-notes", "Address"), "find-location-symbolic", "8")
+    made.Add("phone", i18n.TrIn("singularity-notes", "Phone Number"), "notes-phone-symbolic", "9")
+    made.Add("website", i18n.TrIn("singularity-notes", "Website to Visit"), "web-browser-symbolic", "")
+    made.Add("idea", i18n.TrIn("singularity-notes", "Idea"), "notes-idea-symbolic", "")
+    made.Add("password", i18n.TrIn("singularity-notes", "Password"), "dialog-password-symbolic", "")
+    made.Add("critical", i18n.TrIn("singularity-notes", "Critical"), "dialog-warning-symbolic", "")
+    made.Add("project-a", i18n.TrIn("singularity-notes", "Project A"), "notes-flag-symbolic", "")
+    made.Add("project-b", i18n.TrIn("singularity-notes", "Project B"), "notes-flag-symbolic", "")
+    made.Add("movie", i18n.TrIn("singularity-notes", "Movie to See"), "video-x-generic-symbolic", "")
+    made.Add("book", i18n.TrIn("singularity-notes", "Book to Read"), "x-office-document-symbolic", "")
+    made.Add("music", i18n.TrIn("singularity-notes", "Music to Listen To"), "audio-x-generic-symbolic", "")
+    made.Add("source", i18n.TrIn("singularity-notes", "Source for Article"), "notes-quote-symbolic", "")
+    made.Add("discuss", i18n.TrIn("singularity-notes", "Discuss Later"), "notes-discuss-symbolic", "")
+    made.Add("meeting", i18n.TrIn("singularity-notes", "Schedule Meeting"), "notes-calendar-symbolic", "")
+    made.Add("callback", i18n.TrIn("singularity-notes", "Call Back"), "notes-phone-symbolic", "")
+    made.Add("priority-1", i18n.TrIn("singularity-notes", "Priority 1"), "notes-flag-symbolic", "")
+    made.Add("priority-2", i18n.TrIn("singularity-notes", "Priority 2"), "notes-flag-symbolic", "")
+    made.Add("client", i18n.TrIn("singularity-notes", "Client Request"), "mail-send-symbolic", "")
+    made.Add("task", i18n.TrIn("singularity-notes", "Task in Tasks"), "notes-task-symbolic", "")
+    made
+}
+
+@threadlocal
+var tagCatalogInstanceKept TagCatalog = NoTagCatalog()
+
+fn TagCatalogInstance() TagCatalog { tagCatalogInstanceKept.With(fn(value TagCatalog) TagCatalog { value.Clone() }) }
+
+fn SetTagCatalogInstance(fresh TagCatalog) void {
+    tagCatalogInstanceKept.Edit(fn(&value TagCatalog) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn TagCatalogGetDefault() TagCatalog {
+    if TagCatalogInstance().IsNull() {
+        SetTagCatalogInstance(NewTagCatalog())
+    }
+    return TagCatalogInstance()
+}
+
+fn TagCatalogSlug(s String) String {
+    const sb = cells.NewWriter()
+    const low = values.Down(s)
+    for i in range(0, cells.Length(low), 1) {
+        const c = cells.ByteAt(low, i)
+        if cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) {
+            sb.Append(values.ByteText(c))
+        } else {
+            if sb.Len() > 0 && cells.ByteAt(sb.Text(), sb.Len() - 1) != 45 {
+                sb.AppendChar(45)
+            }
+        }
+    }
+    var r = sb.Text()
+    while strings.EndsWith(r, "-") {
+        r = cells.Substring(r, 0, cells.Length(r) - 1)
+    }
+    return strings.Copy(r) if r != "" else cells.Substring(values.NewUuid(), 0, 6)
+}
+
+struct tagHitData {
+    noteId String
+    tag String
+    text String
+    blockIndex i32
+    isCheck bool
+    done bool
+}
+
+struct TagHit implements cells.Handle<TagHit> {
+    cell cells.Cell<tagHitData>
+
+    fn Clone(self) TagHit { TagHit { cell = self.cell.Clone() } }
+
+    fn Same(self, other TagHit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn NoteId(self) String { cells.Read(self.cell, fn(data tagHitData) String { strings.Copy(data.noteId) }) }
+
+    fn SetNoteId(self, value String) void { self.cell.Edit(fn(&data tagHitData) void capture(value) { data.noteId = strings.Copy(value) }) }
+
+    fn Tag(self) String { cells.Read(self.cell, fn(data tagHitData) String { strings.Copy(data.tag) }) }
+
+    fn SetTag(self, value String) void { self.cell.Edit(fn(&data tagHitData) void capture(value) { data.tag = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data tagHitData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data tagHitData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn BlockIndex(self) i32 { cells.Read(self.cell, fn(data tagHitData) i32 { data.blockIndex }) }
+
+    fn SetBlockIndex(self, value i32) void { self.cell.Edit(fn(&data tagHitData) void capture(value) { data.blockIndex = value }) }
+
+    fn IsCheck(self) bool { cells.Read(self.cell, fn(data tagHitData) bool { data.isCheck }) }
+
+    fn SetIsCheck(self, value bool) void { self.cell.Edit(fn(&data tagHitData) void capture(value) { data.isCheck = value }) }
+
+    fn Done(self) bool { cells.Read(self.cell, fn(data tagHitData) bool { data.done }) }
+
+    fn SetDone(self, value bool) void { self.cell.Edit(fn(&data tagHitData) void capture(value) { data.done = value }) }
+}
+
+fn NoTagHit() TagHit { TagHit { cell = cells.NullCell<tagHitData>() } }
+
+fn tagHitFields() tagHitData {
+
+    tagHitData {
+        noteId = ""
+        tag = ""
+        text = ""
+        blockIndex = 0
+        isCheck = false
+        done = false
+    }
+}
+
+fn freshTagHit() TagHit {
+
+    TagHit { cell = cells.NewCell(tagHitFields()) }
+}
+
+fn NewTagHit(noteId String, tag String, text String, blockIndex i32) TagHit {
+    const made = freshTagHit()
+    made.SetNoteId(strings.Copy(noteId))
+    made.SetTag(strings.Copy(tag))
+    made.SetText(strings.Copy(text))
+    made.SetBlockIndex(blockIndex)
+    made
+}
+
+struct tagIndexData {
+    made bool
+}
+
+struct TagIndex implements cells.Handle<TagIndex> {
+    cell cells.Cell<tagIndexData>
+
+    fn Clone(self) TagIndex { TagIndex { cell = self.cell.Clone() } }
+
+    fn Same(self, other TagIndex) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTagIndex() TagIndex { TagIndex { cell = cells.NullCell<tagIndexData>() } }
+
+fn tagIndexFields() tagIndexData {
+
+    tagIndexData {
+        made = true
+    }
+}
+
+fn freshTagIndex() TagIndex {
+
+    TagIndex { cell = cells.NewCell(tagIndexFields()) }
+}
+
+fn NewTagIndex() TagIndex {
+    const made = freshTagIndex()
+    made
+}
+
+fn TagIndexScan(noteId String, body String) cells.List<TagHit> {
+    const hits = cells.Handles<TagHit>()
+    const doc = PageDocParse(body)
+    var index = 0
+    for md in TagIndexSources(doc).Items() {
+        for b in RichTextParse(md).Items() {
+            const text = cells.Strip(b.PlainText())
+            if b.Kind() == BlockKind.Check {
+                const h = NewTagHit(noteId, "todo", text, index)
+                h.SetIsCheck(true)
+                h.SetDone(b.Checked())
+                hits.Add(h.Clone())
+            }
+            for t in b.Tags().Items() {
+                hits.Add(NewTagHit(noteId, t, text, index))
+            }
+            index += 1
+        }
+    }
+    return hits
+}
+
+fn TagIndexSources(doc PageDoc) cells.List<String> {
+    const list = cells.Texts()
+    if doc.Meta().IsCanvas() {
+        for c in doc.Containers().Items() {
+            list.Add(c.Markdown())
+        }
+    } else {
+        list.Add(doc.Body())
+    }
+    return list
+}

@@ -1,0 +1,439 @@
+package notes
+
+import sinty.appcore
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.live
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct webAccessData {
+    server appcore.HttpServer
+    sessions cells.Set<String>
+    failures i32
+    store Option<sinty.NoteStore>
+    notebooks Notebooks
+    pin String
+    key String
+    port u32
+    lan bool
+    running bool
+    pageSavedEvent cells.Signal<String>
+}
+
+struct weakWebAccess {
+    cell cells.Weak<webAccessData>
+
+    fn Get(self) WebAccess { WebAccess { cell = self.cell.Get() } }
+}
+
+struct WebAccess implements cells.Handle<WebAccess> {
+    cell cells.Cell<webAccessData>
+
+    fn Clone(self) WebAccess { WebAccess { cell = self.cell.Clone() } }
+
+    fn Weak(self) weakWebAccess { weakWebAccess { cell = self.cell.Weak() } }
+
+    fn Same(self, other WebAccess) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Server(self) appcore.HttpServer { cells.Read(self.cell, fn(data webAccessData) appcore.HttpServer { data.server.Clone() }) }
+
+    fn SetServer(self, value appcore.HttpServer) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.server = value.Clone() }) }
+
+    fn Sessions(self) cells.Set<String> { cells.Read(self.cell, fn(data webAccessData) cells.Set<String> { data.sessions.Clone() }) }
+
+    fn SetSessions(self, value cells.Set<String>) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.sessions = value.Clone() }) }
+
+    fn Failures(self) i32 { cells.Read(self.cell, fn(data webAccessData) i32 { data.failures }) }
+
+    fn SetFailures(self, value i32) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.failures = value }) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data webAccessData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data webAccessData) Notebooks { data.notebooks.Clone() }) }
+
+    fn SetNotebooks(self, value Notebooks) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.notebooks = value.Clone() }) }
+
+    fn Pin(self) String { cells.Read(self.cell, fn(data webAccessData) String { strings.Copy(data.pin) }) }
+
+    fn SetPin(self, value String) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.pin = strings.Copy(value) }) }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data webAccessData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn Port(self) u32 { cells.Read(self.cell, fn(data webAccessData) u32 { data.port }) }
+
+    fn SetPort(self, value u32) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.port = value }) }
+
+    fn Lan(self) bool { cells.Read(self.cell, fn(data webAccessData) bool { data.lan }) }
+
+    fn SetLan(self, value bool) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.lan = value }) }
+
+    fn Running(self) bool { cells.Read(self.cell, fn(data webAccessData) bool { data.running }) }
+
+    fn SetRunning(self, value bool) void { self.cell.Edit(fn(&data webAccessData) void capture(value) { data.running = value }) }
+
+    fn OnPageSaved(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data webAccessData) cells.Signal<String> { data.pageSavedEvent.Clone() }).Connect($handler) }
+
+    fn EmitPageSaved(self, id String) void { cells.Read(self.cell, fn(data webAccessData) cells.Signal<String> { data.pageSavedEvent.Clone() }).Emit(id) }
+
+    fn ForgetPageSaved(self, id u64) void { cells.Read(self.cell, fn(data webAccessData) cells.Signal<String> { data.pageSavedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data webAccessData) cells.Signal<String> { data.pageSavedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Start(self, want u32, onLan bool) Result<bool, values.Fault> {
+        self.Stop()
+        const server = appcore.NewHttpServer("SingularityNotes")
+        self.SetServer(server)
+        const owner = self.Weak()
+        server.AddHandler("", fn(msg appcore.ServerMessage, path String, query cells.Map<String, String>) void capture($owner) {
+            const access = owner.Get()
+            if !access.IsNull() { access.Handle(msg, path, query) }
+        })
+        const wanted = u16.From(want) else { return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "Invalid port")) }
+        const started = (server.ListenAll(wanted, false) if onLan else server.ListenLocal(wanted, false)) else fault { return .Err(fault) }
+        discard started
+        for uri in server.GetUris().Items() { self.SetPort(values.UintOfI32(uri.GetPort())) }
+        self.SetLan(onLan)
+        self.SetRunning(true)
+        .Ok(true)
+    }
+
+    fn Stop(self) void {
+        if !self.Server().IsNull() { self.Server().Disconnect() }
+        self.SetServer(appcore.NoHttpServer())
+        self.Sessions().Clear()
+        self.SetRunning(false)
+    }
+
+    fn Renew(self) void {
+        self.SetPin(values.PadZero(format.I32(values.RandomBetween(0, 1000000)), 6))
+        self.SetKey(values.Replaced(values.NewUuid(), "-", ""))
+        self.Sessions().Clear()
+        self.SetFailures(0)
+    }
+
+    fn Address(self) String {
+        return "http://" + (WebAccessLanAddress() if self.Lan() else "127.0.0.1") + ":" + format.U32(self.Port()) + "/"
+    }
+
+    fn Link(self) String {
+        return self.Address() + "?key=" + self.Key()
+    }
+
+    fn Authorized(self, msg appcore.ServerMessage, query cells.Map<String, String>) bool {
+        if !query.IsNull() && cells.IsText(query.Get("key"), self.Key()) {
+            const sid = values.NewUuid()
+            discard self.Sessions().Add(strings.Copy(sid))
+            msg.GetResponseHeaders().Append("Set-Cookie", WebAccessCookie() + "=" + sid + "; Path=/; HttpOnly; SameSite=Strict")
+            return true
+        }
+        const cookie = msg.GetRequestHeaders().GetOne("Cookie")
+        if cookie.IsNone() return false
+        for part in cells.Split(cells.OrEmpty(cookie), ";", 0).Items() {
+            const p = cells.Strip(part)
+            if strings.StartsWith(p, WebAccessCookie() + "=") && self.Sessions().Has(cells.Substring(p, cells.Length(WebAccessCookie()) + 1, -1)) return true
+        }
+        return false
+    }
+
+    fn Respond(self, msg appcore.ServerMessage, status u32, html String) void {
+        msg.SetStatus(status)
+        msg.GetResponseHeaders().Append("Cache-Control", "no-store")
+        msg.GetResponseHeaders().Append("X-Frame-Options", "DENY")
+        msg.GetResponseHeaders().Append("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'self'")
+        msg.SetResponse("text/html; charset=utf-8", values.OctetsOfText(html))
+    }
+
+    fn Redirect(self, msg appcore.ServerMessage, location String) void {
+        msg.SetStatus(303)
+        msg.GetResponseHeaders().Append("Location", location)
+        msg.SetResponse("text/plain", values.NewOctets(0))
+    }
+
+    fn Page(self, title String, body String, back String) String {
+        const sb = cells.NewWriter()
+        sb.Append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+        sb.Append("<title>" + WebAccessEsc(title) + "</title>\n")
+        sb.Append("<style>\n")
+        sb.Append(":root{--bg:#fafafb;--card:#ffffff;--fg:#1e1e22;--dim:#6b6a70;--line:#e3e3e7;--accent:#8a5cf5;--accent-fg:#ffffff}\n")
+        sb.Append("@media (prefers-color-scheme: dark){:root{--bg:#1d1d20;--card:#28282c;--fg:#ececf0;--dim:#a2a1a8;--line:#3a3a40;--accent:#a684ff;--accent-fg:#16161a}}\n")
+        sb.Append("*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}\n")
+        sb.Append("header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center}\n")
+        sb.Append("header h1{font-size:18px;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n")
+        sb.Append("main{max-width:48em;margin:0 auto;padding:16px}\n")
+        sb.Append("a{color:var(--accent);text-decoration:none}\n")
+        sb.Append(".button{display:inline-block;border:0;border-radius:999px;padding:8px 16px;background:var(--line);color:var(--fg);font:inherit;cursor:pointer}\n")
+        sb.Append(".button.primary{background:var(--accent);color:var(--accent-fg)}\n")
+        sb.Append(".group{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 16px;overflow:hidden}\n")
+        sb.Append(".group h2{font-size:13px;font-weight:600;color:var(--dim);margin:0;padding:10px 16px 4px;text-transform:uppercase;letter-spacing:.04em}\n")
+        sb.Append(".row{display:block;padding:10px 16px;border-top:1px solid var(--line);color:var(--fg)}\n.row:first-of-type{border-top:0}\n")
+        sb.Append(".row small{display:block;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n")
+        sb.Append("input[type=search],input[type=password],input[type=text],textarea{width:100%;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}\n")
+        sb.Append("textarea{min-height:60vh;font-family:ui-monospace,monospace;font-size:14px;font-variant-ligatures:none}\n")
+        sb.Append("form.search{margin-bottom:16px}.actions{display:flex;gap:8px;margin:12px 0}\n")
+        sb.Append("article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 16px 16px}\n")
+        sb.Append("article img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{border:1px solid var(--line);padding:4px 8px}\n")
+        sb.Append("blockquote{border-left:3px solid var(--line);margin:0;padding-left:12px;color:var(--dim)}pre{background:var(--bg);padding:8px;border-radius:8px;overflow:auto}\n")
+        sb.Append("li:has(> input[type=checkbox]){list-style:none;margin-left:-1.2em}.tag{color:var(--accent);font-weight:600;font-size:.85em}.done{text-decoration:line-through;color:var(--dim)}.note{color:var(--dim)}\n")
+        sb.Append("</style>\n</head>\n<body>\n<header>")
+        if back != "" {
+            sb.Append("<a class=\"button\" href=\"" + WebAccessEsc(back) + "\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "Back")) + "</a>")
+        }
+        sb.Append("<h1>" + WebAccessEsc(title) + "</h1></header>\n<main>\n")
+        sb.Append(body)
+        sb.Append("\n</main>\n</body>\n</html>\n")
+        return sb.Text()
+    }
+
+    fn Hidden(self, n sinty.Note) bool {
+        return n.Id() == sinty.QuickNoteId() || strings.StartsWith(n.Id(), sinty.WidgetNotePrefix())
+    }
+
+    fn FolderLabel(self, folder String) String {
+        if folder == "" return i18n.TrIn("singularity-notes", "Unfiled")
+        return values.Replaced(folder, "/", " / ")
+    }
+
+    fn ListHtml(self, query String) String {
+        const sb = cells.NewWriter()
+        sb.Append("<form class=\"search\" method=\"get\" action=\"/\"><input type=\"search\" name=\"q\" value=\"" + WebAccessEsc(query) + "\" placeholder=\"" + WebAccessEsc(i18n.TrIn("singularity-notes", "Search notes")) + "\"></form>\n")
+        const groups = cells.TextMap<cells.List<sinty.Note>>(fn(value cells.List<sinty.Note>) cells.List<sinty.Note> { value.Clone() }).Ordered(cells.CompareTexts)
+        const notes = notesOf(self.Store().Search(query)) if query != "" else allNotes(self.Store())
+        for n in notes.Items() {
+            if self.Hidden(n) continue
+            var list = values.ValueOr<cells.List<sinty.Note>>(groups.Get(n.Folder()), cells.NullList<sinty.Note>())
+            if list.IsNull() {
+                list = noteList()
+                groups.Set(n.Folder(), list.Clone())
+            }
+            list.Add(n)
+        }
+        if groups.Size() == 0 {
+            sb.Append("<p class=\"note\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "No notes match your search.") if query != "" else i18n.TrIn("singularity-notes", "There are no notes yet.")) + "</p>")
+        }
+        for key in groups.Keys().Items() {
+            const entry = groups.At(key)
+            sb.Append("<section class=\"group\"><h2>" + WebAccessEsc(self.FolderLabel(key)) + "</h2>")
+            entry.Sort(fn(a sinty.Note, b sinty.Note) i32 {
+                -1 if a.Modified() > b.Modified() else (1 if a.Modified() < b.Modified() else 0)
+            })
+            for n2 in entry.Items() {
+                const sealed = SectionLocksIsLockedBody(n2.Body())
+                const title = n2.Title() if n2.Title() != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+                const sub = i18n.TrIn("singularity-notes", "Password protected") if sealed else cells.Strip(platform.DateTimeFromUnixLocal(n2.Modified()).Format("%e %B %Y, %H:%M"))
+                sb.Append("<a class=\"row\" href=\"/page?id=" + WebAccessQarg(n2.Id()) + "\">" + WebAccessEsc(title) + "<small>" + WebAccessEsc(sub) + "</small></a>")
+            }
+            sb.Append("<div class=\"actions\" style=\"padding:0 16px 12px\"><a class=\"button\" href=\"/new?folder=" + WebAccessQarg(key) + "\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "New Page")) + "</a></div></section>\n")
+        }
+        return self.Page(i18n.TrIn("singularity-notes", "Notes"), sb.Text(), "")
+    }
+
+    fn ViewHtml(self, n sinty.Note) String {
+        const title = n.Title() if n.Title() != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+        if SectionLocksIsLockedBody(n.Body()) return self.Page(title, "<p class=\"note\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "This page is in a password-protected section. Open it on the computer to read it.")) + "</p>", "/")
+        const ex = NewExporter(self.Store().Dir())
+        const ep = NewExportPage(n.Id(), title, n.Created(), n.Body())
+        const blocks = ep.Blocks()
+        if blocks.Size() > 0 && blocks.At(0).Kind() == BlockKind.Heading1 {
+            discard blocks.RemoveAt(0)
+        }
+        const sb = cells.NewWriter()
+        sb.Append("<div class=\"actions\"><a class=\"button primary\" href=\"/edit?id=" + WebAccessQarg(n.Id()) + "\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "Edit")) + "</a></div>")
+        sb.Append("<article>" + ex.HtmlBlocks(blocks, true) + "</article>")
+        return self.Page(title, sb.Text(), "/")
+    }
+
+    fn EditHtml(self, n sinty.Note, notice String) String {
+        const title = n.Title() if n.Title() != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+        const sb = cells.NewWriter()
+        if notice != "" {
+            sb.Append("<p class=\"note\">" + WebAccessEsc(notice) + "</p>")
+        }
+        sb.Append("<form method=\"post\" action=\"/edit?id=" + WebAccessQarg(n.Id()) + "\">")
+        sb.Append("<input type=\"hidden\" name=\"base\" value=\"" + WebAccessEsc(values.EncodeBase64(values.OctetsOfText(n.Body()))) + "\">")
+        sb.Append("<textarea name=\"body\">" + WebAccessEsc(n.Body()) + "</textarea>")
+        sb.Append("<div class=\"actions\"><button class=\"button primary\" type=\"submit\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "Save")) + "</button><a class=\"button\" href=\"/page?id=" + WebAccessQarg(n.Id()) + "\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "Cancel")) + "</a></div></form>")
+        return self.Page(title, sb.Text(), "/page?id=" + WebAccessQarg(n.Id()))
+    }
+
+    fn LoginHtml(self, failed bool) String {
+        const sb = cells.NewWriter()
+        sb.Append("<p>" + WebAccessEsc(i18n.TrIn("singularity-notes", "Enter the code shown in Notes on your computer.")) + "</p>")
+        if failed {
+            sb.Append("<p class=\"note\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "That code is not right.")) + "</p>")
+        }
+        sb.Append("<form method=\"post\" action=\"/login\"><input type=\"password\" inputmode=\"numeric\" autocomplete=\"one-time-code\" name=\"pin\" autofocus><div class=\"actions\"><button class=\"button primary\" type=\"submit\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "Open Notes")) + "</button></div></form>")
+        return self.Page(i18n.TrIn("singularity-notes", "Notes"), sb.Text(), "")
+    }
+
+    fn FormOf(self, msg appcore.ServerMessage) cells.Map<String, String> {
+        const body = msg.GetRequestBody()
+        const text = values.ValidText(values.TextFrom(body, 0))
+        const form = appcore.ParseFormParams(text) else fault {
+            discard fault
+            return cells.TextTable()
+        }
+        form
+    }
+
+    fn Handle(self, msg appcore.ServerMessage, path String, query cells.Map<String, String>) void {
+        const method = msg.GetMethod()
+        if path == "/login" && method == "POST" {
+            const form = self.FormOf(msg)
+            if self.Failures() < 10 && cells.IsText(form.Get("pin"), self.Pin()) {
+                const sid = values.NewUuid()
+                discard self.Sessions().Add(strings.Copy(sid))
+                msg.GetResponseHeaders().Append("Set-Cookie", WebAccessCookie() + "=" + sid + "; Path=/; HttpOnly; SameSite=Strict")
+                self.Redirect(msg, "/")
+            } else {
+                self.SetFailures(self.Failures() + 1)
+                self.Respond(msg, 403, self.LoginHtml(true))
+            }
+            return
+        }
+        if !self.Authorized(msg, query) {
+            self.Respond(msg, 401, self.LoginHtml(false))
+            return
+        }
+        const id = query.Get("id") if !query.IsNull() else .None
+        const note = self.Store().Lookup(cells.OrEmpty(id)) if !id.IsNone() else .None
+        if path == "/" {
+            self.Respond(msg, 200, self.ListHtml(cells.Or(query.Get("q"), "") if !query.IsNull() else ""))
+            return
+        }
+        if path == "/page" {
+            while true {
+                if note.IsNone() break
+                self.Respond(msg, 200, self.ViewHtml(values.Must(note)))
+                return
+            }
+        }
+        if path == "/edit" {
+            while true {
+                if note.IsNone() || SectionLocksIsLockedBody(values.Must(note).Body()) break
+                if method == "POST" {
+                    const form = self.FormOf(msg)
+                    const mine = values.Replaced(cells.Or(form.Get("body"), ""), "\r\n", "\n")
+                    const baseText = values.TextFrom(values.DecodeBase64(cells.Or(form.Get("base"), "")), 0)
+                    const current = values.Must(note).Body()
+                    const merged Option<String> = .Some(strings.Copy(mine)) if current == baseText else sinty.MergeNoteLines(baseText, mine, current)
+                    if merged.IsNone() {
+                        const copy = values.Must(note).Copy()
+                        copy.SetBody(mine)
+                        self.Respond(msg, 409, self.EditHtml(copy, i18n.TrIn("singularity-notes", "This page changed on the computer while you were editing. Review your text and save again.")))
+                        return
+                    }
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const n = values.Must(note).Copy()
+                        n.SetBody(cells.OrEmpty(merged))
+                        const kept = saveNote(self.Store(), n, true) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard kept
+                        self.EmitPageSaved(n.Id())
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            self.Respond(msg, 500, self.Page(i18n.TrIn("singularity-notes", "Notes"), "<p class=\"note\">" + WebAccessEsc(e.Message) + "</p>", "/"))
+                            return
+                        }
+                        None: {}
+                    }
+                    self.Redirect(msg, "/page?id=" + WebAccessQarg(values.Must(note).Id()))
+                    return
+                }
+                self.Respond(msg, 200, self.EditHtml(values.Must(note), ""))
+                return
+            }
+        }
+        if path == "/new" {
+            while true {
+                const folder = cells.Or(query.Get("folder"), "") if !query.IsNull() else ""
+                if folder != "" && self.Notebooks().IsLocked(folder) break
+                var failure Option<values.Fault> = .None
+                while true {
+                    const n = createNote(self.Store(), "# " + i18n.TrIn("singularity-notes", "Untitled Page") + "\n\n", folder) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    self.EmitPageSaved(n.Id())
+                    self.Redirect(msg, "/edit?id=" + WebAccessQarg(n.Id()))
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        self.Respond(msg, 500, self.Page(i18n.TrIn("singularity-notes", "Notes"), "<p class=\"note\">" + WebAccessEsc(e.Message) + "</p>", "/"))
+                    }
+                    None: {}
+                }
+                return
+            }
+        }
+        self.Respond(msg, 404, self.Page(i18n.TrIn("singularity-notes", "Notes"), "<p class=\"note\">" + WebAccessEsc(i18n.TrIn("singularity-notes", "This page does not exist.")) + "</p>", "/"))
+    }
+}
+
+fn NoWebAccess() WebAccess { WebAccess { cell = cells.NullCell<webAccessData>() } }
+
+fn webAccessFields() webAccessData {
+
+    webAccessData {
+        server = appcore.NoHttpServer()
+        sessions = cells.TextSet()
+        failures = 0
+        store = .None
+        notebooks = NoNotebooks()
+        pin = ""
+        key = ""
+        port = 0
+        lan = false
+        running = false
+        pageSavedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshWebAccess() WebAccess {
+
+    WebAccess { cell = cells.NewCell(webAccessFields()) }
+}
+
+fn NewWebAccess(store sinty.NoteStore, notebooks Notebooks) WebAccess {
+    const made = freshWebAccess()
+    made.SetStore(store)
+    made.SetNotebooks(notebooks.Clone())
+    made.SetPin(values.PadZero(format.I32(values.RandomBetween(0, 1000000)), 6))
+    made.SetKey(values.Replaced(values.NewUuid(), "-", ""))
+    made
+}
+
+fn WebAccessCookie() String { "notes_web" }
+
+fn WebAccessLanAddress() String {
+    const fixedAddress = values.EnvironmentText("NOTES_LIVE_ADDRESS")
+    if !fixedAddress.IsNone() && cells.Strip(cells.OrEmpty(fixedAddress)) != "" return cells.Strip(cells.OrEmpty(fixedAddress))
+    return live.LiveSessionLanAddress()
+}
+
+fn WebAccessEsc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn WebAccessQarg(s String) String {
+    return platform.UriEscape(s, "", false)
+}

@@ -1,0 +1,239 @@
+package notes
+
+import sinty.poppler
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct attachmentsData {
+    made bool
+}
+
+struct Attachments implements cells.Handle<Attachments> {
+    cell cells.Cell<attachmentsData>
+
+    fn Clone(self) Attachments { Attachments { cell = self.cell.Clone() } }
+
+    fn Same(self, other Attachments) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAttachments() Attachments { Attachments { cell = cells.NullCell<attachmentsData>() } }
+
+fn attachmentsFields() attachmentsData {
+
+    attachmentsData {
+        made = true
+    }
+}
+
+fn freshAttachments() Attachments {
+
+    Attachments { cell = cells.NewCell(attachmentsFields()) }
+}
+
+fn NewAttachments() Attachments {
+    const made = freshAttachments()
+    made
+}
+
+fn AttachmentsDirFor(notesDir String, noteId String) String {
+    return values.JoinPath([strings.Copy(notesDir), "attachments", strings.Copy(noteId)])
+}
+
+fn AttachmentsCleanName(name String) String {
+    var n = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(name, " ", "-"), "(", ""), ")", ""), "[", ""), "]", ""), "<", ""), ">", ""), "\"", ""), "|", ""), "#", ""), "%", "")
+    if strings.StartsWith(n, ".") {
+        n = "file" + n
+    }
+    return strings.Copy(n) if n != "" else "file"
+}
+
+fn AttachmentsUniquePath(dir String, name String) String {
+    const clean = AttachmentsCleanName(name)
+    var target = values.JoinPath([strings.Copy(dir), strings.Copy(clean)])
+    var n = 2
+    while values.FileExists(target) {
+        const before = n
+        n += 1
+        target = values.JoinPath([strings.Copy(dir), format.I32(before) + "-" + clean])
+    }
+    return target
+}
+
+fn AttachmentsRelative(noteId String, path String) String {
+    return "attachments/" + noteId + "/" + values.BaseName(path)
+}
+
+fn AttachmentsImportFile(notesDir String, noteId String, file platform.File, prefix Option<String>) Result<String, values.Fault> {
+    const dir = AttachmentsDirFor(notesDir, noteId)
+    discard values.MakePrivateDirectories(dir)
+    var name = cells.Or(file.GetBasename(), "file")
+    if !prefix.IsNone() && !strings.StartsWith(name, cells.OrEmpty(prefix)) {
+        name = cells.OrEmpty(prefix) + name
+    }
+    const target = AttachmentsUniquePath(dir, name)
+    const got = platform.CopyFile(file, platform.FileForPath(target), 0) else fault { return .Err(fault) }
+    discard gio.Chmod(target, 384)
+    return .Ok(AttachmentsRelative(noteId, target))
+}
+
+fn AttachmentsSaveTexture(notesDir String, noteId String, texture sit.Texture, stem String) Result<String, values.Fault> {
+    const dir = AttachmentsDirFor(notesDir, noteId)
+    discard values.MakePrivateDirectories(dir)
+    const target = AttachmentsUniquePath(dir, stem + "-" + platform.DateTimeNowLocal().Format("%Y%m%d-%H%M%S") + ".png")
+    if !texture.SaveToPng(target) {
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-notes", "Couldn't save the picture")))
+    }
+    return .Ok(AttachmentsRelative(noteId, target))
+}
+
+fn AttachmentsNewPath(notesDir String, noteId String, prefix String, ext String) String {
+    const dir = AttachmentsDirFor(notesDir, noteId)
+    discard values.MakePrivateDirectories(dir)
+    return values.JoinPath([strings.Copy(dir), prefix + cells.Substring(values.NewUuid(), 0, 8) + "." + ext])
+}
+
+fn AttachmentsIsImage(path String) bool {
+    const p = values.Down(path)
+    return strings.EndsWith(p, ".png") || strings.EndsWith(p, ".jpg") || strings.EndsWith(p, ".jpeg") || strings.EndsWith(p, ".gif") || strings.EndsWith(p, ".webp") || strings.EndsWith(p, ".svg") || strings.EndsWith(p, ".bmp") || strings.EndsWith(p, ".tif") || strings.EndsWith(p, ".tiff")
+}
+
+fn AttachmentsIsPdf(path String) bool {
+    return strings.EndsWith(values.Down(path), ".pdf")
+}
+
+fn AttachmentsPdfPrintout(notesDir String, noteId String, pdfPath String, dpi f64) Result<cells.List<String>, values.Fault> {
+    const pages = cells.Texts()
+    const doc = poppler.OpenUri(gio.FilenameToUri(pdfPath), .None) else fault { return .Err(fault) }
+    const dir = AttachmentsDirFor(notesDir, noteId)
+    discard values.MakePrivateDirectories(dir)
+    var baseName = AttachmentsCleanName(values.BaseName(pdfPath))
+    if strings.EndsWith(values.Down(baseName), ".pdf") {
+        baseName = cells.Substring(baseName, 0, cells.Length(baseName) - 4)
+    }
+    const count = numeric.MinInt(doc.NPages(), 200)
+    const scale = dpi / 72.0
+    for i in range(0, count, 1) {
+        const page = doc.GetPage(i)
+        var w = 0.0
+        var h = 0.0
+        const size = page.GetSize()
+        w = size.Width
+        h = size.Height
+        const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, values.IntOfF64(w * scale), values.IntOfF64(h * scale))
+        const cr = surface.Canvas()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.Paint()
+        cr.Scale(scale, scale)
+        page.RenderForPrintingTo(cr)
+        const target = AttachmentsUniquePath(dir, "printout-" + baseName + "-" + format.I32(i + 1) + ".png")
+        discard drawing.StatusOf(surface.WritePng(target))
+        pages.Add(AttachmentsRelative(noteId, target))
+    }
+    return .Ok(pages)
+}
+
+fn AttachmentsIsDocument(path String) bool {
+    const p = values.Down(path)
+    return strings.EndsWith(p, ".docx") || strings.EndsWith(p, ".odt") || strings.EndsWith(p, ".md") || strings.EndsWith(p, ".markdown") || strings.EndsWith(p, ".txt") || strings.EndsWith(p, ".html") || strings.EndsWith(p, ".htm")
+}
+
+fn AttachmentsDocumentPrintout(notesDir String, noteId String, docPath String) Result<cells.List<String>, values.Fault> {
+    const got = platform.MakeTemporaryFolder("notes-printout-XXXXXX") else fault { return .Err(fault) }
+    const work = strings.Copy(got)
+    var left Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got2 = values.ReadFile(docPath) else fault {
+            left = .Some(fault)
+            break
+        }
+        data = got2.Clone()
+        const p = values.Down(docPath)
+        var md Option<String> = .None
+        if strings.EndsWith(p, ".docx") {
+            const got3 = ImporterDocxToMarkdown(data, work, "doc") else fault {
+                left = .Some(fault)
+                break
+            }
+            md = .Some(strings.Copy(got3))
+        } else {
+            if strings.EndsWith(p, ".odt") {
+                const got3 = ImporterOdtToMarkdown(data, work, "doc") else fault {
+                    left = .Some(fault)
+                    break
+                }
+                md = .Some(strings.Copy(got3))
+            } else {
+                if strings.EndsWith(p, ".html") || strings.EndsWith(p, ".htm") {
+                    md = .Some(HtmlConverterToMarkdown(values.ValidText(values.TextFrom(data, 0)), platform.FileForPath(docPath).GetUri(), false))
+                } else {
+                    md = .Some(values.ValidText(values.TextFrom(data, 0)))
+                }
+            }
+        }
+        const renderer = NewNoteRenderer(work)
+        const name = AttachmentsCleanName(values.BaseName(docPath))
+        const dot = values.LastIndexOf(name, ".", 0)
+        const stem = cells.Substring(name, 0, dot) if dot > 0 else strings.Copy(name)
+        renderer.Pages().Add(NewExportPage("doc", stem, 0, cells.OrEmpty(md)))
+        const dir = AttachmentsDirFor(notesDir, noteId)
+        discard values.MakePrivateDirectories(dir)
+        const pages = cells.Texts()
+        const got3 = renderer.WritePng(values.JoinPath([strings.Copy(work), "page.png"]), 1.6, 595.28, 841.89) else fault {
+            left = .Some(fault)
+            break
+        }
+        const files = got3.Clone()
+        var n = 1
+        for f in files.Items() {
+            const before = n
+            n += 1
+            const target = AttachmentsUniquePath(dir, "printout-" + stem + "-" + format.I32(before) + ".png")
+            const got4 = platform.CopyFile(platform.FileForPath(f), platform.FileForPath(target), 1) else fault {
+                left = .Some(fault)
+                break
+            }
+            pages.Add(AttachmentsRelative(noteId, target))
+        }
+        if !left.IsNone() break
+        const result = pages.Clone()
+        TrashRemoveTree(work)
+        return .Ok(result)
+    }
+    TrashRemoveTree(work)
+    match left {
+        Some(raised): {
+            return .Err(raised)
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn AttachmentsPdfText(pdfPath String) String {
+    const sb = cells.NewWriter()
+    var failure Option<values.Fault> = .None
+    while true {
+        const doc = poppler.OpenUri(gio.FilenameToUri(pdfPath), .None) else { break }
+        var i = 0
+        while i < numeric.MinInt(doc.NPages(), 200) {
+            const t = doc.GetPage(i).Text()
+            sb.Append(t + "\n")
+            i += 1
+        }
+        break
+    }
+    return sb.Text()
+}

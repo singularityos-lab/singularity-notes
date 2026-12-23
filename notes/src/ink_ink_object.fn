@@ -1,0 +1,596 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.text as strings
+
+struct handwritingReplaceData {
+    run fn(String) void
+}
+
+struct HandwritingReplace implements cells.Handle<HandwritingReplace> {
+    cell cells.Cell<handwritingReplaceData>
+
+    fn Clone(self) HandwritingReplace { HandwritingReplace { cell = self.cell.Clone() } }
+
+    fn Same(self, other HandwritingReplace) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, text String) void { self.cell.With(fn(data handwritingReplaceData) void capture(text) { runHandwritingReplace(data.run, text) }) }
+}
+
+fn NoHandwritingReplace() HandwritingReplace { HandwritingReplace { cell = cells.NullCell<handwritingReplaceData>() } }
+
+fn NewHandwritingReplace($run fn(String) void) HandwritingReplace { HandwritingReplace { cell = cells.NewCell<handwritingReplaceData>(handwritingReplaceData { run = run }) } }
+
+fn runHandwritingReplace(call fn(String) void, text String) void { call(text) }
+
+struct handwritingCorrectionData {
+    strokes cells.List<Stroke>
+    replaceValue HandwritingReplace
+    text String
+}
+
+struct HandwritingCorrection implements cells.Handle<HandwritingCorrection> {
+    cell cells.Cell<handwritingCorrectionData>
+
+    fn Clone(self) HandwritingCorrection { HandwritingCorrection { cell = self.cell.Clone() } }
+
+    fn Same(self, other HandwritingCorrection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Strokes(self) cells.List<Stroke> { cells.Read(self.cell, fn(data handwritingCorrectionData) cells.List<Stroke> { data.strokes.Clone() }) }
+
+    fn SetStrokes(self, value cells.List<Stroke>) void { self.cell.Edit(fn(&data handwritingCorrectionData) void capture(value) { data.strokes = value.Clone() }) }
+
+    fn Replace(self) HandwritingReplace { cells.Read(self.cell, fn(data handwritingCorrectionData) HandwritingReplace { data.replaceValue.Clone() }) }
+
+    fn SetReplace(self, value HandwritingReplace) void { self.cell.Edit(fn(&data handwritingCorrectionData) void capture(value) { data.replaceValue = value.Clone() }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data handwritingCorrectionData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data handwritingCorrectionData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Offer(self, anchor sit.WidgetRef) void {
+        const window = NotesWindowOf(windowOf(anchor))
+        if window.IsNull() return
+        const toast = sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Handwriting converted to text"))
+        toast.SetButtonLabel(i18n.TrIn("singularity-notes", "Correct"))
+        toast.SetTimeout(8)
+        const owner = self.Clone()
+        discard toast.OnButtonClicked(fn() void capture($owner, anchor) {
+            owner.Open(anchor)
+        })
+        window.base().AddLiveToast(toast)
+    }
+
+    fn Open(self, anchor sit.WidgetRef) void {
+        const app = runningApplication()
+        const dialog = sinty.NewApplicationConfirmDialog(app, i18n.TrIn("singularity-notes", "Correct Recognized Text"), "document-edit-symbolic", i18n.TrIn("singularity-notes", "Fix what Notes read. Notes learns your handwriting from each correction."), i18n.TrIn("singularity-notes", "Correct"), sinty.ConfirmActionStyle.Suggested)
+        setTransientFor(dialog.Dialog.Window, windowOf(anchor))
+        const viewValue = sit.NewTextView()
+        viewValue.SetWrapMode(sit.WrapMode.WordChar)
+        viewValue.GetBuffer().SetText(self.Text(), -1)
+        viewValue.SetSizeRequest(360, 96)
+        viewValue.AddCssClass("notes-correction-text")
+        dialog.CustomArea().Append(viewValue)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(viewValue, $owner, dialog) {
+            const fixed = cells.Strip(sit.TextBufferText(viewValue.GetBuffer()))
+            if r.Same(sinty.ConfirmResponse.Primary) && fixed != "" {
+                if !strings.Equal(fixed, owner.Text()) {
+                    owner.Replace().Call(fixed)
+                }
+                const recognizer = HandwritingRecognizerGetDefault()
+                if !recognizer.Busy() {
+                    discard recognizer.LearnText(owner.Strokes(), fixed)
+                }
+                owner.SetText(strings.Copy(fixed))
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+        discard viewValue.GrabFocus()
+    }
+}
+
+fn NoHandwritingCorrection() HandwritingCorrection { HandwritingCorrection { cell = cells.NullCell<handwritingCorrectionData>() } }
+
+fn handwritingCorrectionFields() handwritingCorrectionData {
+
+    handwritingCorrectionData {
+        strokes = cells.Handles<Stroke>()
+        replaceValue = NoHandwritingReplace()
+        text = ""
+    }
+}
+
+fn freshHandwritingCorrection() HandwritingCorrection {
+
+    HandwritingCorrection { cell = cells.NewCell(handwritingCorrectionFields()) }
+}
+
+fn NewHandwritingCorrection(strokes cells.List<Stroke>, text String, replaceValue HandwritingReplace) HandwritingCorrection {
+    const made = freshHandwritingCorrection()
+    for s in strokes.Items() {
+        made.Strokes().Add(s.Copy())
+    }
+    made.SetText(strings.Copy(text))
+    made.SetReplace(replaceValue.Clone())
+    made
+}
+
+struct inkObjectData {
+    block Block
+    surface InkSurface
+    commitSource u32
+    correction HandwritingCorrection
+    dragStartH i32
+    dirty bool
+}
+
+struct InkObject implements cells.Handle<InkObject> {
+    base NoteObject
+    cell cells.Cell<inkObjectData>
+
+    fn Clone(self) InkObject { InkObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other InkObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Block(self) Block { cells.Read(self.cell, fn(data inkObjectData) Block { data.block.Clone() }) }
+
+    fn SetBlock(self, value Block) void { self.cell.Edit(fn(&data inkObjectData) void capture(value) { data.block = value.Clone() }) }
+
+    fn Surface(self) InkSurface { cells.Read(self.cell, fn(data inkObjectData) InkSurface { data.surface.Clone() }) }
+
+    fn SetSurface(self, value InkSurface) void { self.cell.Edit(fn(&data inkObjectData) void capture(value) { data.surface = value.Clone() }) }
+
+    fn CommitSource(self) u32 { cells.Read(self.cell, fn(data inkObjectData) u32 { data.commitSource }) }
+
+    fn SetCommitSource(self, value u32) void { self.cell.Edit(fn(&data inkObjectData) void capture(value) { data.commitSource = value }) }
+
+    fn Correction(self) HandwritingCorrection { cells.Read(self.cell, fn(data inkObjectData) HandwritingCorrection { data.correction.Clone() }) }
+
+    fn SetCorrection(self, value HandwritingCorrection) void { self.cell.Edit(fn(&data inkObjectData) void capture(value) { data.correction = value.Clone() }) }
+
+    fn DragStartH(self) i32 { cells.Read(self.cell, fn(data inkObjectData) i32 { data.dragStartH }) }
+
+    fn SetDragStartH(self, value i32) void { self.cell.Edit(fn(&data inkObjectData) void capture(value) { data.dragStartH = value }) }
+
+    fn Dirty(self) bool { cells.Read(self.cell, fn(data inkObjectData) bool { data.dirty }) }
+
+    fn SetDirty(self, value bool) void { self.cell.Edit(fn(&data inkObjectData) void capture(value) { data.dirty = value }) }
+
+    fn SetAvailableWidth(self, w i32) void {
+        self.base.ownApplyAvailableWidth(w)
+        self.Surface().Doc().SetWidth(numeric.MaxInt(self.Surface().Doc().Width(), self.base.AvailableWidth()))
+        self.base.base().SetSizeRequest(self.base.AvailableWidth(), -1)
+    }
+
+    fn ScheduleCommit(self) void {
+        if self.CommitSource() != 0 {
+            discard sit.RemoveSource(self.CommitSource())
+        }
+        const owner = self.Clone()
+        self.SetCommitSource(sit.AddTimeout(0, 700, fn() bool capture($owner) {
+            owner.SetCommitSource(0)
+            owner.Commit()
+            return false
+        }))
+    }
+
+    fn Commit(self) void {
+        if !self.Dirty() || self.base.Editor().IsNull() || self.base.Editor().NoteId() == "" return
+        self.SetDirty(false)
+        const old = self.base.Resolve(self.Block().Image())
+        const fresh = AttachmentsNewPath(self.base.NotesDir(), self.base.Editor().NoteId(), "ink-", "svg")
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Surface().Doc().Save(fresh) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't save the drawing"))
+                return
+            }
+            None: {}
+        }
+        self.Block().SetImage(AttachmentsRelative(self.base.Editor().NoteId(), fresh))
+        if old != fresh && strings.StartsWith(values.BaseName(old), "ink-") {
+            discard values.RemoveFile(old)
+        }
+        self.base.EmitChanged()
+    }
+
+    fn Handwriting(self) HandwritingRecognizer {
+        const r = HandwritingRecognizerGetDefault()
+        if r.Busy() {
+            self.base.EmitStatus(i18n.TrIn("singularity-notes", "Still reading the previous handwriting"))
+            return NoHandwritingRecognizer()
+        }
+        if !self.base.Editor().IsNull() {
+            const sb = cells.NewWriter()
+            var l = 0
+            while l < self.base.Editor().LineCount() {
+                sb.Append(self.base.Editor().LineText(l))
+                sb.Append("\n")
+                l += 1
+            }
+            r.AddText(sb.Text())
+        }
+        return r
+    }
+
+    fn ConvertToText(self, strokes cells.List<Stroke>) void {
+        const r = self.Handwriting()
+        if r.IsNull() return
+        self.base.EmitStatus(i18n.TrIn("singularity-notes", "Reading the handwriting…"))
+        const r2 = r.Clone()
+        const strokes2 = strokes.Clone()
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture($r2, $strokes2, $owner2) {
+            const outcome = r2.RecognizeAsync(strokes2)
+            const text = cells.Strip(outcome)
+            if text == "" {
+                owner2.base.EmitStatus(i18n.TrIn("singularity-notes", "No handwriting was recognized"))
+                return
+            }
+            owner2.Surface().RemoveStrokes(strokes2)
+            if owner2.base.Editor().IsNull() return
+            const line = owner2.base.Editor().ObjectLine(owner2.base)
+            owner2.base.Editor().InsertTextAfterObject(owner2.base, text)
+            if line < 0 return
+            const buffer = owner2.base.Editor().Buffer()
+            const step = sinty.TextBufferIterAtLine(buffer, line)
+            if !step.Done return
+            const found = sinty.TextBufferFind(buffer, sit.TextIterOffset(step.At), text, false, 1)
+            if found.Len() < 2 return
+            const start = sit.TextBufferIterAtOffset(buffer, values.IntOfF64(found.At(0)))
+            const end = sit.TextBufferIterAtOffset(buffer, values.IntOfF64(found.At(1)))
+            const first = sit.TextBufferCreateMark(owner2.base.Editor().Buffer(), start, true)
+            const last = sit.TextBufferCreateMark(owner2.base.Editor().Buffer(), end, false)
+            const owner = owner2.Clone()
+            owner2.SetCorrection(NewHandwritingCorrection(strokes2, text, NewHandwritingReplace(fn(fixed String) void capture($owner, first, last) {
+                if owner.base.Editor().IsNull() || first.GetDeleted() || last.GetDeleted() return
+                var a = sit.TextBufferIterAtMark(owner.base.Editor().Buffer(), first)
+                var b = sit.TextBufferIterAtMark(owner.base.Editor().Buffer(), last)
+                const offset = sit.TextIterOffset(a)
+                sit.TextBufferDeleteRange(owner.base.Editor().Buffer(), a, b)
+                a = sit.TextBufferIterAtOffset(owner.base.Editor().Buffer(), offset)
+                b = sit.TextBufferIterAtOffset(owner.base.Editor().Buffer(), offset)
+                a = sit.TextBufferIterAtMark(owner.base.Editor().Buffer(), first)
+                const offset2 = sit.TextIterOffset(a)
+                const inserted = fixed
+                sit.TextBufferInsertAt(owner.base.Editor().Buffer(), a, inserted)
+                a = sit.TextBufferIterAtOffset(owner.base.Editor().Buffer(), offset2 + cells.CharCount(inserted))
+                owner.base.Editor().EmitChanged()
+            })))
+            owner2.Surface().SetCanCorrect(true)
+            owner2.Correction().Offer(owner2.base.base().AsWidget())
+        })
+    }
+
+    fn ConvertToMath(self, strokes cells.List<Stroke>) void {
+        const r = self.Handwriting()
+        if r.IsNull() return
+        self.base.EmitStatus(i18n.TrIn("singularity-notes", "Reading the handwriting…"))
+        const r2 = r.Clone()
+        const strokes2 = strokes.Clone()
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture($r2, $strokes2, $owner2) {
+            const outcome = r2.RecognizeAsync(strokes2)
+            const text = cells.Strip(outcome)
+            if text != "" {
+                if !owner2.base.Editor().IsNull() {
+                    MathAssistantOpen(owner2.base.Editor(), values.Replaced(text, "\n", " "))
+                }
+                return
+            }
+            var ox = 0.0
+            var oy = 0.0
+            const png = owner2.Surface().Doc().Render(strokes2, 2.0, &ox, &oy)
+            const png2 = png.Clone()
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($png2, $owner) {
+                const outcome2 = OcrIndexGetDefault().RecognizeSurface(png2)
+                const ocr = cells.CopyOption(outcome2)
+                if ocr.IsNone() {
+                    owner.base.EmitStatus(OcrIndexGetDefault().LastError())
+                    return
+                }
+                if !owner.base.Editor().IsNull() {
+                    MathAssistantOpen(owner.base.Editor(), values.Replaced(cells.Strip(cells.OrEmpty(ocr)), "\n", " "))
+                }
+            })
+        })
+    }
+
+    fn ToBlock(self) Block {
+        if self.CommitSource() != 0 {
+            discard sit.RemoveSource(self.CommitSource())
+            self.SetCommitSource(0)
+            self.Commit()
+        }
+        const b = RichTextImageBlock(self.Block().Alt() if self.Block().Alt() != "" else i18n.TrIn("singularity-notes", "Drawing"), self.Block().Image(), 0)
+        b.SetAnchor(self.Block().Anchor())
+        return b
+    }
+}
+
+fn NoInkObject() InkObject { InkObject { base = NoNoteObject() cell = cells.NullCell<inkObjectData>() } }
+
+fn inkObjectFields() inkObjectData {
+
+    inkObjectData {
+        block = NoBlock()
+        surface = NoInkSurface()
+        commitSource = 0
+        correction = NoHandwritingCorrection()
+        dragStartH = 0
+        dirty = false
+    }
+}
+
+fn freshInkObject() InkObject {
+    const cell0 = cells.NewCell(inkObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    InkObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .InkObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewInkObject(block Block) InkObject {
+    const made = freshInkObject()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetEditor(NoteObjectBuilding())
+    made.base.base().AddCssClass("notes-object")
+    made.base.base().SetMarginTop(4)
+    made.base.base().SetMarginBottom(4)
+    made.SetBlock(block.Clone())
+    made.base.base().AddCssClass("notes-ink-object")
+    const doc = InkDocLoad(made.base.Resolve(block.Image()))
+    made.SetSurface(NewInkSurface(doc))
+    made.Surface().base.SetSizeRequest(-1, doc.Height())
+    const owner = made.Clone()
+    discard made.Surface().OnChanged(fn() void capture($owner) {
+        owner.SetDirty(true)
+        owner.ScheduleCommit()
+    })
+    const owner2 = made.Clone()
+    discard made.Surface().OnStatus(fn(m String) void capture($owner2) {
+        owner2.base.EmitStatus(m)
+    })
+    const owner3 = made.Clone()
+    discard made.Surface().OnConvertTextRequested(fn(strokes cells.List<Stroke>) void capture($owner3) {
+        owner3.ConvertToText(strokes)
+    })
+    const owner4 = made.Clone()
+    discard made.Surface().OnConvertMathRequested(fn(strokes cells.List<Stroke>) void capture($owner4) {
+        owner4.ConvertToMath(strokes)
+    })
+    const owner5 = made.Clone()
+    discard made.Surface().OnCorrectRequested(fn() void capture($owner5) {
+        if !owner5.Correction().IsNull() {
+            owner5.Correction().Open(owner5.base.base().AsWidget())
+        }
+    })
+    const frame = sit.NewBox(sit.Orientation.Vertical, 0)
+    frame.AddCssClass("notes-ink-frame")
+    frame.Append(made.Surface().base)
+    made.base.base().Append(frame)
+    const handle = sit.NewBox(sit.Orientation.Horizontal, 0)
+    handle.AddCssClass("notes-ink-handle")
+    handle.SetSizeRequest(80, 8)
+    handle.SetHalign(sit.Align.Center)
+    handle.SetCursorFromName("ns-resize")
+    handle.SetTooltipText(i18n.TrIn("singularity-notes", "Drag to make the drawing space taller or shorter"))
+    const drag = sit.NewGestureDrag()
+    const owner6 = made.Clone()
+    discard drag.OnDragBegin(fn(valueValue f64, valueValue2 f64) void capture($owner6) {
+        owner6.SetDragStartH(owner6.Surface().Doc().Height())
+    })
+    const owner7 = made.Clone()
+    discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($owner7) {
+        owner7.Surface().Doc().SetHeight(values.IntOfF64(numeric.Clamp(f64.From(owner7.DragStartH()) + dy, 80.0, 4000.0)))
+        owner7.Surface().base.SetSizeRequest(-1, owner7.Surface().Doc().Height())
+    })
+    const owner8 = made.Clone()
+    discard drag.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner8) {
+        owner8.SetDirty(true)
+        owner8.ScheduleCommit()
+    })
+    handle.AddController(drag)
+    made.base.base().Append(handle)
+    const owner9 = made.Clone()
+    discard made.base.base().OnDestroy(fn() void capture($owner9) {
+        if owner9.CommitSource() != 0 {
+            discard sit.RemoveSource(owner9.CommitSource())
+            owner9.SetCommitSource(0)
+            owner9.Commit()
+        }
+    })
+    made
+}
+
+fn InkObjectCreateNew(notesDir String, noteId String, width i32) Result<Block, values.Fault> {
+    const doc = NewInkDoc()
+    doc.SetWidth(width)
+    doc.SetHeight(240)
+    const path = AttachmentsNewPath(notesDir, noteId, "ink-", "svg")
+    const done = doc.Save(path) else fault { return .Err(fault) }
+    discard done
+    return .Ok(RichTextImageBlock(i18n.TrIn("singularity-notes", "Drawing"), AttachmentsRelative(noteId, path), 0))
+}
+
+struct equationObjectData {
+    made bool
+}
+
+struct EquationObject implements cells.Handle<EquationObject> {
+    base ImageObject
+    cell cells.Cell<equationObjectData>
+
+    fn Clone(self) EquationObject { EquationObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other EquationObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Latex(self) String {
+        const eq = EquationFilesLoad(self.base.base.Resolve(self.base.Block().Image()), self.base.Block().Alt())
+        return eq.Latex() if eq.Latex() != "" else self.base.Block().Alt()
+    }
+
+    fn BuildMenu(self, m sinty.ContextMenu) void {
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Edit Equation"), "document-edit-symbolic", fn() void capture($owner) {
+            owner.Edit()
+        })
+        const owner2 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Solve with Math Assistant"), "applications-science-symbolic", fn() void capture($owner2) {
+            if !owner2.base.base.Editor().IsNull() {
+                MathAssistantOpen(owner2.base.base.Editor(), owner2.Latex())
+            }
+        })
+        const owner3 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Copy Equation"), "edit-copy-symbolic", fn() void capture($owner3) {
+            const eq = EquationFilesLoad(owner3.base.base.Resolve(owner3.base.Block().Image()), owner3.base.Block().Alt())
+            discard owner3.base.base.base().GetClipboard().SetContent(eq.ContentProvider())
+            owner3.base.base.EmitStatus(i18n.TrIn("singularity-notes", "Equation copied"))
+        })
+        m.AddSeparator()
+        const owner4 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Remove Equation"), "edit-delete-symbolic", fn() void capture($owner4) {
+            owner4.base.base.EmitRemoveRequested()
+        })
+    }
+
+    fn Edit(self) void {
+        if self.base.base.Editor().IsNull() return
+        const eq = EquationFilesLoad(self.base.base.Resolve(self.base.Block().Image()), self.base.Block().Alt())
+        const eq2 = eq.Clone()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($eq2, $owner) {
+            const outcome = EquationFilesEditAndSave(eq2, owner.base.base.Editor().NotesDir(), owner.base.base.Editor().NoteId(), windowOf(owner.base.base.base()))
+            const rel = cells.CopyOption(outcome)
+            if rel.IsNone() {
+                if EquationFilesLastError() != "" {
+                    owner.base.base.EmitStatus(EquationFilesLastError())
+                }
+                return
+            }
+            owner.base.Block().SetImage(cells.OrEmpty(rel))
+            owner.base.Block().SetAlt(eq2.Latex() if eq2.Latex() != "" else eq2.Speech())
+            owner.base.base.EmitChanged()
+            if !owner.base.base.Editor().IsNull() {
+                owner.base.base.Editor().EmitChanged()
+            }
+        })
+    }
+
+    fn ToBlock(self) Block {
+        const b = RichTextImageBlock(self.base.Block().Alt(), self.base.Block().Image(), self.base.Block().Width())
+        b.SetAnchor(self.base.Block().Anchor())
+        return b
+    }
+}
+
+fn NoEquationObject() EquationObject { EquationObject { base = NoImageObject() cell = cells.NullCell<equationObjectData>() } }
+
+fn equationObjectFields() equationObjectData {
+
+    equationObjectData {
+        made = true
+    }
+}
+
+fn freshEquationObject() EquationObject {
+    const cell0 = cells.NewCell(imageObjectFields())
+    const cell1 = cells.NewCell(equationObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    EquationObject { base = ImageObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .EquationObject(equationObjectCells { cell0 = cell0.Clone() cell1 = cell1.Clone() }) } cell = cell0 } cell = cell1 }
+}
+
+fn NewEquationObject(block Block) EquationObject {
+    const made = freshEquationObject()
+    const block2 = block.Clone()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.base.SetEditor(NoteObjectBuilding())
+    made.base.base.base().AddCssClass("notes-object")
+    made.base.base.base().SetMarginTop(4)
+    made.base.base.base().SetMarginBottom(4)
+    made.base.SetBlock(block2.Clone())
+    made.base.base.base().AddCssClass("notes-image-object")
+    made.base.SetOverlay(sit.NewOverlay())
+    made.base.SetPicture(sit.NewPicture())
+    made.base.Picture().SetCanShrink(true)
+    made.base.Picture().SetContentFit(sit.ContentFit.Contain)
+    made.base.Picture().AddCssClass("notes-image")
+    made.base.Picture().SetAlternativeText(block2.Alt())
+    made.base.Overlay().SetChild(made.base.Picture())
+    const handle = sit.NewBox(sit.Orientation.Horizontal, 0)
+    handle.AddCssClass("notes-resize-handle")
+    handle.SetSizeRequest(14, 14)
+    handle.SetHalign(sit.Align.End)
+    handle.SetValign(sit.Align.End)
+    handle.SetCursorFromName("se-resize")
+    handle.SetTooltipText(i18n.TrIn("singularity-notes", "Drag to resize"))
+    const drag = sit.NewGestureDrag()
+    const owner = made.base.Clone()
+    discard drag.OnDragBegin(fn(valueValue f64, valueValue2 f64) void capture($owner) {
+        owner.SetDragStartW(owner.CurrentWidth())
+    })
+    const block22 = block2.Clone()
+    const owner2 = made.base.Clone()
+    discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($block22, $owner2) {
+        block22.SetWidth(values.IntOfF64(numeric.Clamp(f64.From(owner2.DragStartW()) + dx, 48.0, f64.From(owner2.base.AvailableWidth()))))
+        owner2.ApplySize()
+    })
+    const owner3 = made.base.Clone()
+    discard drag.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner3) {
+        owner3.base.EmitChanged()
+    })
+    handle.AddController(drag)
+    made.base.Overlay().AddOverlay(handle)
+    made.base.base.base().Append(made.base.Overlay())
+    made.base.LoadFile()
+    const owner4 = made.base.Clone()
+    MenusOnSecondary(made.base.Picture().AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner4) {
+        owner4.BuildMenu(m)
+    }))
+    made.base.base.base().AddCssClass("notes-equation")
+    const click = sit.NewGestureClick()
+    const owner5 = made.Clone()
+    discard click.OnPressed(fn(n i32, valueValue f64, valueValue2 f64) void capture($owner5) {
+        if n == 2 {
+            owner5.Edit()
+        }
+    })
+    made.base.base.base().AddController(click)
+    const eq = EquationFilesLoad(made.base.base.Resolve(block.Image()), block.Alt())
+    made.base.base.base().SetTooltipText(i18n.TrIn("singularity-notes", "Double-click to edit the equation"))
+    made.base.base.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(eq.Speech() if eq.Speech() != "" else block.Alt()))
+    made
+}

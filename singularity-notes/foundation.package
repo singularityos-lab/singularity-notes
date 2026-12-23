@@ -1,0 +1,8 @@
+format foundation.package/v1
+name singularity-notes
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+dependency notes 0.1.0 path ../notes

@@ -1,0 +1,995 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct closureData {
+    run fn() void
+}
+
+struct Closure implements cells.Handle<Closure> {
+    cell cells.Cell<closureData>
+
+    fn Clone(self) Closure { Closure { cell = self.cell.Clone() } }
+
+    fn Same(self, other Closure) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data closureData) void { runClosure(data.run) }) }
+}
+
+fn NoClosure() Closure { Closure { cell = cells.NullCell<closureData>() } }
+
+fn NewClosure($run fn() void) Closure { Closure { cell = cells.NewCell<closureData>(closureData { run = run }) } }
+
+fn runClosure(call fn() void) void { call() }
+
+struct taskBridgeData {
+    made bool
+}
+
+struct TaskBridge implements cells.Handle<TaskBridge> {
+    cell cells.Cell<taskBridgeData>
+
+    fn Clone(self) TaskBridge { TaskBridge { cell = self.cell.Clone() } }
+
+    fn Same(self, other TaskBridge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTaskBridge() TaskBridge { TaskBridge { cell = cells.NullCell<taskBridgeData>() } }
+
+fn taskBridgeFields() taskBridgeData {
+
+    taskBridgeData {
+        made = true
+    }
+}
+
+fn freshTaskBridge() TaskBridge {
+
+    TaskBridge { cell = cells.NewCell(taskBridgeFields()) }
+}
+
+fn NewTaskBridge() TaskBridge {
+    const made = freshTaskBridge()
+    made
+}
+
+fn TaskBridgeAvailable() bool {
+    return sinty.CapabilityAvailable(sinty.ContractTasks())
+}
+
+fn TaskBridgeAsk(parent Option<sit.Window>, text String, pageTitle String, uid String, done Closure) void {
+    const app = runningApplication()
+    const dialog = sinty.NewApplicationConfirmDialog(app, i18n.TrIn("singularity-notes", "Add to Tasks"), "checkbox-checked", i18n.TrIn("singularity-notes", "The task appears in Tasks with its due date and reminder."), i18n.TrIn("singularity-notes", "Add Task"), sinty.ConfirmActionStyle.Suggested)
+    setTransientFor(dialog.Dialog.Window, parent)
+    const entry = sit.NewEntry()
+    entry.SetText(text)
+    dialog.CustomArea().Append(entry)
+    const whenValue = sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([i18n.TrIn("singularity-notes", "No Due Date"), i18n.TrIn("singularity-notes", "Today"), i18n.TrIn("singularity-notes", "Tomorrow"), i18n.TrIn("singularity-notes", "This Week"), i18n.TrIn("singularity-notes", "Next Week"), i18n.TrIn("singularity-notes", "Choose a Date")])))
+    dialog.CustomArea().Append(whenValue.AsWidget())
+    const cal = sit.NewCalendar()
+    cal.SetVisible(false)
+    dialog.CustomArea().Append(cal)
+    discard whenValue.Button.OnNotify("selected", fn() void capture(cal, whenValue) {
+        cal.SetVisible(whenValue.Selected() == 5)
+    })
+    const link = sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-notes", "Mention this page in the task"))
+    link.SetActive(pageTitle != "")
+    dialog.CustomArea().Append(link)
+    discard entry.OnActivate(fn() void capture(dialog) {
+        sinty.AnswerConfirmDialog(dialog.Dialog.Window, sinty.ConfirmResponse.Primary)
+    })
+    const pageTitle2 = strings.Copy(pageTitle)
+    const done2 = done.Clone()
+    const uid2 = strings.Copy(uid)
+    discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, whenValue, cal, link, $pageTitle2, $done2, $uid2, dialog) {
+        if r.Same(sinty.ConfirmResponse.Primary) && cells.Strip(entry.GetText()) != "" {
+            const now = platform.DateTimeNowLocal()
+            var due = platform.NoDateTime()
+            const subject = whenValue.Selected()
+            if subject == 1 {
+                due = now.Clone()
+            }
+            if subject == 2 {
+                due = now.AddDays(1)
+            }
+            if subject == 3 {
+                due = now.AddDays(numeric.MaxInt(0, 5 - now.GetDayOfWeek()))
+            }
+            if subject == 4 {
+                due = now.AddDays(8 - now.GetDayOfWeek())
+            }
+            if subject == 5 {
+                const d = platform.DateTimeLocal(cal.GetYear(), cal.GetMonth() + 1, cal.GetDay(), 0, 0, 0.0)
+                due = d.Clone()
+            }
+            var title = cells.Strip(entry.GetText())
+            if link.GetActive() && pageTitle2 != "" {
+                title += " (" + pageTitle2 + ")"
+            }
+            if !due.IsNull() {
+                title += " " + due.Format("%Y-%m-%d")
+            }
+            sinty.CallCapabilityAndForget(sinty.ContractTasks(), "AddLinkedTask", appcore.SintyVariant(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(uid2), appcore.VariantString(title)]))))
+            done2.Call()
+        }
+        dialog.CloseDialog()
+    })
+    dialog.Dialog.OpenDialog()
+}
+
+struct linkedTasksData {
+    made bool
+}
+
+struct LinkedTasks implements cells.Handle<LinkedTasks> {
+    cell cells.Cell<linkedTasksData>
+
+    fn Clone(self) LinkedTasks { LinkedTasks { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkedTasks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLinkedTasks() LinkedTasks { LinkedTasks { cell = cells.NullCell<linkedTasksData>() } }
+
+fn linkedTasksFields() linkedTasksData {
+
+    linkedTasksData {
+        made = true
+    }
+}
+
+fn freshLinkedTasks() LinkedTasks {
+
+    LinkedTasks { cell = cells.NewCell(linkedTasksFields()) }
+}
+
+fn NewLinkedTasks() LinkedTasks {
+    const made = freshLinkedTasks()
+    made
+}
+
+fn LinkedTasksTagPrefix() String { "task-" }
+
+@threadlocal
+var linkedTasksCheckLineKept platform.Regex = platform.NoRegex()
+
+fn LinkedTasksCheckLine() platform.Regex { linkedTasksCheckLineKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetLinkedTasksCheckLine(fresh platform.Regex) void {
+    linkedTasksCheckLineKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var linkedTasksTaskTagKept platform.Regex = platform.NoRegex()
+
+fn LinkedTasksTaskTag() platform.Regex { linkedTasksTaskTagKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetLinkedTasksTaskTag(fresh platform.Regex) void {
+    linkedTasksTaskTagKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn LinkedTasksEnsure() void {
+    if !LinkedTasksCheckLine().IsNull() return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("^\\s*[-*] \\[([ xX])\\] ", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetLinkedTasksCheckLine(got.Clone())
+        const got2 = platform.NewRegex("\\[!task-([0-9a-f-]{8,})\\]", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetLinkedTasksTaskTag(got2.Clone())
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                values.Warn("Linked tasks: " + e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn LinkedTasksStates(body String) cells.Map<String, bool> {
+    LinkedTasksEnsure()
+    const result = cells.TextMap<bool>(fn(value bool) bool { value })
+    if LinkedTasksCheckLine().IsNull() || !strings.Contains(body, "[!task-") return result
+    for line in cells.Split(body, "\n", 0).Items() {
+        var cm = platform.NoMatchInfo()
+        var tm = platform.NoMatchInfo()
+        const found = LinkedTasksCheckLine().Match(line)
+        cm = found.Clone()
+        if !found.Matches() continue
+        const found2 = LinkedTasksTaskTag().Match(line)
+        tm = found2.Clone()
+        if !found2.Matches() continue
+        result.Set(cells.OrEmpty(tm.Fetch(1)), !cells.IsText(cm.Fetch(1), " "))
+    }
+    return result
+}
+
+fn LinkedTasksPush(oldBody Option<String>, newBody String) void {
+    if !strings.Contains(newBody, "[!task-") return
+    const before = LinkedTasksStates(cells.Or(oldBody, ""))
+    const table = LinkedTasksStates(newBody)
+    for key in table.Keys().Items() {
+        const entry = table.At(key)
+        if before.Has(key) && values.ValueOr<bool>(before.Get(key), false) == entry continue
+        if !before.Has(key) && !entry continue
+        sinty.CallCapabilityAndForget(sinty.ContractTasks(), "SetCompleted", appcore.SintyVariant(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(key), appcore.VariantBoolean(entry)]))))
+    }
+}
+
+fn LinkedTasksApply(body String, done cells.Map<String, bool>) String {
+    LinkedTasksEnsure()
+    if LinkedTasksCheckLine().IsNull() || !strings.Contains(body, "[!task-") return strings.Copy(body)
+    const lines = cells.Split(body, "\n", 0)
+    var changed = false
+    for i in range(0, lines.Size(), 1) {
+        var cm = platform.NoMatchInfo()
+        var tm = platform.NoMatchInfo()
+        const found = LinkedTasksCheckLine().Match(lines.At(i))
+        cm = found.Clone()
+        if !found.Matches() continue
+        const found2 = LinkedTasksTaskTag().Match(lines.At(i))
+        tm = found2.Clone()
+        if !found2.Matches() continue
+        const uid = tm.Fetch(1)
+        if !done.Has(cells.OrEmpty(uid)) continue
+        const isDone = !cells.IsText(cm.Fetch(1), " ")
+        if isDone == values.ValueOr<bool>(done.Get(cells.OrEmpty(uid)), false) continue
+        var start = 0
+        var end = 0
+        discard cm.FetchPos(1, &start, &end)
+        lines.Set(i, cells.Substring(lines.At(i), 0, start) + ("x" if values.ValueOr<bool>(done.Get(cells.OrEmpty(uid)), false) else " ") + cells.Substring(lines.At(i), end, -1))
+        changed = true
+    }
+    return cells.Join("\n", lines) if changed else strings.Copy(body)
+}
+
+fn LinkedTasksSyncFromTasks(store sinty.NoteStore) void {
+    if !TaskBridgeAvailable() return
+    const uids = cells.TextSet()
+    for n in allNotes(store).Items() {
+        if strings.Contains(n.Body(), "[!task-") {
+            values.AddKeys(uids, LinkedTasksStates(n.Body()).Keys())
+        }
+    }
+    if uids.Size() == 0 return
+    const done = cells.TextMap<bool>(fn(value bool) bool { value })
+    var failure Option<values.Fault> = .None
+    while true {
+        const reply = appcore.CallCapability(sinty.ContractTasks(), "GetStates", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantStrv(uids.Keys())]))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const iter = appcore.NewVariantIter(reply.GetChildValue(0))
+        var uid Option<String> = .None
+        var completed = false
+        while true {
+            const entry = iter.NextValue()
+            if !entry.IsNull() {
+                uid = .Some(entry.GetChildValue(0).GetString())
+                completed = entry.GetChildValue(1).GetBoolean()
+            }
+            if !(!entry.IsNull()) break
+            done.Set(cells.OrEmpty(uid), completed)
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn("Linked tasks: " + e.Message)
+            return
+        }
+        None: {}
+    }
+    if done.Size() == 0 return
+    for n2 in allNotes(store).Items() {
+        if !strings.Contains(n2.Body(), "[!task-") continue
+        const updated = LinkedTasksApply(n2.Body(), done)
+        if updated == n2.Body() continue
+        const copy = n2.Copy()
+        copy.SetBody(updated)
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = saveNote(store, copy, false) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.Warn("Linked tasks: " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+struct applyData {
+    run fn(String, bool) void
+}
+
+struct Apply implements cells.Handle<Apply> {
+    cell cells.Cell<applyData>
+
+    fn Clone(self) Apply { Apply { cell = self.cell.Clone() } }
+
+    fn Same(self, other Apply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, text String, replaceValue bool) void { self.cell.With(fn(data applyData) void capture(text, replaceValue) { runApply(data.run, text, replaceValue) }) }
+}
+
+fn NoApply() Apply { Apply { cell = cells.NullCell<applyData>() } }
+
+fn NewApply($run fn(String, bool) void) Apply { Apply { cell = cells.NewCell<applyData>(applyData { run = run }) } }
+
+fn runApply(call fn(String, bool) void, text String, replaceValue bool) void { call(text, replaceValue) }
+
+struct translateBridgeRunnerData {
+    run fn() void
+}
+
+struct TranslateBridgeRunner implements cells.Handle<TranslateBridgeRunner> {
+    cell cells.Cell<translateBridgeRunnerData>
+
+    fn Clone(self) TranslateBridgeRunner { TranslateBridgeRunner { cell = self.cell.Clone() } }
+
+    fn Same(self, other TranslateBridgeRunner) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data translateBridgeRunnerData) void { runTranslateBridgeRunner(data.run) }) }
+}
+
+fn NoTranslateBridgeRunner() TranslateBridgeRunner { TranslateBridgeRunner { cell = cells.NullCell<translateBridgeRunnerData>() } }
+
+fn NewTranslateBridgeRunner($run fn() void) TranslateBridgeRunner { TranslateBridgeRunner { cell = cells.NewCell<translateBridgeRunnerData>(translateBridgeRunnerData { run = run }) } }
+
+fn runTranslateBridgeRunner(call fn() void) void { call() }
+
+struct translateBridgeData {
+    made bool
+}
+
+struct TranslateBridge implements cells.Handle<TranslateBridge> {
+    cell cells.Cell<translateBridgeData>
+
+    fn Clone(self) TranslateBridge { TranslateBridge { cell = self.cell.Clone() } }
+
+    fn Same(self, other TranslateBridge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTranslateBridge() TranslateBridge { TranslateBridge { cell = cells.NullCell<translateBridgeData>() } }
+
+fn translateBridgeFields() translateBridgeData {
+
+    translateBridgeData {
+        made = true
+    }
+}
+
+fn freshTranslateBridge() TranslateBridge {
+
+    TranslateBridge { cell = cells.NewCell(translateBridgeFields()) }
+}
+
+fn NewTranslateBridge() TranslateBridge {
+    const made = freshTranslateBridge()
+    made
+}
+
+fn TranslateBridgeOpen(parent Option<sit.Window>, text String, apply Apply) void {
+    const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dialog.Window.SetTitle(i18n.TrIn("singularity-notes", "Translate"))
+    dialog.Window.SetDefaultSize(560, 460)
+    setTransientFor(dialog.Window, parent)
+    const box = sit.NewBox(sit.Orientation.Vertical, 10)
+    box.SetMarginStart(20)
+    box.SetMarginEnd(20)
+    box.SetMarginBottom(20)
+    const source = sit.NewLabel(text)
+    source.SetWrap(true)
+    source.SetXalign(0)
+    source.AddCssClass("dim-label")
+    source.SetMaxWidthChars(60)
+    box.Append(source)
+    const langs = sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([i18n.TrIn("singularity-notes", "Default Language"), "English", "Italiano", "Deutsch", "Français", "Español", "Português", "Nederlands", "Polski", "Русский", "日本語", "中文"])))
+    const codes = cells.TextsOf(["", "en", "it", "de", "fr", "es", "pt", "nl", "pl", "ru", "ja", "zh"])
+    box.Append(langs.AsWidget())
+    const result = sit.NewLabel(i18n.TrIn("singularity-notes", "Translating…"))
+    result.SetWrap(true)
+    result.SetXalign(0)
+    result.SetYalign(0)
+    result.SetSelectable(true)
+    result.SetVexpand(true)
+    result.AddCssClass("notes-translation")
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(result)
+    box.Append(scroll)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    buttons.Append(dialog.AddCancelButton(i18n.TrIn("singularity-notes", "Close")))
+    const insert = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Insert Below"))
+    insert.SetSensitive(false)
+    const replaceValue = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Replace"))
+    replaceValue.AddCssClass("suggested-action")
+    replaceValue.SetSensitive(false)
+    buttons.Append(insert)
+    buttons.Append(replaceValue)
+    box.Append(buttons)
+    dialog.Content.Append(box)
+    const translated = values.NewTextVar("")
+    const text3 = strings.Copy(text)
+    const codes3 = codes.Clone()
+    const translated3 = translated.Clone()
+    const run = NewTranslateBridgeRunner(fn() void capture(result, insert, replaceValue, $text3, $codes3, langs, $translated3) {
+        result.SetLabel(i18n.TrIn("singularity-notes", "Translating…"))
+        insert.SetSensitive(false)
+        replaceValue.SetSensitive(false)
+        const text2 = strings.Copy(text3)
+        const codes2 = codes3.Clone()
+        const translated2 = translated3.Clone()
+        fibers.Start(fn() void capture($text2, $codes2, langs, $translated2, result, insert, replaceValue) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const outcome = TranslateBridgeTranslate(text2, codes2.At(values.IntOfU32(langs.Selected())))
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                translated2.Set(strings.Copy(got))
+                result.SetLabel(translated2.Get())
+                insert.SetSensitive(translated2.Get() != "")
+                replaceValue.SetSensitive(translated2.Get() != "")
+                break
+            }
+            match failure {
+                Some(e): {
+                    result.SetLabel(i18n.Fill1(i18n.TrIn("singularity-notes", "Translation is not available: %s"), e.Message))
+                }
+                None: {}
+            }
+        })
+    })
+    const run2 = run.Clone()
+    discard langs.Button.OnNotify("selected", fn() void capture($run2) {
+        run2.Call()
+    })
+    const translated4 = translated.Clone()
+    const apply2 = apply.Clone()
+    discard insert.OnClicked(fn() void capture($translated4, $apply2, dialog) {
+        apply2.Call(translated4.Get(), false)
+        dialog.CloseDialog()
+    })
+    const translated5 = translated.Clone()
+    const apply3 = apply.Clone()
+    discard replaceValue.OnClicked(fn() void capture($translated5, $apply3, dialog) {
+        apply3.Call(translated5.Get(), true)
+        dialog.CloseDialog()
+    })
+    dialog.OpenDialog()
+    run.Call()
+}
+
+fn TranslateBridgeTranslate(text String, target String) Result<String, values.Fault> {
+    const link = appcore.SessionLink() else fault { return .Err(fault) }
+    var to = strings.Copy(target)
+    if to == "" {
+        const found = askTranslator(link, "DefaultTarget", appcore.VariantTuple(appcore.VariantsOf([])), "(s)") else fault { return .Err(fault) }
+        to = found.GetChildValue(0).GetString()
+    }
+    const args = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(text), appcore.VariantString(""), appcore.VariantString(to)]))
+    const answer = askTranslator(link, "Translate", args, "(sss)") else fault { return .Err(fault) }
+    .Ok(answer.GetChildValue(0).GetString())
+}
+
+fn askTranslator(link appcore.BusLink, method String, args appcore.Variant, reply String) Result<appcore.Variant, values.Fault> {
+    link.Call("dev.sinty.TranslateService", "/dev/sinty/TranslateService", "dev.sinty.TranslateService", method, args, reply, -1)
+}
+
+struct speechData {
+    process streams.Subprocess
+    cancel streams.Cancellable
+}
+
+struct Speech implements cells.Handle<Speech> {
+    cell cells.Cell<speechData>
+
+    fn Clone(self) Speech { Speech { cell = self.cell.Clone() } }
+
+    fn Same(self, other Speech) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Process(self) streams.Subprocess { cells.Read(self.cell, fn(data speechData) streams.Subprocess { data.process.Clone() }) }
+
+    fn SetProcess(self, value streams.Subprocess) void { self.cell.Edit(fn(&data speechData) void capture(value) { data.process = value.Clone() }) }
+
+    fn Cancel(self) streams.Cancellable { cells.Read(self.cell, fn(data speechData) streams.Cancellable { data.cancel.Clone() }) }
+
+    fn SetCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data speechData) void capture(value) { data.cancel = value.Clone() }) }
+
+    fn Say(self, text String, rate i32) bool {
+        const prog = SpeechProgram()
+        if prog.IsNone() return false
+        var argv = cells.TextsOf([cells.OrEmpty(prog)])
+        const name = values.BaseName(cells.OrEmpty(prog))
+        if name == "spd-say" {
+            argv.Add("--wait")
+            argv.Add("-r")
+            argv.Add(format.I32(rate))
+        } else {
+            if strings.StartsWith(name, "espeak") {
+                argv.Add("-s")
+                argv.Add(format.I32(175 + rate))
+            }
+        }
+        argv.Add(strings.Copy(text))
+        self.SetCancel(streams.NewCancellable())
+        var left Option<values.Fault> = .None
+        while true {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = streams.NewSubprocess(argv, 8 | 32) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.SetProcess(got.Clone())
+                const got2 = self.Process().Wait(self.Cancel()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const result = self.Process().Successful()
+                self.SetProcess(streams.NoSubprocess())
+                return result
+            }
+            match failure {
+                Some(e): {
+                    const result = false
+                    self.SetProcess(streams.NoSubprocess())
+                    return result
+                }
+                None: {}
+            }
+            break
+        }
+        false
+    }
+
+    fn Stop(self) void {
+        if !self.Cancel().IsNull() {
+            self.Cancel().Cancel()
+        }
+        if !self.Process().IsNull() {
+            self.Process().ForceExit()
+        }
+        self.SetProcess(streams.NoSubprocess())
+    }
+}
+
+fn NoSpeech() Speech { Speech { cell = cells.NullCell<speechData>() } }
+
+fn speechFields() speechData {
+
+    speechData {
+        process = streams.NoSubprocess()
+        cancel = streams.NoCancellable()
+    }
+}
+
+fn freshSpeech() Speech {
+
+    Speech { cell = cells.NewCell(speechFields()) }
+}
+
+fn NewSpeech() Speech {
+    const made = freshSpeech()
+    made
+}
+
+fn SpeechAvailable() bool { SpeechProgram().IsSome() }
+
+fn SpeechProgram() Option<String> {
+    const over = values.EnvironmentText("NOTES_SPEECH")
+    if !over.IsNone() && !cells.IsText(over, "") return over
+    for p in cells.TextsOf(["spd-say", "espeak-ng", "espeak"]).Items() {
+        const found = programInPath(p)
+        if !found.IsNone() return cells.CopyOption(found)
+    }
+    return .None
+}
+
+struct immersiveReaderData {
+    viewValue Option<sit.TextView>
+    buffer Option<sit.TextBuffer>
+    tagFocus Option<sit.TextTag>
+    starts cells.List<i32>
+    ends cells.List<i32>
+    current i32
+    reading bool
+    speech Speech
+    play Option<sit.Button>
+    size i32
+    theme String
+    rate i32
+    sizeProvider Option<sit.CssProvider>
+}
+
+struct ImmersiveReader implements cells.Handle<ImmersiveReader> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<immersiveReaderData>
+
+    fn Clone(self) ImmersiveReader { ImmersiveReader { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ImmersiveReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn View(self) sit.TextView { cells.Read(self.cell, fn(data immersiveReaderData) sit.TextView { values.Must(data.viewValue) }) }
+
+    fn SetView(self, value sit.TextView) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.viewValue = .Some(value) }) }
+
+    fn Buffer(self) sit.TextBuffer { cells.Read(self.cell, fn(data immersiveReaderData) sit.TextBuffer { values.Must(data.buffer) }) }
+
+    fn SetBuffer(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.buffer = .Some(value) }) }
+
+    fn TagFocus(self) sit.TextTag { cells.Read(self.cell, fn(data immersiveReaderData) sit.TextTag { values.Must(data.tagFocus) }) }
+
+    fn SetTagFocus(self, value sit.TextTag) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.tagFocus = .Some(value) }) }
+
+    fn Starts(self) cells.List<i32> { cells.Read(self.cell, fn(data immersiveReaderData) cells.List<i32> { data.starts.Clone() }) }
+
+    fn SetStarts(self, value cells.List<i32>) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.starts = value.Clone() }) }
+
+    fn Ends(self) cells.List<i32> { cells.Read(self.cell, fn(data immersiveReaderData) cells.List<i32> { data.ends.Clone() }) }
+
+    fn SetEnds(self, value cells.List<i32>) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.ends = value.Clone() }) }
+
+    fn Current(self) i32 { cells.Read(self.cell, fn(data immersiveReaderData) i32 { data.current }) }
+
+    fn SetCurrent(self, value i32) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.current = value }) }
+
+    fn Reading(self) bool { cells.Read(self.cell, fn(data immersiveReaderData) bool { data.reading }) }
+
+    fn SetReading(self, value bool) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.reading = value }) }
+
+    fn Speech(self) Speech { cells.Read(self.cell, fn(data immersiveReaderData) Speech { data.speech.Clone() }) }
+
+    fn SetSpeech(self, value Speech) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.speech = value.Clone() }) }
+
+    fn Play(self) sit.Button { cells.Read(self.cell, fn(data immersiveReaderData) sit.Button { values.Must(data.play) }) }
+
+    fn SetPlay(self, value sit.Button) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.play = .Some(value) }) }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data immersiveReaderData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.size = value }) }
+
+    fn Theme(self) String { cells.Read(self.cell, fn(data immersiveReaderData) String { strings.Copy(data.theme) }) }
+
+    fn SetTheme(self, value String) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.theme = strings.Copy(value) }) }
+
+    fn Rate(self) i32 { cells.Read(self.cell, fn(data immersiveReaderData) i32 { data.rate }) }
+
+    fn SetRate(self, value i32) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.rate = value }) }
+
+    fn SizeProvider(self) sit.CssProvider { cells.Read(self.cell, fn(data immersiveReaderData) sit.CssProvider { values.Must(data.sizeProvider) }) }
+
+    fn SetSizeProvider(self, value sit.CssProvider) void { self.cell.Edit(fn(&data immersiveReaderData) void capture(value) { data.sizeProvider = .Some(value) }) }
+
+    fn SplitSentences(self) void {
+        const s = sit.TextBufferIterAtOffset(self.Buffer(), 0)
+        const e = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        const all = boundedText(self.Buffer(), s, e)
+        var i = 0
+        var c u32 = 0
+        var chars = 0
+        var sentenceStartChars = 0
+        while cells.NextChar(all, &i, &c) {
+            chars += 1
+            if c == 46 || c == 33 || c == 63 || c == 10 || c == 59 {
+                if chars - sentenceStartChars > 1 {
+                    self.Starts().Add(sentenceStartChars)
+                    self.Ends().Add(chars)
+                }
+                sentenceStartChars = chars
+            }
+        }
+        if chars - sentenceStartChars > 1 {
+            self.Starts().Add(sentenceStartChars)
+            self.Ends().Add(chars)
+        }
+    }
+
+    fn ApplySize(self, s i32) void {
+        self.SetSize(numeric.ClampInt(s, 14, 48))
+        self.SizeProvider().LoadFromString("textview.notes-reader-text { font-size: " + format.I32(self.Size()) + "px; }")
+    }
+
+    fn ApplyTheme(self, t String) void {
+        self.SetTheme(strings.Copy(t))
+        for x in cells.TextsOf(["light", "sepia", "dark"]).Items() {
+            self.View().RemoveCssClass("notes-reader-" + x)
+        }
+        self.View().AddCssClass("notes-reader-" + t)
+    }
+
+    fn FocusSentence(self, i i32) void {
+        if i < 0 || i >= self.Starts().Size() return
+        self.SetCurrent(i)
+        var s = sit.TextBufferIterAtOffset(self.Buffer(), 0)
+        var e = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagFocus(), s, e)
+        s = sit.TextBufferIterAtOffset(self.Buffer(), self.Starts().At(i))
+        e = sit.TextBufferIterAtOffset(self.Buffer(), self.Ends().At(i))
+        sit.TextBufferApplyTag(self.Buffer(), self.TagFocus(), s, e)
+        discard self.View().ScrollToIter(s, 0.2, true, 0.0, 0.4)
+    }
+
+    fn Step(self, d i32) void {
+        const was = self.Reading()
+        if was {
+            self.SetReading(false)
+            self.Speech().Stop()
+        }
+        self.FocusSentence(numeric.ClampInt(self.Current() + d, 0, self.Starts().Size() - 1))
+        if was {
+            self.SetReading(true)
+            self.ReadFrom(self.Current())
+        }
+    }
+
+    fn Toggle(self) void {
+        if self.Reading() {
+            self.SetReading(false)
+            self.Speech().Stop()
+            self.Play().SetIconName("media-playback-start-symbolic")
+            return
+        }
+        self.SetReading(true)
+        self.Play().SetIconName("media-playback-pause-symbolic")
+        self.ReadFrom(0 if self.Current() < 0 else self.Current())
+    }
+
+    fn ReadFrom(self, i i32) void {
+        if !self.Reading() || i >= self.Starts().Size() {
+            self.SetReading(false)
+            self.Play().SetIconName("media-playback-start-symbolic")
+            return
+        }
+        self.FocusSentence(i)
+        const s = sit.TextBufferIterAtOffset(self.Buffer(), self.Starts().At(i))
+        const e = sit.TextBufferIterAtOffset(self.Buffer(), self.Ends().At(i))
+        const text = cells.Strip(boundedText(self.Buffer(), s, e))
+        const owner = self.Clone()
+        const text2 = strings.Copy(text)
+        fibers.Start(fn() void capture($owner, $text2, i) {
+            const outcome = owner.Speech().Say(text2, owner.Rate())
+            discard outcome
+            if owner.Reading() && owner.Current() == i {
+                owner.ReadFrom(i + 1)
+            }
+        })
+    }
+}
+
+fn NoImmersiveReader() ImmersiveReader { ImmersiveReader { native = .None cell = cells.NullCell<immersiveReaderData>() } }
+
+fn immersiveReaderFields() immersiveReaderData {
+
+    immersiveReaderData {
+        viewValue = .None
+        buffer = .None
+        tagFocus = .None
+        starts = cells.Ints()
+        ends = cells.Ints()
+        current = -1
+        reading = false
+        speech = NewSpeech()
+        play = .None
+        size = 22
+        theme = "light"
+        rate = 0
+        sizeProvider = .Some(sit.NewCssProvider())
+    }
+}
+
+fn freshImmersiveReader() ImmersiveReader {
+    const base = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    ImmersiveReader { native = .Some(base) cell = cells.NewCell(immersiveReaderFields()) }
+}
+
+fn NewImmersiveReader(owner Option<sit.Window>, title String, text String) ImmersiveReader {
+    const made = freshImmersiveReader()
+    setTransientFor(made.base().Window, owner)
+    made.base().Window.SetTitle(i18n.TrIn("singularity-notes", "Immersive Reader"))
+    made.base().Window.SetDefaultSize(900, 680)
+    made.base().Window.AddCssClass("notes-reader")
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.SetMarginStart(20)
+    box.SetMarginEnd(20)
+    box.SetMarginBottom(16)
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 6)
+    made.SetPlay(sit.NewButtonFromIconName("media-playback-start-symbolic"))
+    made.Play().SetTooltipText(i18n.TrIn("singularity-notes", "Read Aloud") if SpeechAvailable() else i18n.TrIn("singularity-notes", "Install a speech synthesizer such as espeak-ng to read aloud"))
+    made.Play().SetSensitive(SpeechAvailable())
+    const owner2 = made.Clone()
+    discard made.Play().OnClicked(fn() void capture($owner2) {
+        owner2.Toggle()
+    })
+    bar.Append(made.Play())
+    const prev = sit.NewButtonFromIconName("media-skip-backward-symbolic")
+    prev.SetTooltipText(i18n.TrIn("singularity-notes", "Previous Sentence"))
+    const owner3 = made.Clone()
+    discard prev.OnClicked(fn() void capture($owner3) {
+        owner3.Step(-1)
+    })
+    bar.Append(prev)
+    const next = sit.NewButtonFromIconName("media-skip-forward-symbolic")
+    next.SetTooltipText(i18n.TrIn("singularity-notes", "Next Sentence"))
+    const owner4 = made.Clone()
+    discard next.OnClicked(fn() void capture($owner4) {
+        owner4.Step(1)
+    })
+    bar.Append(next)
+    const slower = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Slower"))
+    const owner5 = made.Clone()
+    discard slower.OnClicked(fn() void capture($owner5) {
+        owner5.SetRate(numeric.MaxInt(-60, owner5.Rate() - 20))
+    })
+    bar.Append(slower)
+    const faster = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Faster"))
+    const owner6 = made.Clone()
+    discard faster.OnClicked(fn() void capture($owner6) {
+        owner6.SetRate(numeric.MinInt(60, owner6.Rate() + 20))
+    })
+    bar.Append(faster)
+    const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+    spacer.SetHexpand(true)
+    bar.Append(spacer)
+    const smaller = sit.NewButtonFromIconName("zoom-out-symbolic")
+    smaller.SetTooltipText(i18n.TrIn("singularity-notes", "Smaller Text"))
+    const owner7 = made.Clone()
+    discard smaller.OnClicked(fn() void capture($owner7) {
+        owner7.ApplySize(owner7.Size() - 2)
+    })
+    bar.Append(smaller)
+    const bigger = sit.NewButtonFromIconName("zoom-in-symbolic")
+    bigger.SetTooltipText(i18n.TrIn("singularity-notes", "Larger Text"))
+    const owner8 = made.Clone()
+    discard bigger.OnClicked(fn() void capture($owner8) {
+        owner8.ApplySize(owner8.Size() + 2)
+    })
+    bar.Append(bigger)
+    const themes = sinty.NewBubbleSwitcher()
+    themes.AddOption("light", i18n.TrIn("singularity-notes", "Light"))
+    themes.AddOption("sepia", i18n.TrIn("singularity-notes", "Sepia"))
+    themes.AddOption("dark", i18n.TrIn("singularity-notes", "Dark"))
+    const owner9 = made.Clone()
+    discard themes.OnSelected(fn(t String) void capture($owner9) {
+        owner9.ApplyTheme(t)
+    })
+    bar.Append(themes.Root)
+    box.Append(bar)
+    made.SetBuffer(sit.NewTextBuffer(.None))
+    const tag = made.Buffer().CreateTag("focus")
+    tag.SetRgbaProperty("background-rgba", ImmersiveReaderRgba("rgba(255,214,0,0.45)"))
+    made.SetTagFocus(tag)
+    made.SetView(sit.NewTextViewWithBuffer(made.Buffer()))
+    made.View().SetEditable(false)
+    made.View().SetCursorVisible(false)
+    made.View().SetWrapMode(sit.WrapMode.Word)
+    made.View().SetLeftMargin(60)
+    made.View().SetRightMargin(60)
+    made.View().SetTopMargin(30)
+    made.View().SetBottomMargin(60)
+    made.View().SetPixelsBelowLines(14)
+    made.View().SetPixelsInsideWrap(8)
+    made.View().AddCssClass("notes-reader-text")
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.View())
+    box.Append(scroll)
+    const close = made.base().AddCancelButton(i18n.TrIn("singularity-notes", "Close"))
+    close.SetHalign(sit.Align.End)
+    box.Append(close)
+    made.base().Content.Append(box)
+    var end = sit.TextBufferIterAtOffset(made.Buffer(), -1)
+    const tag2 = made.Buffer().CreateTag("title")
+    tag2.SetNumberProperty("scale", 1.5)
+    tag2.SetNumberProperty("weight", 700.0)
+    const titleTag = tag2
+    const offset = sit.TextIterOffset(end)
+    const inserted = title + "\n"
+    sit.TextBufferInsertAt(made.Buffer(), end, inserted)
+    sit.TextBufferApplyTag(made.Buffer(), titleTag, sit.TextBufferIterAtOffset(made.Buffer(), offset), sit.TextBufferIterAtOffset(made.Buffer(), offset + cells.CharCount(inserted)))
+    end = sit.TextBufferIterAtOffset(made.Buffer(), offset + cells.CharCount(inserted))
+    const offset2 = sit.TextIterOffset(end)
+    const inserted2 = text
+    sit.TextBufferInsertAt(made.Buffer(), end, inserted2)
+    end = sit.TextBufferIterAtOffset(made.Buffer(), offset2 + cells.CharCount(inserted2))
+    made.SplitSentences()
+    sit.StyleContextAddProviderForDisplay(made.base().Window.GetDisplay(), made.SizeProvider(), values.UintOfI32(sit.StyleProviderPriorityUser() + 5))
+    made.ApplySize(made.Size())
+    made.ApplyTheme(made.Theme())
+    const click = sit.NewGestureClick()
+    const owner10 = made.Clone()
+    discard click.OnReleased(fn(n i32, x f64, y f64) void capture($owner10) {
+        var bx = 0
+        var by = 0
+        const found = owner10.View().WindowToBufferCoords(sit.TextWindowType.Widget, values.IntOfF64(x), values.IntOfF64(y))
+        bx = found.BufferX
+        by = found.BufferY
+        const it = sit.TextViewIterAtLocation(owner10.View(), bx, by) else { return }
+        var i = 0
+        while i < owner10.Starts().Size() {
+            if sit.TextIterOffset(it) >= owner10.Starts().At(i) && sit.TextIterOffset(it) < owner10.Ends().At(i) {
+                owner10.FocusSentence(i)
+                break
+            }
+            i += 1
+        }
+    })
+    made.View().AddController(click)
+    const owner11 = made.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner11) {
+        owner11.SetReading(false)
+        owner11.Speech().Stop()
+        return false
+    })
+    made
+}
+
+fn ImmersiveReaderRgba(s String) sit.Rgba {
+    const c = parsedColor(s)
+    return c
+}

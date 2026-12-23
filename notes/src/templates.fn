@@ -1,0 +1,192 @@
+package notes
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct pageTemplateData {
+    id String
+    name String
+    description String
+    icon String
+    body String
+    custom bool
+}
+
+struct PageTemplate implements cells.Handle<PageTemplate> {
+    cell cells.Cell<pageTemplateData>
+
+    fn Clone(self) PageTemplate { PageTemplate { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageTemplate) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data pageTemplateData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data pageTemplateData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data pageTemplateData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data pageTemplateData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data pageTemplateData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data pageTemplateData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Icon(self) String { cells.Read(self.cell, fn(data pageTemplateData) String { strings.Copy(data.icon) }) }
+
+    fn SetIcon(self, value String) void { self.cell.Edit(fn(&data pageTemplateData) void capture(value) { data.icon = strings.Copy(value) }) }
+
+    fn Body(self) String { cells.Read(self.cell, fn(data pageTemplateData) String { strings.Copy(data.body) }) }
+
+    fn SetBody(self, value String) void { self.cell.Edit(fn(&data pageTemplateData) void capture(value) { data.body = strings.Copy(value) }) }
+
+    fn Custom(self) bool { cells.Read(self.cell, fn(data pageTemplateData) bool { data.custom }) }
+
+    fn SetCustom(self, value bool) void { self.cell.Edit(fn(&data pageTemplateData) void capture(value) { data.custom = value }) }
+
+    fn Instantiate(self) String {
+        const now = platform.DateTimeNowLocal()
+        return values.Replaced(values.Replaced(values.Replaced(self.Body(), "{date}", now.Format("%x")), "{time}", now.Format("%H:%M")), "{weekday}", now.Format("%A"))
+    }
+}
+
+fn NoPageTemplate() PageTemplate { PageTemplate { cell = cells.NullCell<pageTemplateData>() } }
+
+fn pageTemplateFields() pageTemplateData {
+
+    pageTemplateData {
+        id = ""
+        name = ""
+        description = ""
+        icon = ""
+        body = ""
+        custom = false
+    }
+}
+
+fn freshPageTemplate() PageTemplate {
+
+    PageTemplate { cell = cells.NewCell(pageTemplateFields()) }
+}
+
+fn NewPageTemplate(id String, name String, description String, icon String, body String, custom bool) PageTemplate {
+    const made = freshPageTemplate()
+    made.SetIdValue(strings.Copy(id))
+    made.SetName(strings.Copy(name))
+    made.SetDescription(strings.Copy(description))
+    made.SetIcon(strings.Copy(icon))
+    made.SetBody(strings.Copy(body))
+    made.SetCustom(custom)
+    made
+}
+
+struct templatesData {
+    dir String
+}
+
+struct Templates implements cells.Handle<Templates> {
+    cell cells.Cell<templatesData>
+
+    fn Clone(self) Templates { Templates { cell = self.cell.Clone() } }
+
+    fn Same(self, other Templates) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dir(self) String { cells.Read(self.cell, fn(data templatesData) String { strings.Copy(data.dir) }) }
+
+    fn SetDir(self, value String) void { self.cell.Edit(fn(&data templatesData) void capture(value) { data.dir = strings.Copy(value) }) }
+
+    fn Builtin(self) cells.List<PageTemplate> {
+        const l = cells.Handles<PageTemplate>()
+        l.Add(NewPageTemplate("meeting", i18n.TrIn("singularity-notes", "Meeting Notes"), i18n.TrIn("singularity-notes", "Attendees, agenda, decisions and action items"), "x-office-calendar-symbolic", "# " + i18n.TrIn("singularity-notes", "Meeting") + " {date}\n## " + i18n.TrIn("singularity-notes", "Attendees") + "\n- \n## " + i18n.TrIn("singularity-notes", "Agenda") + "\n1. \n## " + i18n.TrIn("singularity-notes", "Notes") + "\n\n## " + i18n.TrIn("singularity-notes", "Action Items") + "\n- [ ] \n", false))
+        l.Add(NewPageTemplate("todo", i18n.TrIn("singularity-notes", "To-Do List"), i18n.TrIn("singularity-notes", "Tasks sorted by priority"), "checkbox-checked-symbolic", "# " + i18n.TrIn("singularity-notes", "To Do") + "\n## " + i18n.TrIn("singularity-notes", "Today") + "\n- [ ] [!priority-1] \n## " + i18n.TrIn("singularity-notes", "This Week") + "\n- [ ] \n## " + i18n.TrIn("singularity-notes", "Later") + "\n- [ ] \n", false))
+        l.Add(NewPageTemplate("project", i18n.TrIn("singularity-notes", "Project Overview"), i18n.TrIn("singularity-notes", "Goals, milestones, risks and contacts"), "notes-flag-symbolic", "# " + i18n.TrIn("singularity-notes", "Project") + "\n## " + i18n.TrIn("singularity-notes", "Goals") + "\n\n## " + i18n.TrIn("singularity-notes", "Milestones") + "\n| " + i18n.TrIn("singularity-notes", "Milestone") + " | " + i18n.TrIn("singularity-notes", "Owner") + " | " + i18n.TrIn("singularity-notes", "Due") + " |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n## " + i18n.TrIn("singularity-notes", "Risks") + "\n- [!critical] \n## " + i18n.TrIn("singularity-notes", "Contacts") + "\n- [!contact] \n", false))
+        l.Add(NewPageTemplate("lecture", i18n.TrIn("singularity-notes", "Lecture Notes"), i18n.TrIn("singularity-notes", "Cornell layout with cues and a summary"), "accessories-dictionary-symbolic", "# " + i18n.TrIn("singularity-notes", "Lecture") + " {date}\n| " + i18n.TrIn("singularity-notes", "Cues and Questions") + " | " + i18n.TrIn("singularity-notes", "Notes") + " |\n| --- | --- |\n|  |  |\n|  |  |\n|  |  |\n## " + i18n.TrIn("singularity-notes", "Summary") + "\n\n", false))
+        l.Add(NewPageTemplate("journal", i18n.TrIn("singularity-notes", "Journal"), i18n.TrIn("singularity-notes", "A page for today"), "document-edit-symbolic", "# {weekday} {date}\n## " + i18n.TrIn("singularity-notes", "Grateful For") + "\n- \n## " + i18n.TrIn("singularity-notes", "What Happened") + "\n\n## " + i18n.TrIn("singularity-notes", "Ideas") + "\n- [!idea] \n", false))
+        l.Add(NewPageTemplate("week", i18n.TrIn("singularity-notes", "Weekly Planner"), i18n.TrIn("singularity-notes", "Seven days at a glance"), "x-office-calendar-symbolic", "# " + i18n.TrIn("singularity-notes", "Week of") + " {date}\n| " + i18n.TrIn("singularity-notes", "Day") + " | " + i18n.TrIn("singularity-notes", "Plans") + " |\n| --- | --- |\n| " + i18n.TrIn("singularity-notes", "Monday") + " |  |\n| " + i18n.TrIn("singularity-notes", "Tuesday") + " |  |\n| " + i18n.TrIn("singularity-notes", "Wednesday") + " |  |\n| " + i18n.TrIn("singularity-notes", "Thursday") + " |  |\n| " + i18n.TrIn("singularity-notes", "Friday") + " |  |\n| " + i18n.TrIn("singularity-notes", "Saturday") + " |  |\n| " + i18n.TrIn("singularity-notes", "Sunday") + " |  |\n", false))
+        l.Add(NewPageTemplate("decision", i18n.TrIn("singularity-notes", "Decision"), i18n.TrIn("singularity-notes", "Options, pros and cons, outcome"), "dialog-question-symbolic", "# " + i18n.TrIn("singularity-notes", "Decision") + "\n## " + i18n.TrIn("singularity-notes", "Question") + "\n\n## " + i18n.TrIn("singularity-notes", "Options") + "\n| " + i18n.TrIn("singularity-notes", "Option") + " | " + i18n.TrIn("singularity-notes", "Pros") + " | " + i18n.TrIn("singularity-notes", "Cons") + " |\n| --- | --- | --- |\n|  |  |  |\n## " + i18n.TrIn("singularity-notes", "Outcome") + "\n[!important] \n", false))
+        l.Add(NewPageTemplate("brainstorm", i18n.TrIn("singularity-notes", "Brainstorm"), i18n.TrIn("singularity-notes", "A free-form page to place ideas anywhere"), "notes-canvas-symbolic", "# " + i18n.TrIn("singularity-notes", "Brainstorm") + "\n<!-- block x=\"40\" y=\"24\" w=\"320\" -->\n## " + i18n.TrIn("singularity-notes", "Ideas") + "\n- [!idea] \n<!-- /block -->\n<!-- block x=\"420\" y=\"24\" w=\"320\" -->\n## " + i18n.TrIn("singularity-notes", "Questions") + "\n- [!question] \n<!-- /block -->\n<!-- page layout=canvas -->", false))
+        return l
+    }
+
+    fn Custom(self) cells.List<PageTemplate> {
+        const l = cells.Handles<PageTemplate>()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(self.Dir()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = d.ReadName()
+                if !(!name.IsNone()) break
+                if !strings.EndsWith(cells.OrEmpty(name), ".md") continue
+                var text Option<String> = .None
+                const got2 = values.ReadFile(values.JoinPath([self.Dir(), cells.OrEmpty(name)])) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                text = .Some(values.TextFrom(got2, 0))
+                const id = cells.Substring(cells.OrEmpty(name), 0, cells.Length(cells.OrEmpty(name)) - 3)
+                const title = PageDocTitleOf(cells.OrEmpty(text))
+                l.Add(NewPageTemplate("custom:" + id, strings.Copy(title) if title != "" else strings.Copy(id), i18n.TrIn("singularity-notes", "Your template"), "document-new-symbolic", cells.OrEmpty(text), true))
+            }
+            if !failure.IsNone() break
+            break
+        }
+        l.Sort(fn(a PageTemplate, b PageTemplate) i32 {
+            values.Collate(a.Name(), b.Name())
+        })
+        return l
+    }
+
+    fn All(self) cells.List<PageTemplate> {
+        const l = cells.Handles<PageTemplate>()
+        l.AddAll(self.Builtin())
+        l.AddAll(self.Custom())
+        return l
+    }
+
+    fn Save(self, name String, body String) Result<bool, values.Fault> {
+        discard values.MakePrivateDirectories(self.Dir())
+        const done = values.WriteFile(values.JoinPath([self.Dir(), TagCatalogSlug(name) + ".md"]), values.OctetsOfText(body)) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Remove(self, t PageTemplate) void {
+        if !t.Custom() return
+        discard values.RemoveFile(values.JoinPath([self.Dir(), cells.Substring(t.IdValue(), 7, -1) + ".md"]))
+    }
+}
+
+fn NoTemplates() Templates { Templates { cell = cells.NullCell<templatesData>() } }
+
+fn templatesFields() templatesData {
+
+    templatesData {
+        dir = ""
+    }
+}
+
+fn freshTemplates() Templates {
+
+    Templates { cell = cells.NewCell(templatesFields()) }
+}
+
+fn NewTemplates(notesDir String) Templates {
+    const made = freshTemplates()
+    made.SetDir(values.JoinPath([strings.Copy(notesDir), ".templates"]))
+    made
+}

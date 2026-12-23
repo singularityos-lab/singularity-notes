@@ -1,0 +1,980 @@
+package notes
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+enum InkTool {
+    None
+    Pen
+    Highlighter
+    Eraser
+    Lasso
+    Line
+    Arrow
+    Rectangle
+    Ellipse
+    Triangle
+}
+
+methods InkTool {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Pen: 1
+            Highlighter: 2
+            Eraser: 3
+            Lasso: 4
+            Line: 5
+            Arrow: 6
+            Rectangle: 7
+            Ellipse: 8
+            Triangle: 9
+        }
+    }
+
+    fn IsShape(self) bool {
+        return self.Value() == InkTool.Line.Value() || self.Value() == InkTool.Arrow.Value() || self.Value() == InkTool.Rectangle.Value() || self.Value() == InkTool.Ellipse.Value() || self.Value() == InkTool.Triangle.Value()
+    }
+
+    fn ShapeId(self) String {
+        match self {
+            Line: {
+                return "line"
+            }
+            Arrow: {
+                return "arrow"
+            }
+            Rectangle: {
+                return "rect"
+            }
+            Ellipse: {
+                return "ellipse"
+            }
+            Triangle: {
+                return "triangle"
+            }
+            _: {
+                return ""
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn InkToolOf(value i32) InkTool {
+    if value == 1 return InkTool.Pen
+    if value == 2 return InkTool.Highlighter
+    if value == 3 return InkTool.Eraser
+    if value == 4 return InkTool.Lasso
+    if value == 5 return InkTool.Line
+    if value == 6 return InkTool.Arrow
+    if value == 7 return InkTool.Rectangle
+    if value == 8 return InkTool.Ellipse
+    if value == 9 return InkTool.Triangle
+    InkTool.None
+}
+
+struct inkToolsData {
+    tool InkTool
+    color String
+    width f64
+    highlighterColor String
+    highlighterWidth f64
+    ruler bool
+    rulerAngle f64
+    noticeEvent cells.Signal<String>
+}
+
+struct InkTools implements cells.Handle<InkTools> {
+    cell cells.Cell<inkToolsData>
+
+    fn Clone(self) InkTools { InkTools { cell = self.cell.Clone() } }
+
+    fn Same(self, other InkTools) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tool(self) InkTool { cells.Read(self.cell, fn(data inkToolsData) InkTool { data.tool }) }
+
+    fn SetTool(self, value InkTool) void {
+        if self.Tool() == value return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.tool = value })
+        self.EmitNotice("tool")
+    }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data inkToolsData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void {
+        if strings.Equal(self.Color(), value) return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.color = strings.Copy(value) })
+        self.EmitNotice("color")
+    }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data inkToolsData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void {
+        if self.Width() == value return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.width = value })
+        self.EmitNotice("width")
+    }
+
+    fn HighlighterColor(self) String { cells.Read(self.cell, fn(data inkToolsData) String { strings.Copy(data.highlighterColor) }) }
+
+    fn SetHighlighterColor(self, value String) void {
+        if strings.Equal(self.HighlighterColor(), value) return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.highlighterColor = strings.Copy(value) })
+        self.EmitNotice("highlighter-color")
+    }
+
+    fn HighlighterWidth(self) f64 { cells.Read(self.cell, fn(data inkToolsData) f64 { data.highlighterWidth }) }
+
+    fn SetHighlighterWidth(self, value f64) void {
+        if self.HighlighterWidth() == value return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.highlighterWidth = value })
+        self.EmitNotice("highlighter-width")
+    }
+
+    fn Ruler(self) bool { cells.Read(self.cell, fn(data inkToolsData) bool { data.ruler }) }
+
+    fn SetRuler(self, value bool) void {
+        if self.Ruler() == value return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.ruler = value })
+        self.EmitNotice("ruler")
+    }
+
+    fn RulerAngle(self) f64 { cells.Read(self.cell, fn(data inkToolsData) f64 { data.rulerAngle }) }
+
+    fn SetRulerAngle(self, value f64) void {
+        if self.RulerAngle() == value return
+        self.cell.Edit(fn(&data inkToolsData) void capture(value) { data.rulerAngle = value })
+        self.EmitNotice("ruler-angle")
+    }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data inkToolsData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data inkToolsData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data inkToolsData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data inkToolsData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Drawing(self) bool {
+        return self.Tool() != InkTool.None
+    }
+}
+
+fn NoInkTools() InkTools { InkTools { cell = cells.NullCell<inkToolsData>() } }
+
+fn inkToolsFields() inkToolsData {
+
+    inkToolsData {
+        tool = InkTool.None
+        color = "#1c71d8"
+        width = 3.0
+        highlighterColor = "#f6d32d"
+        highlighterWidth = 16.0
+        ruler = false
+        rulerAngle = 0.0
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshInkTools() InkTools {
+
+    InkTools { cell = cells.NewCell(inkToolsFields()) }
+}
+
+fn NewInkTools() InkTools {
+    const made = freshInkTools()
+    made
+}
+
+@threadlocal
+var inkToolsInstanceKept InkTools = NoInkTools()
+
+fn InkToolsInstance() InkTools { inkToolsInstanceKept.With(fn(value InkTools) InkTools { value.Clone() }) }
+
+fn SetInkToolsInstance(fresh InkTools) void {
+    inkToolsInstanceKept.Edit(fn(&value InkTools) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn InkToolsGetDefault() InkTools {
+    if InkToolsInstance().IsNull() {
+        SetInkToolsInstance(NewInkTools())
+    }
+    return InkToolsInstance()
+}
+
+struct inkPointData {
+    x f64
+    y f64
+}
+
+struct InkPoint implements cells.Handle<InkPoint> {
+    cell cells.Cell<inkPointData>
+
+    fn Clone(self) InkPoint { InkPoint { cell = self.cell.Clone() } }
+
+    fn Same(self, other InkPoint) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data inkPointData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data inkPointData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data inkPointData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data inkPointData) void capture(value) { data.y = value }) }
+}
+
+fn NoInkPoint() InkPoint { InkPoint { cell = cells.NullCell<inkPointData>() } }
+
+fn inkPointFields() inkPointData {
+
+    inkPointData {
+        x = 0.0
+        y = 0.0
+    }
+}
+
+fn freshInkPoint() InkPoint {
+
+    InkPoint { cell = cells.NewCell(inkPointFields()) }
+}
+
+fn NewInkPoint(x f64, y f64) InkPoint {
+    const made = freshInkPoint()
+    made.SetX(x)
+    made.SetY(y)
+    made
+}
+
+struct strokeData {
+    tool String
+    shape String
+    color String
+    width f64
+    opacity f64
+    points cells.List<InkPoint>
+}
+
+struct Stroke implements cells.Handle<Stroke> {
+    cell cells.Cell<strokeData>
+
+    fn Clone(self) Stroke { Stroke { cell = self.cell.Clone() } }
+
+    fn Same(self, other Stroke) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tool(self) String { cells.Read(self.cell, fn(data strokeData) String { strings.Copy(data.tool) }) }
+
+    fn SetTool(self, value String) void { self.cell.Edit(fn(&data strokeData) void capture(value) { data.tool = strings.Copy(value) }) }
+
+    fn Shape(self) String { cells.Read(self.cell, fn(data strokeData) String { strings.Copy(data.shape) }) }
+
+    fn SetShape(self, value String) void { self.cell.Edit(fn(&data strokeData) void capture(value) { data.shape = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data strokeData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data strokeData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data strokeData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data strokeData) void capture(value) { data.width = value }) }
+
+    fn Opacity(self) f64 { cells.Read(self.cell, fn(data strokeData) f64 { data.opacity }) }
+
+    fn SetOpacity(self, value f64) void { self.cell.Edit(fn(&data strokeData) void capture(value) { data.opacity = value }) }
+
+    fn Points(self) cells.List<InkPoint> { cells.Read(self.cell, fn(data strokeData) cells.List<InkPoint> { data.points.Clone() }) }
+
+    fn SetPoints(self, value cells.List<InkPoint>) void { self.cell.Edit(fn(&data strokeData) void capture(value) { data.points = value.Clone() }) }
+
+    fn Copy(self) Stroke {
+        const s = NewStroke()
+        s.SetTool(self.Tool())
+        s.SetShape(self.Shape())
+        s.SetColor(self.Color())
+        s.SetWidth(self.Width())
+        s.SetOpacity(self.Opacity())
+        for p in self.Points().Items() {
+            s.Points().Add(NewInkPoint(p.X(), p.Y()))
+        }
+        return s
+    }
+
+    fn Bounds(self, &x0 f64, &y0 f64, &x1 f64, &y1 f64) void {
+        x0 = numeric.MaxReal()
+        y0 = numeric.MaxReal()
+        x1 = -numeric.MaxReal()
+        y1 = -numeric.MaxReal()
+        for p in self.Points().Items() {
+            x0 = numeric.Min(x0, p.X())
+            y0 = numeric.Min(y0, p.Y())
+            x1 = numeric.Max(x1, p.X())
+            y1 = numeric.Max(y1, p.Y())
+        }
+        const pad = self.Width() / 2.0
+        x0 -= pad
+        y0 -= pad
+        x1 += pad
+        y1 += pad
+    }
+
+    fn Translate(self, dx f64, dy f64) void {
+        for p in self.Points().Items() {
+            p.SetX(p.X() + dx)
+            p.SetY(p.Y() + dy)
+        }
+    }
+
+    fn Hits(self, x f64, y f64, radius f64) bool {
+        if self.Shape() != "" && self.Points().Size() >= 2 {
+            const outline = self.ShapeOutline()
+            var i = 0
+            while i + 1 < outline.Size() {
+                if StrokeSegmentDistance(x, y, outline.At(i), outline.At(i + 1)) <= radius + self.Width() / 2.0 return true
+                i += 1
+            }
+            return false
+        }
+        if self.Points().Size() == 1 return numeric.Hypot(self.Points().At(0).X() - x, self.Points().At(0).Y() - y) <= radius + self.Width() / 2.0
+        var i = 0
+        while i + 1 < self.Points().Size() {
+            if StrokeSegmentDistance(x, y, self.Points().At(i), self.Points().At(i + 1)) <= radius + self.Width() / 2.0 return true
+            i += 1
+        }
+        return false
+    }
+
+    fn ShapeOutline(self) cells.List<InkPoint> {
+        const list = cells.Handles<InkPoint>()
+        if self.Points().Size() < 2 return list
+        const a = self.Points().At(0)
+        const b = self.Points().At(self.Points().Size() - 1)
+        const x0 = numeric.Min(a.X(), b.X())
+        const y0 = numeric.Min(a.Y(), b.Y())
+        const x1 = numeric.Max(a.X(), b.X())
+        const y1 = numeric.Max(a.Y(), b.Y())
+        const subject = self.Shape()
+        if subject == "rect" {
+            list.Add(NewInkPoint(x0, y0))
+            list.Add(NewInkPoint(x1, y0))
+            list.Add(NewInkPoint(x1, y1))
+            list.Add(NewInkPoint(x0, y1))
+            list.Add(NewInkPoint(x0, y0))
+        }
+        if subject == "triangle" {
+            list.Add(NewInkPoint((x0 + x1) / 2.0, y0))
+            list.Add(NewInkPoint(x1, y1))
+            list.Add(NewInkPoint(x0, y1))
+            list.Add(NewInkPoint((x0 + x1) / 2.0, y0))
+        }
+        if subject == "ellipse" {
+            const cx = (x0 + x1) / 2.0
+            const cy = (y0 + y1) / 2.0
+            const rx = (x1 - x0) / 2.0
+            const ry = (y1 - y0) / 2.0
+            for i in range(0, 48 + 1, 1) {
+                const t = 2.0 * numeric.Pi() * f64.From(i) / 48.0
+                list.Add(NewInkPoint(cx + rx * numeric.Cos(t), cy + ry * numeric.Sin(t)))
+            }
+        }
+        if subject == "arrow" {
+            list.Add(NewInkPoint(a.X(), a.Y()))
+            list.Add(NewInkPoint(b.X(), b.Y()))
+            const ang = numeric.Atan2(b.Y() - a.Y(), b.X() - a.X())
+            const head = numeric.Max(10.0, self.Width() * 4.0)
+            list.Add(NewInkPoint(b.X() - head * numeric.Cos(ang - 0.45), b.Y() - head * numeric.Sin(ang - 0.45)))
+            list.Add(NewInkPoint(b.X(), b.Y()))
+            list.Add(NewInkPoint(b.X() - head * numeric.Cos(ang + 0.45), b.Y() - head * numeric.Sin(ang + 0.45)))
+        }
+        if subject != "rect" && subject != "triangle" && subject != "ellipse" && subject != "arrow" {
+            list.Add(NewInkPoint(a.X(), a.Y()))
+            list.Add(NewInkPoint(b.X(), b.Y()))
+        }
+        return list
+    }
+
+    fn Draw(self, cr sit.Canvas) void {
+        const c = parsedColor(self.Color())
+        cr.SetSourceRgba(c.Red, c.Green, c.Blue, self.Opacity())
+        cr.SetLineWidth(self.Width())
+        cr.SetLineCap(sit.LineCap.Square if self.Tool() == "highlighter" else sit.LineCap.Round)
+        cr.SetLineJoin(sit.LineJoin.Round)
+        if self.Shape() != "" {
+            const outline = self.ShapeOutline()
+            if outline.Size() == 0 return
+            cr.MoveTo(outline.At(0).X(), outline.At(0).Y())
+            for i in range(1, outline.Size(), 1) {
+                cr.LineTo(outline.At(i).X(), outline.At(i).Y())
+            }
+            cr.Stroke()
+            return
+        }
+        if self.Points().Size() == 0 return
+        if self.Points().Size() == 1 {
+            cr.Arc(self.Points().At(0).X(), self.Points().At(0).Y(), self.Width() / 2.0, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+            return
+        }
+        cr.MoveTo(self.Points().At(0).X(), self.Points().At(0).Y())
+        for i in range(1, self.Points().Size() - 1, 1) {
+            const mx = (self.Points().At(i).X() + self.Points().At(i + 1).X()) / 2.0
+            const my = (self.Points().At(i).Y() + self.Points().At(i + 1).Y()) / 2.0
+            cr.CurveTo(self.Points().At(i).X(), self.Points().At(i).Y(), self.Points().At(i).X(), self.Points().At(i).Y(), mx, my)
+        }
+        cr.LineTo(self.Points().At(self.Points().Size() - 1).X(), self.Points().At(self.Points().Size() - 1).Y())
+        cr.Stroke()
+    }
+
+    fn SvgPath(self) String {
+        const sb = cells.NewWriter()
+        const pts = self.ShapeOutline() if self.Shape() != "" else self.Points()
+        for i in range(0, pts.Size(), 1) {
+            sb.Append("M" if i == 0 else " L")
+            sb.Append(" " + StrokeNum(pts.At(i).X()) + " " + StrokeNum(pts.At(i).Y()))
+        }
+        if pts.Size() == 1 {
+            sb.Append(" L " + StrokeNum(pts.At(0).X() + 0.1) + " " + StrokeNum(pts.At(0).Y()))
+        }
+        return sb.Text()
+    }
+
+    fn SvgPoints(self) String {
+        const sb = cells.NewWriter()
+        for p in self.Points().Items() {
+            if sb.Len() > 0 {
+                sb.Append(" ")
+            }
+            sb.Append(StrokeNum(p.X()) + "," + StrokeNum(p.Y()))
+        }
+        return sb.Text()
+    }
+}
+
+fn NoStroke() Stroke { Stroke { cell = cells.NullCell<strokeData>() } }
+
+fn strokeFields() strokeData {
+
+    strokeData {
+        tool = "pen"
+        shape = ""
+        color = "#1c71d8"
+        width = 3.0
+        opacity = 1.0
+        points = cells.Handles<InkPoint>()
+    }
+}
+
+fn freshStroke() Stroke {
+
+    Stroke { cell = cells.NewCell(strokeFields()) }
+}
+
+fn NewStroke() Stroke {
+    const made = freshStroke()
+    made
+}
+
+fn StrokeSegmentDistance(x f64, y f64, a InkPoint, b InkPoint) f64 {
+    const dx = b.X() - a.X()
+    const dy = b.Y() - a.Y()
+    const len2 = dx * dx + dy * dy
+    if len2 == 0.0 return numeric.Hypot(x - a.X(), y - a.Y())
+    var t = ((x - a.X()) * dx + (y - a.Y()) * dy) / len2
+    t = numeric.Clamp(t, 0.0, 1.0)
+    return numeric.Hypot(x - (a.X() + t * dx), y - (a.Y() + t * dy))
+}
+
+fn StrokeNum(v f64) String {
+    return i18n.FormatFixed(numeric.Round(v * 10.0) / 10.0, 1)
+}
+
+struct inkDocData {
+    strokes cells.List<Stroke>
+    width i32
+    height i32
+}
+
+struct InkDoc implements cells.Handle<InkDoc> {
+    cell cells.Cell<inkDocData>
+
+    fn Clone(self) InkDoc { InkDoc { cell = self.cell.Clone() } }
+
+    fn Same(self, other InkDoc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Strokes(self) cells.List<Stroke> { cells.Read(self.cell, fn(data inkDocData) cells.List<Stroke> { data.strokes.Clone() }) }
+
+    fn SetStrokes(self, value cells.List<Stroke>) void { self.cell.Edit(fn(&data inkDocData) void capture(value) { data.strokes = value.Clone() }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data inkDocData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data inkDocData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data inkDocData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data inkDocData) void capture(value) { data.height = value }) }
+
+    fn ToSvg(self) String {
+        const sb = cells.NewWriter()
+        sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + format.I32(self.Width()) + "\" height=\"" + format.I32(self.Height()) + "\" viewBox=\"0 0 " + format.I32(self.Width()) + " " + format.I32(self.Height()) + "\" data-notes-ink=\"1\">\n")
+        for s in self.Strokes().Items() {
+            sb.Append("<path d=\"" + s.SvgPath() + "\" fill=\"none\" stroke=\"" + s.Color() + "\" stroke-width=\"" + StrokeNum(s.Width()) + "\"")
+            if s.Opacity() < 1.0 {
+                sb.Append(" stroke-opacity=\"" + StrokeNum(s.Opacity()) + "\"")
+            }
+            sb.Append(" stroke-linecap=\"" + ("square" if s.Tool() == "highlighter" else "round") + "\" stroke-linejoin=\"round\" data-tool=\"" + s.Tool() + "\"")
+            if s.Shape() != "" {
+                sb.Append(" data-shape=\"" + s.Shape() + "\"")
+            }
+            sb.Append(" data-points=\"" + s.SvgPoints() + "\"/>\n")
+        }
+        sb.Append("</svg>\n")
+        return sb.Text()
+    }
+
+    fn Save(self, path String) Result<bool, values.Fault> {
+        discard values.MakePrivateDirectories(values.DirectoryName(path))
+        const text = self.ToSvg()
+        const got = values.WriteFile(path, values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Extent(self, &w i32, &h i32) void {
+        w = 0
+        h = 0
+        for s in self.Strokes().Items() {
+            var x0 = 0.0
+            var y0 = 0.0
+            var x1 = 0.0
+            var y1 = 0.0
+            s.Bounds(&x0, &y0, &x1, &y1)
+            w = numeric.MaxInt(w, values.IntOfF64(x1))
+            h = numeric.MaxInt(h, values.IntOfF64(y1))
+        }
+    }
+
+    fn Render(self, only cells.List<Stroke>, scale f64, &ox f64, &oy f64) drawing.Picture {
+        var x0 = numeric.MaxReal()
+        var y0 = numeric.MaxReal()
+        var x1 = -numeric.MaxReal()
+        var y1 = -numeric.MaxReal()
+        const list = only.Clone() if !only.IsNull() else self.Strokes()
+        for s in list.Items() {
+            var a = 0.0
+            var b = 0.0
+            var c = 0.0
+            var d = 0.0
+            s.Bounds(&a, &b, &c, &d)
+            x0 = numeric.Min(x0, a)
+            y0 = numeric.Min(y0, b)
+            x1 = numeric.Max(x1, c)
+            y1 = numeric.Max(y1, d)
+        }
+        if x0 > x1 {
+            x0 = 0.0
+            y0 = 0.0
+            x1 = 10.0
+            y1 = 10.0
+        }
+        const pad = 16.0
+        ox = x0 - pad
+        oy = y0 - pad
+        const w = values.IntOfF64((x1 - x0 + 2.0 * pad) * scale)
+        const h = values.IntOfF64((y1 - y0 + 2.0 * pad) * scale)
+        const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, numeric.MaxInt(1, w), numeric.MaxInt(1, h))
+        const cr = surface.Canvas()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.Paint()
+        cr.Scale(scale, scale)
+        cr.Translate(-ox, -oy)
+        for s2 in list.Items() {
+            if s2.Tool() == "highlighter" continue
+            const dark = s2.Copy()
+            dark.SetColor("#000000")
+            dark.SetOpacity(1.0)
+            dark.SetWidth(numeric.Max(2.5, s2.Width()))
+            dark.Draw(cr)
+        }
+        return surface
+    }
+}
+
+fn NoInkDoc() InkDoc { InkDoc { cell = cells.NullCell<inkDocData>() } }
+
+fn inkDocFields() inkDocData {
+
+    inkDocData {
+        strokes = cells.Handles<Stroke>()
+        width = 640
+        height = 240
+    }
+}
+
+fn freshInkDoc() InkDoc {
+
+    InkDoc { cell = cells.NewCell(inkDocFields()) }
+}
+
+fn NewInkDoc() InkDoc {
+    const made = freshInkDoc()
+    made
+}
+
+fn InkDocLoad(path String) InkDoc {
+    const doc = NewInkDoc()
+    var text Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(values.TextFrom(got, 0))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                return doc
+            } else {
+            }
+        }
+        None: {}
+    }
+    return InkDocParse(cells.OrEmpty(text))
+}
+
+fn InkDocParse(text String) InkDoc {
+    const doc = NewInkDoc()
+    var failure Option<values.Fault> = .None
+    while true {
+        var info = platform.NoMatchInfo()
+        const got = platform.NewRegex("<svg[^>]*>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const svg = got.Clone()
+        const found = svg.Match(text)
+        info = found.Clone()
+        if found.Matches() {
+            const head = info.Fetch(0)
+            const w = numeric.ParseInt(RichTextAttr(cells.OrEmpty(head), "width"))
+            const h = numeric.ParseInt(RichTextAttr(cells.OrEmpty(head), "height"))
+            if w > 0 {
+                doc.SetWidth(w)
+            }
+            if h > 0 {
+                doc.SetHeight(h)
+            }
+        }
+        const got2 = platform.NewRegex("<path\\s([^>]*)/>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got2.Clone()
+        const found2 = re.Match(text)
+        info = found2.Clone()
+        if found2.Matches() {
+            while true {
+                const attrs = info.Fetch(1)
+                const s = NewStroke()
+                s.SetTool(RichTextAttr(cells.OrEmpty(attrs), "data-tool"))
+                if s.Tool() == "" {
+                    s.SetTool("pen")
+                }
+                s.SetShape(RichTextAttr(cells.OrEmpty(attrs), "data-shape"))
+                s.SetColor(RichTextAttr(cells.OrEmpty(attrs), "stroke"))
+                if s.Color() == "" {
+                    s.SetColor("#000000")
+                }
+                s.SetWidth(values.ParseReal(RichTextAttr(cells.OrEmpty(attrs), "stroke-width")))
+                if s.Width() <= 0.0 {
+                    s.SetWidth(2.0)
+                }
+                const op = RichTextAttr(cells.OrEmpty(attrs), "stroke-opacity")
+                s.SetOpacity(values.ParseReal(op) if op != "" else 1.0)
+                var pts = RichTextAttr(cells.OrEmpty(attrs), "data-points")
+                if pts == "" {
+                    pts = InkDocPointsFromD(RichTextAttr(cells.OrEmpty(attrs), "d"))
+                }
+                for pair in cells.Split(pts, " ", 0).Items() {
+                    const xy = cells.Split(pair, ",", 0)
+                    if xy.Size() != 2 continue
+                    s.Points().Add(NewInkPoint(values.ParseReal(xy.At(0)), values.ParseReal(xy.At(1))))
+                }
+                if s.Points().Size() > 0 {
+                    doc.Strokes().Add(s.Clone())
+                }
+                if !info.Next() break
+            }
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return doc
+}
+
+fn InkDocPointsFromD(d String) String {
+    const sb = cells.NewWriter()
+    const parts = cells.Split(values.Replaced(values.Replaced(values.Replaced(d, "M", " "), "L", " "), ",", " "), " ", 0)
+    const nums = cells.Texts()
+    for p in parts.Items() {
+        if cells.Strip(p) != "" {
+            nums.Add(cells.Strip(p))
+        }
+    }
+    var i = 0
+    while i + 1 < nums.Size() {
+        if sb.Len() > 0 {
+            sb.Append(" ")
+        }
+        sb.Append(nums.At(i) + "," + nums.At(i + 1))
+        i += 2
+    }
+    return sb.Text()
+}
+
+struct shapeRecognizerData {
+    made bool
+}
+
+struct ShapeRecognizer implements cells.Handle<ShapeRecognizer> {
+    cell cells.Cell<shapeRecognizerData>
+
+    fn Clone(self) ShapeRecognizer { ShapeRecognizer { cell = self.cell.Clone() } }
+
+    fn Same(self, other ShapeRecognizer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoShapeRecognizer() ShapeRecognizer { ShapeRecognizer { cell = cells.NullCell<shapeRecognizerData>() } }
+
+fn shapeRecognizerFields() shapeRecognizerData {
+
+    shapeRecognizerData {
+        made = true
+    }
+}
+
+fn freshShapeRecognizer() ShapeRecognizer {
+
+    ShapeRecognizer { cell = cells.NewCell(shapeRecognizerFields()) }
+}
+
+fn NewShapeRecognizer() ShapeRecognizer {
+    const made = freshShapeRecognizer()
+    made
+}
+
+fn ShapeRecognizerRecognize(s Stroke) Stroke {
+    if s.Shape() != "" || s.Tool() != "pen" || s.Points().Size() < 3 return NoStroke()
+    const pts = s.Points()
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    s.Bounds(&x0, &y0, &x1, &y1)
+    const diag = numeric.Hypot(x1 - x0, y1 - y0)
+    if diag < 12.0 return NoStroke()
+    const first = pts.At(0)
+    const last = pts.At(pts.Size() - 1)
+    const chord = numeric.Hypot(last.X() - first.X(), last.Y() - first.Y())
+    var maxdev = 0.0
+    for p in pts.Items() {
+        maxdev = numeric.Max(maxdev, StrokeSegmentDistance(p.X(), p.Y(), first, last))
+    }
+    const result = NewStroke()
+    result.SetTool("pen")
+    result.SetColor(s.Color())
+    result.SetWidth(s.Width())
+    result.SetOpacity(s.Opacity())
+    if maxdev < chord * 0.08 {
+        result.SetShape("line")
+        result.Points().Add(NewInkPoint(first.X(), first.Y()))
+        result.Points().Add(NewInkPoint(last.X(), last.Y()))
+        return result
+    }
+    if chord > diag * 0.3 return NoStroke()
+    const simple = ShapeRecognizerSimplify(pts, diag * 0.06)
+    if simple.Size() >= 2 && numeric.Hypot(simple.At(0).X() - simple.At(simple.Size() - 1).X(), simple.At(0).Y() - simple.At(simple.Size() - 1).Y()) < diag * 0.3 {
+        discard simple.RemoveAt(simple.Size() - 1)
+    }
+    const ix0 = x0 + s.Width() / 2.0
+    const iy0 = y0 + s.Width() / 2.0
+    const ix1 = x1 - s.Width() / 2.0
+    const iy1 = y1 - s.Width() / 2.0
+    var rectErr = 0.0
+    var ellErr = 0.0
+    const cx = (ix0 + ix1) / 2.0
+    const cy = (iy0 + iy1) / 2.0
+    const rx = numeric.Max(1.0, (ix1 - ix0) / 2.0)
+    const ry = numeric.Max(1.0, (iy1 - iy0) / 2.0)
+    for p2 in pts.Items() {
+        const d = numeric.Min(numeric.Min(numeric.Abs(p2.X() - ix0), numeric.Abs(p2.X() - ix1)), numeric.Min(numeric.Abs(p2.Y() - iy0), numeric.Abs(p2.Y() - iy1)))
+        rectErr += d
+        const nx = (p2.X() - cx) / rx
+        const ny = (p2.Y() - cy) / ry
+        const r = numeric.Sqrt(nx * nx + ny * ny)
+        ellErr += numeric.Abs(r - 1.0) * numeric.Min(rx, ry)
+    }
+    rectErr = rectErr / f64.From(pts.Size())
+    ellErr = ellErr / f64.From(pts.Size())
+    var shape Option<String> = .None
+    if simple.Size() == 3 {
+        shape = .Some("triangle")
+    } else {
+        if rectErr < ellErr && simple.Size() <= 6 {
+            shape = .Some("rect")
+        } else {
+            shape = .Some("ellipse")
+        }
+    }
+    result.SetShape(cells.OrEmpty(shape))
+    result.Points().Add(NewInkPoint(ix0, iy0))
+    result.Points().Add(NewInkPoint(ix1, iy1))
+    return result
+}
+
+fn ShapeRecognizerPointInPolygon(x f64, y f64, poly cells.List<InkPoint>) bool {
+    var c = false
+    var i = 0
+    var j = poly.Size() - 1
+    while i < poly.Size() {
+        const pi = poly.At(i)
+        const pj = poly.At(j)
+        if pi.Y() > y != pj.Y() > y && x < (pj.X() - pi.X()) * (y - pi.Y()) / (pj.Y() - pi.Y()) + pi.X() {
+            c = !c
+        }
+        const before = i
+        i += 1
+        j = before
+    }
+    return c
+}
+
+fn ShapeRecognizerSimplify(pts cells.List<InkPoint>, eps f64) cells.List<InkPoint> {
+    const outList = cells.Handles<InkPoint>()
+    if pts.Size() < 3 {
+        outList.AddAll(pts)
+        return outList
+    }
+    const keep = values.FlagsFilled(pts.Size(), false)
+    keep.Set(0, true)
+    keep.Set(pts.Size() - 1, true)
+    ShapeRecognizerDp(pts, 0, pts.Size() - 1, eps, keep)
+    for i in range(0, pts.Size(), 1) {
+        if keep.At(i) {
+            outList.Add(pts.At(i))
+        }
+    }
+    return outList
+}
+
+fn ShapeRecognizerDp(pts cells.List<InkPoint>, a i32, b i32, eps f64, keep cells.List<bool>) void {
+    var best = 0.0
+    var idx = -1
+    for i in range(a + 1, b, 1) {
+        const d = StrokeSegmentDistance(pts.At(i).X(), pts.At(i).Y(), pts.At(a), pts.At(b))
+        if d > best {
+            best = d
+            idx = i
+        }
+    }
+    if idx >= 0 && best > eps {
+        keep.Set(idx, true)
+        ShapeRecognizerDp(pts, a, idx, eps, keep)
+        ShapeRecognizerDp(pts, idx, b, eps, keep)
+    }
+}
+
+struct inkPaletteData {
+    made bool
+}
+
+struct InkPalette implements cells.Handle<InkPalette> {
+    cell cells.Cell<inkPaletteData>
+
+    fn Clone(self) InkPalette { InkPalette { cell = self.cell.Clone() } }
+
+    fn Same(self, other InkPalette) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoInkPalette() InkPalette { InkPalette { cell = cells.NullCell<inkPaletteData>() } }
+
+fn inkPaletteFields() inkPaletteData {
+
+    inkPaletteData {
+        made = true
+    }
+}
+
+fn freshInkPalette() InkPalette {
+
+    InkPalette { cell = cells.NewCell(inkPaletteFields()) }
+}
+
+fn NewInkPalette() InkPalette {
+    const made = freshInkPalette()
+    made
+}
+
+@threadlocal
+var inkPaletteColorsKept cells.List<String> = cells.TextsOf(["#000000", "#1c71d8", "#e01b24", "#2ec27e", "#ff7800", "#9141ac", "#f6d32d", "#ffffff"])
+
+fn InkPaletteColors() cells.List<String> { inkPaletteColorsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn InkPaletteNameOf(c String) String {
+    if c == "#000000" return i18n.TrIn("singularity-notes", "Black")
+    if c == "#1c71d8" return i18n.TrIn("singularity-notes", "Blue")
+    if c == "#e01b24" return i18n.TrIn("singularity-notes", "Red")
+    if c == "#2ec27e" return i18n.TrIn("singularity-notes", "Green")
+    if c == "#ff7800" return i18n.TrIn("singularity-notes", "Orange")
+    if c == "#9141ac" return i18n.TrIn("singularity-notes", "Purple")
+    if c == "#f6d32d" return i18n.TrIn("singularity-notes", "Yellow")
+    if c == "#ffffff" return i18n.TrIn("singularity-notes", "White")
+    return strings.Copy(c)
+}

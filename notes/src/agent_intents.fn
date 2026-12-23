@@ -1,0 +1,167 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+struct notesIntentsData {
+    made bool
+}
+
+struct NotesIntents implements cells.Handle<NotesIntents> {
+    cell cells.Cell<notesIntentsData>
+
+    fn Clone(self) NotesIntents { NotesIntents { cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesIntents) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoNotesIntents() NotesIntents { NotesIntents { cell = cells.NullCell<notesIntentsData>() } }
+
+fn notesIntentsFields() notesIntentsData {
+
+    notesIntentsData {
+        made = true
+    }
+}
+
+fn freshNotesIntents() NotesIntents {
+
+    NotesIntents { cell = cells.NewCell(notesIntentsFields()) }
+}
+
+fn NewNotesIntents() NotesIntents {
+    const made = freshNotesIntents()
+    made
+}
+
+fn NotesIntentsNoteId() String { "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}" }
+
+fn NotesIntentsStore() sinty.NoteStore {
+    return sinty.DefaultNoteStore()
+}
+
+fn NotesIntentsText(args jsondoc.Object, key String) String {
+    return args.GetStringMember(key) if args.HasMember(key) else ""
+}
+
+fn NotesIntentsFind(args jsondoc.Object) Result<sinty.Note, values.Fault> {
+    const note = NotesIntentsStore().Lookup(NotesIntentsText(args, "id"))
+    if note.IsNone() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no note with this id"))
+    }
+    return .Ok(values.Must(note))
+}
+
+fn NotesIntentsBrief(note sinty.Note) jsondoc.Node {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("id")
+    b.AddStringValue(note.Id())
+    b.SetMemberName("title")
+    b.AddStringValue(note.Title())
+    b.SetMemberName("folder")
+    b.AddStringValue(note.Folder())
+    b.EndObject()
+    return b.GetRoot()
+}
+
+fn NotesIntentsBriefs(notes cells.List<sinty.Note>, limit i64) jsondoc.Node {
+    const list = jsondoc.NewArray()
+    for n in notes.Items() {
+        if n.Id() == sinty.QuickNoteId() || strings.StartsWith(n.Id(), sinty.WidgetNotePrefix()) continue
+        if i64.From(list.GetLength()) == limit break
+        list.AddElement(NotesIntentsBrief(n))
+    }
+    const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+    node.SetArray(list)
+    return node
+}
+
+fn NotesIntentsInstall(app NotesApp) void {
+    const agent = app.Host()
+    appcore.AddIntent(agent, "note_list", "List the most recent notes.", "{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}", sinty.IntentRisk.Read, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        const recent = noteList()
+        recent.AddAll(allNotes(NotesIntentsStore()))
+        recent.Sort(fn(a sinty.Note, b sinty.Note) i32 {
+            -1 if a.Modified() > b.Modified() else (1 if a.Modified() < b.Modified() else 0)
+        })
+        return .Ok(NotesIntentsBriefs(recent, args.GetIntMember("limit") if args.HasMember("limit") else 50))
+    })
+    appcore.AddIntent(agent, "note_search", "Find notes by words in their title or text.", "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}", sinty.IntentRisk.Read, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        .Ok(NotesIntentsBriefs(notesOf(NotesIntentsStore().Search(NotesIntentsText(args, "query"))), 50))
+    })
+    appcore.AddIntent(agent, "note_read", "Read the Markdown text of a note.", NotesIntentsNoteId(), sinty.IntentRisk.Read, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        const got = NotesIntentsFind(args) else fault { return .Err(fault) }
+        const note = got
+        const node = NotesIntentsBrief(note)
+        node.GetObject().SetStringMember("markdown", note.Body())
+        return .Ok(node)
+    })
+    appcore.AddIntent(agent, "note_create", "Create a note.", "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"markdown\":{\"type\":\"string\"},\"folder\":{\"type\":\"string\"}},\"required\":[\"title\"]}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        var body = "# " + NotesIntentsText(args, "title") + "\n"
+        if NotesIntentsText(args, "markdown") != "" {
+            body += "\n" + cells.Chomp(NotesIntentsText(args, "markdown")) + "\n"
+        }
+        const note = createNote(NotesIntentsStore(), body, NotesIntentsText(args, "folder")) else fault { return .Err(fault) }
+        return .Ok(NotesIntentsBrief(note))
+    })
+    appcore.AddIntent(agent, "note_append", "Add Markdown at the end of a note, which stays open while it grows.", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"markdown\":{\"type\":\"string\"}},\"required\":[\"id\",\"markdown\"]}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        const got = NotesIntentsFind(args) else fault { return .Err(fault) }
+        const note = got.Copy()
+        note.SetBody(cells.Chomp(note.Body()) + "\n\n" + cells.Chomp(NotesIntentsText(args, "markdown")) + "\n")
+        const kept = saveNote(NotesIntentsStore(), note, true) else fault { return .Err(fault) }
+        return .Ok(NotesIntentsBrief(note))
+    })
+    appcore.AddIntent(agent, "note_update", "Change a note: markdown replaces the whole text, find and replace change every occurrence of a text, title renames its heading, folder moves it.", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"markdown\":{\"type\":\"string\"},\"find\":{\"type\":\"string\"},\"replace\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"folder\":{\"type\":\"string\"}},\"required\":[\"id\"]}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        const got = NotesIntentsFind(args) else fault { return .Err(fault) }
+        const note = got.Copy()
+        if args.HasMember("markdown") {
+            note.SetBody(cells.Chomp(NotesIntentsText(args, "markdown")) + "\n")
+        }
+        if NotesIntentsText(args, "find") != "" {
+            if !strings.Contains(note.Body(), NotesIntentsText(args, "find")) {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "the note does not contain \"" + NotesIntentsText(args, "find") + "\""))
+            }
+            note.SetBody(values.Replaced(note.Body(), NotesIntentsText(args, "find"), NotesIntentsText(args, "replace")))
+        }
+        if NotesIntentsText(args, "title") != "" {
+            const lines = cells.Split(note.Body(), "\n", 0)
+            if lines.Size() > 0 && strings.StartsWith(lines.At(0), "# ") {
+                lines.Set(0, "# " + NotesIntentsText(args, "title"))
+                note.SetBody(cells.Join("\n", lines))
+            } else {
+                note.SetBody("# " + NotesIntentsText(args, "title") + "\n\n" + note.Body())
+            }
+        }
+        if args.HasMember("folder") {
+            note.SetFolder(NotesIntentsText(args, "folder"))
+        }
+        const kept = saveNote(NotesIntentsStore(), note, true) else fault { return .Err(fault) }
+        const saved = NotesIntentsStore().Lookup(note.Id())
+        const found = saved.Clone()
+        const node = NotesIntentsBrief(values.Must(found.Clone() if !found.IsNone() else .Some(note)))
+        node.GetObject().SetBooleanMember("verified", !saved.IsNone() && strings.Equal(values.Must(saved).Body(), note.Body()) && strings.Equal(values.Must(saved).Folder(), note.Folder()))
+        return .Ok(node)
+    })
+    const app2 = app.Clone()
+    appcore.AddIntent(agent, "note_show", "Open a note in the window.", NotesIntentsNoteId(), sinty.IntentRisk.Read, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app2) {
+        const got = NotesIntentsFind(args) else fault { return .Err(fault) }
+        const note = got
+        app2.ActivateAction("show-note", appcore.VariantString(note.Id()))
+        return .Ok(NotesIntentsBrief(note))
+    })
+    appcore.AddIntent(agent, "note_delete", "Delete a note.", NotesIntentsNoteId(), sinty.IntentRisk.Irreversible, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        const got = NotesIntentsFind(args) else fault { return .Err(fault) }
+        const note = got
+        const removed = storeDone(NotesIntentsStore().Remove(note.Id())) else fault { return .Err(fault) }
+        return .Ok(NotesIntentsBrief(note))
+    })
+}

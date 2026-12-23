@@ -1,0 +1,3447 @@
+package notes
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct richEditorPrintoutRequested {
+    pdfPath String
+    line i32
+}
+
+struct richEditorAttachRequested {
+    file platform.File
+    line i32
+}
+
+struct notesTextViewData {
+    lastWidth i32
+    carets cells.List<RemoteCaret>
+    pageColor String
+    rule String
+    resizedEvent cells.Signal<i32>
+}
+
+struct NotesTextView implements cells.Handle<NotesTextView> {
+    native Option<sit.TextView>
+    cell cells.Cell<notesTextViewData>
+
+    fn Clone(self) NotesTextView { NotesTextView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesTextView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.TextView { values.Must(self.native) }
+
+    fn LastWidth(self) i32 { cells.Read(self.cell, fn(data notesTextViewData) i32 { data.lastWidth }) }
+
+    fn SetLastWidth(self, value i32) void { self.cell.Edit(fn(&data notesTextViewData) void capture(value) { data.lastWidth = value }) }
+
+    fn Carets(self) cells.List<RemoteCaret> { cells.Read(self.cell, fn(data notesTextViewData) cells.List<RemoteCaret> { data.carets.Clone() }) }
+
+    fn SetCarets(self, value cells.List<RemoteCaret>) void { self.cell.Edit(fn(&data notesTextViewData) void capture(value) { data.carets = value.Clone() }) }
+
+    fn PageColor(self) String { cells.Read(self.cell, fn(data notesTextViewData) String { strings.Copy(data.pageColor) }) }
+
+    fn SetPageColor(self, value String) void { self.cell.Edit(fn(&data notesTextViewData) void capture(value) { data.pageColor = strings.Copy(value) }) }
+
+    fn Rule(self) String { cells.Read(self.cell, fn(data notesTextViewData) String { strings.Copy(data.rule) }) }
+
+    fn SetRule(self, value String) void { self.cell.Edit(fn(&data notesTextViewData) void capture(value) { data.rule = strings.Copy(value) }) }
+
+    fn OnResized(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data notesTextViewData) cells.Signal<i32> { data.resizedEvent.Clone() }).Connect($handler) }
+
+    fn EmitResized(self, width i32) void { cells.Read(self.cell, fn(data notesTextViewData) cells.Signal<i32> { data.resizedEvent.Clone() }).Emit(width) }
+
+    fn ForgetResized(self, id u64) void { cells.Read(self.cell, fn(data notesTextViewData) cells.Signal<i32> { data.resizedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data notesTextViewData) cells.Signal<i32> { data.resizedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn SaveWidgetState(self) appcore.Variant {
+        const ins = sit.TextBufferIterAtMark(self.base().GetBuffer(), self.base().GetBuffer().GetInsert())
+        const bound = sit.TextBufferIterAtMark(self.base().GetBuffer(), self.base().GetBuffer().GetSelectionBound())
+        return appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt32(sit.TextIterOffset(ins)), appcore.VariantInt32(sit.TextIterOffset(bound))]))
+    }
+
+    fn RestoreWidgetState(self, stateValue appcore.Variant) void {
+        var ins = 0
+        var bound = 0
+        ins = stateValue.GetChildValue(0).GetInt32()
+        bound = stateValue.GetChildValue(1).GetInt32()
+        const a = sit.TextBufferIterAtOffset(self.base().GetBuffer(), ins)
+        const b = sit.TextBufferIterAtOffset(self.base().GetBuffer(), bound)
+        sit.TextBufferSelectRange(self.base().GetBuffer(), a, b)
+    }
+
+    fn sizeAllocated(self, width i32) void {
+        if width != self.LastWidth() {
+            self.SetLastWidth(width)
+            const owner = self.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.EmitResized(owner.LastWidth())
+                return false
+            })
+        }
+    }
+
+    fn snapshotLayer(self, layer sit.TextViewLayer, snapshot sit.Snapshot) void {
+        if layer == sit.TextViewLayer.AboveText {
+            self.DrawCarets(snapshot)
+            return
+        }
+        if self.Rule() == "" return
+        var vis = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        const found = self.base().GetVisibleRect()
+        vis = found
+        PageBackgroundDrawRules(snapshot, self.Rule(), vis.X, vis.Y, vis.Width, vis.Height, 0)
+    }
+
+    fn DrawCarets(self, snapshot sit.Snapshot) void {
+        for c in self.Carets().Items() {
+            if c.Line() < 0 || c.Line() >= self.base().GetBuffer().GetLineCount() continue
+            const step = sinty.TextBufferIterAtLine(self.base().GetBuffer(), c.Line())
+            var it = step.At
+            const max = sinty.TextIterLineLength(it) - (1 if c.Line() < self.base().GetBuffer().GetLineCount() - 1 else 0)
+            const step2 = sinty.TextBufferIterAtLineOffset(self.base().GetBuffer(), c.Line(), numeric.MaxInt(0, numeric.MinInt(c.Column(), max)))
+            it = step2.At
+            const r = sit.TextViewIterLocation(self.base(), it)
+            const rgba = parsedColor(c.Color() if sit.ParseRgba(c.Color()).IsSome() else "#1c71d8")
+            const area = sit.WidgetBounds { X = f64.From(r.X - 1) Y = f64.From(r.Y) Width = 2.0 Height = f64.From(numeric.MaxInt(r.Height, 16)) }
+            snapshot.AppendColor(rgba, area.X, area.Y, area.Width, area.Height)
+            const layout = drawing.NewWidgetLayout(self.base().AsWidget(), c.Name())
+            const fd = drawing.NewFontSpec()
+            fd.SetSize(8 * 1024)
+            fd.SetWeight(sit.FontWeight.Bold)
+            layout.SetFont(fd)
+            const size = layout.PixelSize()
+            const lw = size.Width
+            const lh = size.Height
+            var ly = f64.From(r.Y - lh - 2)
+            if ly < 0.0 {
+                ly = f64.From(r.Y + numeric.MaxInt(r.Height, 16))
+            }
+            const bg = sit.WidgetBounds { X = f64.From(r.X - 1) Y = ly Width = f64.From(lw + 8) Height = f64.From(lh + 2) }
+            snapshot.PushRoundedClip(bg.X, bg.Y, bg.Width, bg.Height, 4.0)
+            snapshot.AppendColor(rgba, bg.X, bg.Y, bg.Width, bg.Height)
+            snapshot.Pop()
+            snapshot.Save()
+            snapshot.Translate(f64.From(r.X + 3), ly + 1.0)
+            const white = parsedColor("#ffffff")
+            snapshot.AppendLayout(layout, white)
+            snapshot.Restore()
+        }
+    }
+}
+
+fn NoNotesTextView() NotesTextView { NotesTextView { native = .None cell = cells.NullCell<notesTextViewData>() } }
+
+fn notesTextViewFields() notesTextViewData {
+
+    notesTextViewData {
+        lastWidth = -1
+        carets = cells.Handles<RemoteCaret>()
+        pageColor = ""
+        rule = ""
+        resizedEvent = cells.NewSignal<i32>()
+    }
+}
+
+fn NewNotesTextView() NotesTextView {
+    const base = sit.NewTextView()
+    const made = NotesTextView { native = .Some(base) cell = cells.NewCell(notesTextViewFields()) }
+    const drawn = made.Clone()
+    sit.TextViewOnSnapshotLayer(base, fn(layer sit.TextViewLayer, snapshot sit.Snapshot) void capture($drawn) { drawn.snapshotLayer(layer, snapshot) })
+    const room = sit.NewAdjustment(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    base.SetHadjustment(.Some(room))
+    const sized = made.Clone()
+    discard room.OnChanged(fn() void capture($sized) { sized.sizeAllocated(sized.base().GetWidth()) })
+    made
+}
+
+struct remoteCaretData {
+    name String
+    color String
+    line i32
+    column i32
+}
+
+struct RemoteCaret implements cells.Handle<RemoteCaret> {
+    cell cells.Cell<remoteCaretData>
+
+    fn Clone(self) RemoteCaret { RemoteCaret { cell = self.cell.Clone() } }
+
+    fn Same(self, other RemoteCaret) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data remoteCaretData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data remoteCaretData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data remoteCaretData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data remoteCaretData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data remoteCaretData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data remoteCaretData) void capture(value) { data.line = value }) }
+
+    fn Column(self) i32 { cells.Read(self.cell, fn(data remoteCaretData) i32 { data.column }) }
+
+    fn SetColumn(self, value i32) void { self.cell.Edit(fn(&data remoteCaretData) void capture(value) { data.column = value }) }
+}
+
+fn NoRemoteCaret() RemoteCaret { RemoteCaret { cell = cells.NullCell<remoteCaretData>() } }
+
+fn remoteCaretFields() remoteCaretData {
+
+    remoteCaretData {
+        name = ""
+        color = "#1c71d8"
+        line = 0
+        column = 0
+    }
+}
+
+fn freshRemoteCaret() RemoteCaret {
+
+    RemoteCaret { cell = cells.NewCell(remoteCaretFields()) }
+}
+
+fn NewRemoteCaret() RemoteCaret {
+    const made = freshRemoteCaret()
+    made
+}
+
+struct pageBackgroundData {
+    made bool
+}
+
+struct PageBackground implements cells.Handle<PageBackground> {
+    cell cells.Cell<pageBackgroundData>
+
+    fn Clone(self) PageBackground { PageBackground { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageBackground) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPageBackground() PageBackground { PageBackground { cell = cells.NullCell<pageBackgroundData>() } }
+
+fn pageBackgroundFields() pageBackgroundData {
+
+    pageBackgroundData {
+        made = true
+    }
+}
+
+fn freshPageBackground() PageBackground {
+
+    PageBackground { cell = cells.NewCell(pageBackgroundFields()) }
+}
+
+fn NewPageBackground() PageBackground {
+    const made = freshPageBackground()
+    made
+}
+
+fn PageBackgroundSpacing() i32 { 28 }
+
+fn PageBackgroundColorOf(name String) Option<sit.Rgba> {
+    var spec Option<String> = .None
+    if name == "yellow" {
+        spec = .Some("#fff9db")
+    }
+    if name == "green" {
+        spec = .Some("#ebfbee")
+    }
+    if name == "blue" {
+        spec = .Some("#e7f5ff")
+    }
+    if name == "pink" {
+        spec = .Some("#fff0f6")
+    }
+    if name == "purple" {
+        spec = .Some("#f3f0ff")
+    }
+    if name == "grey" {
+        spec = .Some("#f1f3f5")
+    }
+    if name == "orange" {
+        spec = .Some("#fff4e6")
+    }
+    if name != "yellow" && name != "green" && name != "blue" && name != "pink" && name != "purple" && name != "grey" && name != "orange" {
+        return .None
+    }
+    var c = parsedColor(cells.OrEmpty(spec))
+    return .Some(c)
+}
+
+fn PageBackgroundDrawRules(snapshot sit.Snapshot, rule String, x i32, y i32, w i32, h i32, offset i32) void {
+    var c = parsedColor("#7aa7d9")
+    c.Alpha = 0.3499999940395355
+    const first = (y - offset) / PageBackgroundSpacing() * PageBackgroundSpacing() + offset
+    var ly = first
+    while ly < y + h {
+        if ly < y {
+            ly += PageBackgroundSpacing()
+            continue
+        }
+        const area = sit.WidgetBounds { X = f64.From(x) Y = f64.From(ly) Width = f64.From(w) Height = 1.0 }
+        snapshot.AppendColor(c, area.X, area.Y, area.Width, area.Height)
+        ly += PageBackgroundSpacing()
+    }
+    if rule == "grid" {
+        const fx = x / PageBackgroundSpacing() * PageBackgroundSpacing()
+        var lx = fx
+        while lx < x + w {
+            if lx < x {
+                lx += PageBackgroundSpacing()
+                continue
+            }
+            const area = sit.WidgetBounds { X = f64.From(lx) Y = f64.From(y) Width = 1.0 Height = f64.From(h) }
+            snapshot.AppendColor(c, area.X, area.Y, area.Width, area.Height)
+            lx += PageBackgroundSpacing()
+        }
+    }
+}
+
+struct lineStyleData {
+    heading i32
+    quote bool
+    code bool
+    indent i32
+}
+
+struct LineStyle implements cells.Handle<LineStyle> {
+    cell cells.Cell<lineStyleData>
+
+    fn Clone(self) LineStyle { LineStyle { cell = self.cell.Clone() } }
+
+    fn Same(self, other LineStyle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Heading(self) i32 { cells.Read(self.cell, fn(data lineStyleData) i32 { data.heading }) }
+
+    fn SetHeading(self, value i32) void { self.cell.Edit(fn(&data lineStyleData) void capture(value) { data.heading = value }) }
+
+    fn Quote(self) bool { cells.Read(self.cell, fn(data lineStyleData) bool { data.quote }) }
+
+    fn SetQuote(self, value bool) void { self.cell.Edit(fn(&data lineStyleData) void capture(value) { data.quote = value }) }
+
+    fn Code(self) bool { cells.Read(self.cell, fn(data lineStyleData) bool { data.code }) }
+
+    fn SetCode(self, value bool) void { self.cell.Edit(fn(&data lineStyleData) void capture(value) { data.code = value }) }
+
+    fn Indent(self) i32 { cells.Read(self.cell, fn(data lineStyleData) i32 { data.indent }) }
+
+    fn SetIndent(self, value i32) void { self.cell.Edit(fn(&data lineStyleData) void capture(value) { data.indent = value }) }
+
+    fn Copy(self) LineStyle {
+        const s = NewLineStyle()
+        s.SetHeading(self.Heading())
+        s.SetQuote(self.Quote())
+        s.SetCode(self.Code())
+        s.SetIndent(self.Indent())
+        return s
+    }
+}
+
+fn NoLineStyle() LineStyle { LineStyle { cell = cells.NullCell<lineStyleData>() } }
+
+fn lineStyleFields() lineStyleData {
+
+    lineStyleData {
+        heading = 0
+        quote = false
+        code = false
+        indent = 0
+    }
+}
+
+fn freshLineStyle() LineStyle {
+
+    LineStyle { cell = cells.NewCell(lineStyleFields()) }
+}
+
+fn NewLineStyle() LineStyle {
+    const made = freshLineStyle()
+    made
+}
+
+struct clipSourceData {
+    run fn() NoteClip
+}
+
+struct ClipSource implements cells.Handle<ClipSource> {
+    cell cells.Cell<clipSourceData>
+
+    fn Clone(self) ClipSource { ClipSource { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClipSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) NoteClip { cells.Read(self.cell, fn(data clipSourceData) NoteClip { runClipSource(data.run) }) }
+}
+
+fn NoClipSource() ClipSource { ClipSource { cell = cells.NullCell<clipSourceData>() } }
+
+fn NewClipSource($run fn() NoteClip) ClipSource { ClipSource { cell = cells.NewCell<clipSourceData>(clipSourceData { run = run }) } }
+
+fn runClipSource(call fn() NoteClip) NoteClip { call() }
+
+struct linkTitleData {
+    run fn(String) String
+}
+
+struct LinkTitle implements cells.Handle<LinkTitle> {
+    cell cells.Cell<linkTitleData>
+
+    fn Clone(self) LinkTitle { LinkTitle { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkTitle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, href String) String { cells.Read(self.cell, fn(data linkTitleData) String capture(href) { runLinkTitle(data.run, href) }) }
+}
+
+fn NoLinkTitle() LinkTitle { LinkTitle { cell = cells.NullCell<linkTitleData>() } }
+
+fn NewLinkTitle($run fn(String) String) LinkTitle { LinkTitle { cell = cells.NewCell<linkTitleData>(linkTitleData { run = run }) } }
+
+fn runLinkTitle(call fn(String) String, href String) String { call(href) }
+
+struct textHandlerData {
+    run fn(String) void
+}
+
+struct TextHandler implements cells.Handle<TextHandler> {
+    cell cells.Cell<textHandlerData>
+
+    fn Clone(self) TextHandler { TextHandler { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextHandler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, text String) void { self.cell.With(fn(data textHandlerData) void capture(text) { runTextHandler(data.run, text) }) }
+}
+
+fn NoTextHandler() TextHandler { TextHandler { cell = cells.NullCell<textHandlerData>() } }
+
+fn NewTextHandler($run fn(String) void) TextHandler { TextHandler { cell = cells.NewCell<textHandlerData>(textHandlerData { run = run }) } }
+
+fn runTextHandler(call fn(String) void, text String) void { call(text) }
+
+struct weakRichEditor {
+    cell cells.Weak<richEditorData>
+
+    fn Clone(self) weakRichEditor { weakRichEditor { cell = self.cell.Clone() } }
+
+    fn Get(self) RichEditor { RichEditor { cell = self.cell.Get() } }
+}
+
+struct richEditorData {
+    pageClip ClipSource
+    tagH cells.List<sit.TextTag>
+    tagQuote Option<sit.TextTag>
+    tagCode Option<sit.TextTag>
+    tagIndent cells.List<sit.TextTag>
+    tagBold Option<sit.TextTag>
+    tagItalic Option<sit.TextTag>
+    tagUnderline Option<sit.TextTag>
+    tagStrike Option<sit.TextTag>
+    tagMono Option<sit.TextTag>
+    tagDone Option<sit.TextTag>
+    tagBullet Option<sit.TextTag>
+    tagNumber Option<sit.TextTag>
+    tagFind Option<sit.TextTag>
+    tagFindCurrent Option<sit.TextTag>
+    tagPlay Option<sit.TextTag>
+    linkTags cells.Map<sit.TextTag, String>
+    checks cells.Map<sit.TextChildAnchor, sit.CheckButton>
+    chips cells.Map<sit.TextChildAnchor, String>
+    objects cells.Map<sit.TextChildAnchor, NoteObject>
+    anchorMarks cells.Map<sit.TextMark, String>
+    langMarks cells.Map<sit.TextMark, String>
+    loading bool
+    internalEdit bool
+    pendingStyle LineStyle
+    typing cells.Set<String>
+    renumberSource u32
+    findStarts cells.List<i32>
+    findEnds cells.List<i32>
+    findIndex i32
+    trailingNewline bool
+    viewValue NotesTextView
+    buffer Option<sit.TextBuffer>
+    notesDir String
+    noteId String
+    baseMargin i32
+    changedEvent cells.Signal<bool>
+    statusEvent cells.Signal<String>
+    navigateEvent cells.Signal<String>
+    activatedEvent cells.Signal<bool>
+    cursorMovedEvent cells.Signal<bool>
+    pageLinkRequestedEvent cells.Signal<bool>
+    printoutRequestedEvent cells.Signal<richEditorPrintoutRequested>
+    attachRequestedEvent cells.Signal<richEditorAttachRequested>
+    linkDialogRequestedEvent cells.Signal<bool>
+    playHereRequestedEvent cells.Signal<bool>
+    taskRequestedEvent cells.Signal<bool>
+    translateRequestedEvent cells.Signal<bool>
+    selectPageRequestedEvent cells.Signal<bool>
+    pageCutRequestedEvent cells.Signal<bool>
+}
+
+struct RichEditor implements cells.Handle<RichEditor> {
+    cell cells.Cell<richEditorData>
+
+    fn Clone(self) RichEditor { RichEditor { cell = self.cell.Clone() } }
+
+    fn Same(self, other RichEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakRichEditor { weakRichEditor { cell = self.cell.Weak() } }
+
+    fn PageClip(self) ClipSource { cells.Read(self.cell, fn(data richEditorData) ClipSource { data.pageClip.Clone() }) }
+
+    fn SetPageClip(self, value ClipSource) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.pageClip = value.Clone() }) }
+
+    fn TagH(self) cells.List<sit.TextTag> { cells.Read(self.cell, fn(data richEditorData) cells.List<sit.TextTag> { data.tagH.Clone() }) }
+
+    fn SetTagH(self, value cells.List<sit.TextTag>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagH = value.Clone() }) }
+
+    fn TagQuote(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagQuote) }) }
+
+    fn SetTagQuote(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagQuote = .Some(value) }) }
+
+    fn TagCode(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagCode) }) }
+
+    fn SetTagCode(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagCode = .Some(value) }) }
+
+    fn TagIndent(self) cells.List<sit.TextTag> { cells.Read(self.cell, fn(data richEditorData) cells.List<sit.TextTag> { data.tagIndent.Clone() }) }
+
+    fn SetTagIndent(self, value cells.List<sit.TextTag>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagIndent = value.Clone() }) }
+
+    fn TagBold(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagBold) }) }
+
+    fn SetTagBold(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagBold = .Some(value) }) }
+
+    fn TagItalic(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagItalic) }) }
+
+    fn SetTagItalic(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagItalic = .Some(value) }) }
+
+    fn TagUnderline(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagUnderline) }) }
+
+    fn SetTagUnderline(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagUnderline = .Some(value) }) }
+
+    fn TagStrike(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagStrike) }) }
+
+    fn SetTagStrike(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagStrike = .Some(value) }) }
+
+    fn TagMono(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagMono) }) }
+
+    fn SetTagMono(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagMono = .Some(value) }) }
+
+    fn TagDone(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagDone) }) }
+
+    fn SetTagDone(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagDone = .Some(value) }) }
+
+    fn TagBullet(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagBullet) }) }
+
+    fn SetTagBullet(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagBullet = .Some(value) }) }
+
+    fn TagNumber(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagNumber) }) }
+
+    fn SetTagNumber(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagNumber = .Some(value) }) }
+
+    fn TagFind(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagFind) }) }
+
+    fn SetTagFind(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagFind = .Some(value) }) }
+
+    fn TagFindCurrent(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagFindCurrent) }) }
+
+    fn SetTagFindCurrent(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagFindCurrent = .Some(value) }) }
+
+    fn TagPlay(self) sit.TextTag { cells.Read(self.cell, fn(data richEditorData) sit.TextTag { values.Must(data.tagPlay) }) }
+
+    fn SetTagPlay(self, value sit.TextTag) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.tagPlay = .Some(value) }) }
+
+    fn LinkTags(self) cells.Map<sit.TextTag, String> { cells.Read(self.cell, fn(data richEditorData) cells.Map<sit.TextTag, String> { data.linkTags.Clone() }) }
+
+    fn SetLinkTags(self, value cells.Map<sit.TextTag, String>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.linkTags = value.Clone() }) }
+
+    fn Checks(self) cells.Map<sit.TextChildAnchor, sit.CheckButton> { cells.Read(self.cell, fn(data richEditorData) cells.Map<sit.TextChildAnchor, sit.CheckButton> { data.checks.Clone() }) }
+
+    fn SetChecks(self, value cells.Map<sit.TextChildAnchor, sit.CheckButton>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.checks = value.Clone() }) }
+
+    fn Chips(self) cells.Map<sit.TextChildAnchor, String> { cells.Read(self.cell, fn(data richEditorData) cells.Map<sit.TextChildAnchor, String> { data.chips.Clone() }) }
+
+    fn SetChips(self, value cells.Map<sit.TextChildAnchor, String>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.chips = value.Clone() }) }
+
+    fn Objects(self) cells.Map<sit.TextChildAnchor, NoteObject> { cells.Read(self.cell, fn(data richEditorData) cells.Map<sit.TextChildAnchor, NoteObject> { data.objects.Clone() }) }
+
+    fn SetObjects(self, value cells.Map<sit.TextChildAnchor, NoteObject>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.objects = value.Clone() }) }
+
+    fn AnchorMarks(self) cells.Map<sit.TextMark, String> { cells.Read(self.cell, fn(data richEditorData) cells.Map<sit.TextMark, String> { data.anchorMarks.Clone() }) }
+
+    fn SetAnchorMarks(self, value cells.Map<sit.TextMark, String>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.anchorMarks = value.Clone() }) }
+
+    fn LangMarks(self) cells.Map<sit.TextMark, String> { cells.Read(self.cell, fn(data richEditorData) cells.Map<sit.TextMark, String> { data.langMarks.Clone() }) }
+
+    fn SetLangMarks(self, value cells.Map<sit.TextMark, String>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.langMarks = value.Clone() }) }
+
+    fn Loading(self) bool { cells.Read(self.cell, fn(data richEditorData) bool { data.loading }) }
+
+    fn SetLoading(self, value bool) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.loading = value }) }
+
+    fn InternalEdit(self) bool { cells.Read(self.cell, fn(data richEditorData) bool { data.internalEdit }) }
+
+    fn SetInternalEdit(self, value bool) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.internalEdit = value }) }
+
+    fn PendingStyle(self) LineStyle { cells.Read(self.cell, fn(data richEditorData) LineStyle { data.pendingStyle.Clone() }) }
+
+    fn SetPendingStyle(self, value LineStyle) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.pendingStyle = value.Clone() }) }
+
+    fn Typing(self) cells.Set<String> { cells.Read(self.cell, fn(data richEditorData) cells.Set<String> { data.typing.Clone() }) }
+
+    fn SetTyping(self, value cells.Set<String>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.typing = value.Clone() }) }
+
+    fn RenumberSource(self) u32 { cells.Read(self.cell, fn(data richEditorData) u32 { data.renumberSource }) }
+
+    fn SetRenumberSource(self, value u32) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.renumberSource = value }) }
+
+    fn FindStarts(self) cells.List<i32> { cells.Read(self.cell, fn(data richEditorData) cells.List<i32> { data.findStarts.Clone() }) }
+
+    fn SetFindStarts(self, value cells.List<i32>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.findStarts = value.Clone() }) }
+
+    fn FindEnds(self) cells.List<i32> { cells.Read(self.cell, fn(data richEditorData) cells.List<i32> { data.findEnds.Clone() }) }
+
+    fn SetFindEnds(self, value cells.List<i32>) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.findEnds = value.Clone() }) }
+
+    fn FindIndex(self) i32 { cells.Read(self.cell, fn(data richEditorData) i32 { data.findIndex }) }
+
+    fn SetFindIndex(self, value i32) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.findIndex = value }) }
+
+    fn TrailingNewline(self) bool { cells.Read(self.cell, fn(data richEditorData) bool { data.trailingNewline }) }
+
+    fn SetTrailingNewline(self, value bool) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.trailingNewline = value }) }
+
+    fn View(self) NotesTextView { cells.Read(self.cell, fn(data richEditorData) NotesTextView { data.viewValue.Clone() }) }
+
+    fn SetView(self, value NotesTextView) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.viewValue = value.Clone() }) }
+
+    fn Buffer(self) sit.TextBuffer { cells.Read(self.cell, fn(data richEditorData) sit.TextBuffer { values.Must(data.buffer) }) }
+
+    fn SetBuffer(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.buffer = .Some(value) }) }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data richEditorData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn NoteId(self) String { cells.Read(self.cell, fn(data richEditorData) String { strings.Copy(data.noteId) }) }
+
+    fn SetNoteId(self, value String) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.noteId = strings.Copy(value) }) }
+
+    fn BaseMargin(self) i32 { cells.Read(self.cell, fn(data richEditorData) i32 { data.baseMargin }) }
+
+    fn SetBaseMargin(self, value i32) void { self.cell.Edit(fn(&data richEditorData) void capture(value) { data.baseMargin = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, message String) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(message) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn OnNavigate(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.navigateEvent.Clone() }).Connect($handler) }
+
+    fn EmitNavigate(self, uri String) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.navigateEvent.Clone() }).Emit(uri) }
+
+    fn ForgetNavigate(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.navigateEvent.Clone() }).Disconnect(id) }
+
+    fn OnActivated(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.activatedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitActivated(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.activatedEvent.Clone() }).Emit(true) }
+
+    fn ForgetActivated(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.activatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnCursorMoved(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.cursorMovedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitCursorMoved(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.cursorMovedEvent.Clone() }).Emit(true) }
+
+    fn ForgetCursorMoved(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.cursorMovedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPageLinkRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPageLinkRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPageLinkRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPrintoutRequested(self, $handler fn(String, i32) void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorPrintoutRequested> { data.printoutRequestedEvent.Clone() }).Connect(fn(value richEditorPrintoutRequested) void capture($handler) { handler(value.pdfPath, value.line) }) }
+
+    fn EmitPrintoutRequested(self, pdfPath String, line i32) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorPrintoutRequested> { data.printoutRequestedEvent.Clone() }).Emit(richEditorPrintoutRequested { pdfPath = strings.Copy(pdfPath) line = line }) }
+
+    fn ForgetPrintoutRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorPrintoutRequested> { data.printoutRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnAttachRequested(self, $handler fn(platform.File, i32) void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorAttachRequested> { data.attachRequestedEvent.Clone() }).Connect(fn(value richEditorAttachRequested) void capture($handler) { handler(value.file, value.line) }) }
+
+    fn EmitAttachRequested(self, file platform.File, line i32) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorAttachRequested> { data.attachRequestedEvent.Clone() }).Emit(richEditorAttachRequested { file = file.Clone() line = line }) }
+
+    fn ForgetAttachRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorAttachRequested> { data.attachRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkDialogRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.linkDialogRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitLinkDialogRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.linkDialogRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetLinkDialogRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.linkDialogRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPlayHereRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.playHereRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPlayHereRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.playHereRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPlayHereRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.playHereRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTaskRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.taskRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitTaskRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.taskRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetTaskRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.taskRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTranslateRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.translateRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitTranslateRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.translateRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetTranslateRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.translateRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnSelectPageRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.selectPageRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSelectPageRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.selectPageRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSelectPageRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.selectPageRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPageCutRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageCutRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPageCutRequested(self) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageCutRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPageCutRequested(self, id u64) void { cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageCutRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<String> { data.navigateEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.activatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.cursorMovedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorPrintoutRequested> { data.printoutRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<richEditorAttachRequested> { data.attachRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.linkDialogRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.playHereRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.taskRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.translateRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.selectPageRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data richEditorData) cells.Signal<bool> { data.pageCutRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn FindCount(self) i32 {
+        return self.FindStarts().Size()
+    }
+
+    fn viewResized(self, width i32) void {
+        const avail = width - self.View().base().GetLeftMargin() - self.View().base().GetRightMargin() - 12
+        for o in self.Objects().Values().Items() {
+            o.ApplyAvailableWidth(avail)
+        }
+    }
+
+    fn AvailableWidth(self) i32 {
+        var w = self.View().base().GetWidth()
+        if w <= 0 {
+            w = 640
+        }
+        return w - self.View().base().GetLeftMargin() - self.View().base().GetRightMargin() - 12
+    }
+
+    fn DetachChildren(self) void {
+        const root = windowOf(self.View().base())
+        if !root.IsNone() {
+            const f = values.Must(root).GetFocus()
+            if !f.IsNone() && !f.Same(self.View()) && values.Must(f).IsAncestor(self.View().base()) {
+                discard self.View().base().GrabFocus()
+            }
+        }
+        const anchors = cells.NewList<sit.TextChildAnchor>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { false })
+        anchors.AddAll(self.Objects().Keys())
+        anchors.AddAll(self.Checks().Keys())
+        anchors.AddAll(self.Chips().Keys())
+        for a in anchors.Items() {
+            if a.GetDeleted() continue
+            const each = values.Shared<sit.WidgetRef>(a.GetWidgets(), fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+            for w in each.Items() {
+                if w.GetParent().Same(self.View()) {
+                    self.View().base().Remove(w)
+                }
+            }
+        }
+    }
+
+    fn Load(self, markdown String) void {
+        self.SetLoading(true)
+        self.SetInternalEdit(true)
+        self.DetachChildren()
+        self.Checks().Clear()
+        self.Chips().Clear()
+        self.Objects().Clear()
+        for t in self.LinkTags().Keys().Items() {
+            self.Buffer().GetTagTable().Remove(t)
+        }
+        self.LinkTags().Clear()
+        for m in self.AnchorMarks().Keys().Items() {
+            self.Buffer().DeleteMark(m)
+        }
+        for m2 in self.LangMarks().Keys().Items() {
+            self.Buffer().DeleteMark(m2)
+        }
+        self.AnchorMarks().Clear()
+        self.LangMarks().Clear()
+        self.ClearFind()
+        self.Buffer().SetText("", 0)
+        self.SetTrailingNewline(strings.EndsWith(markdown, "\n"))
+        const blocks = RichTextParse(markdown)
+        const numbers = RichTextNumbering(blocks)
+        for i in range(0, blocks.Size(), 1) {
+            if i > 0 {
+                var end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+                const offset = sit.TextIterOffset(end)
+                const inserted = "\n"
+                sit.TextBufferInsertAt(self.Buffer(), end, inserted)
+                end = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+            }
+            self.InsertBlock(blocks.At(i), numbers.At(i))
+        }
+        const start = sit.TextBufferIterAtOffset(self.Buffer(), 0)
+        sit.TextBufferPlaceCursor(self.Buffer(), start)
+        self.SetPendingStyle(NoLineStyle())
+        self.Typing().Clear()
+        self.SetInternalEdit(false)
+        self.SetLoading(false)
+    }
+
+    fn InsertBlock(self, b Block, number i32) void {
+        var end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        const line = sit.TextIterLine(end)
+        if b.Kind().IsObject() {
+            const obj = self.CreateObject(b)
+            self.InsertObjectAnchor(&end, obj)
+            if b.Anchor() != "" {
+                self.SetLineAnchor(line, b.Anchor())
+            }
+            return
+        }
+        for t in b.Tags().Items() {
+            end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+            self.InsertChip(&end, t)
+        }
+        end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        if b.Kind() == BlockKind.Check {
+            self.InsertCheckAnchor(&end, b.Checked())
+        } else {
+            if b.Kind() == BlockKind.Bullet {
+                const offset = sit.TextIterOffset(end)
+                const inserted = "• "
+                sit.TextBufferInsertAt(self.Buffer(), end, inserted)
+                sit.TextBufferApplyTag(self.Buffer(), self.TagBullet(), sit.TextBufferIterAtOffset(self.Buffer(), offset), sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted)))
+                end = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+            } else {
+                if b.Kind() == BlockKind.Numbered {
+                    const offset = sit.TextIterOffset(end)
+                    const inserted = RichTextNumberLabel(number, b.Indent()) + " "
+                    sit.TextBufferInsertAt(self.Buffer(), end, inserted)
+                    sit.TextBufferApplyTag(self.Buffer(), self.TagNumber(), sit.TextBufferIterAtOffset(self.Buffer(), offset), sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted)))
+                    end = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+                }
+            }
+        }
+        if b.Kind() == BlockKind.Code {
+            end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+            const offset = sit.TextIterOffset(end)
+            const inserted = b.Raw()
+            sit.TextBufferInsertAt(self.Buffer(), end, inserted)
+            end = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+        } else {
+            for s in b.Spans().Items() {
+                end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+                const offset = sit.TextIterOffset(end)
+                const offset2 = sit.TextIterOffset(end)
+                const inserted = s.Text()
+                sit.TextBufferInsertAt(self.Buffer(), end, inserted)
+                end = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
+                const from = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+                for t2 in self.SpanTags(s).Items() {
+                    sit.TextBufferApplyTag(self.Buffer(), t2, from, end)
+                }
+                if b.Kind() == BlockKind.Check && b.Checked() {
+                    sit.TextBufferApplyTag(self.Buffer(), self.TagDone(), from, end)
+                }
+            }
+        }
+        const st = NewLineStyle()
+        st.SetHeading(b.Kind().HeadingLevel())
+        st.SetQuote(b.Kind() == BlockKind.Quote)
+        st.SetCode(b.Kind() == BlockKind.Code)
+        st.SetIndent(b.Indent())
+        self.ApplyLineStyle(line, st)
+        if b.Anchor() != "" {
+            self.SetLineAnchor(line, b.Anchor())
+        }
+        if b.Kind() == BlockKind.Code && b.Lang() != "" {
+            const step = sinty.TextBufferIterAtLine(self.Buffer(), line)
+            const ls = step.At
+            self.LangMarks().Set(sit.TextBufferCreateMark(self.Buffer(), ls, true), b.Lang())
+        }
+    }
+
+    fn SpanTags(self, s Span) cells.List<sit.TextTag> {
+        const list = cells.NewList<sit.TextTag>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+        if s.Bold() {
+            list.Add(self.TagBold())
+        }
+        if s.Italic() {
+            list.Add(self.TagItalic())
+        }
+        if s.Underline() {
+            list.Add(self.TagUnderline())
+        }
+        if s.Strike() {
+            list.Add(self.TagStrike())
+        }
+        if s.Code() {
+            list.Add(self.TagMono())
+        }
+        if s.Color() != "" {
+            list.Add(self.StyleTag("fg", s.Color()))
+        }
+        if s.Highlight() != "" {
+            list.Add(self.StyleTag("bg", s.Highlight()))
+        }
+        if s.Font() != "" {
+            list.Add(self.StyleTag("font", s.Font()))
+        }
+        if s.Size() > 0 {
+            list.Add(self.StyleTag("size", format.I32(s.Size())))
+        }
+        if s.Href() != "" {
+            list.Add(self.LinkTag(s.Href()))
+        }
+        return list
+    }
+
+    fn StyleTag(self, kind String, valueValue String) sit.TextTag {
+        const name = kind + ":" + valueValue
+        const existing = self.Buffer().GetTagTable().Lookup(name)
+        if !existing.IsNone() return values.Must(existing)
+        const tag = sit.NewTextTag(name)
+        if kind == "fg" {
+            tag.SetRgbaProperty("foreground-rgba", RichEditorRgba(valueValue))
+        }
+        if kind == "bg" {
+            const c = RichEditorRgba("#ffe066" if valueValue == "yellow" else strings.Copy(valueValue))
+            c.Alpha = 0.75
+            tag.SetRgbaProperty("background-rgba", c)
+        }
+        if kind == "font" {
+            tag.SetFamily(valueValue)
+        }
+        if kind == "size" {
+            tag.SetNumberProperty("size-points", values.ParseReal(valueValue))
+        }
+        discard self.Buffer().GetTagTable().Add(tag)
+        return tag
+    }
+
+    fn LinkTag(self, href String) sit.TextTag {
+        const color = "#9141ac" if strings.StartsWith(href, "note:") || strings.StartsWith(href, "section:") else "#3584e4"
+        const tag = self.Buffer().CreateTag("")
+        tag.SetNumberProperty("underline", 1.0)
+        tag.SetRgbaProperty("foreground-rgba", RichEditorRgba(color))
+        const tag2 = tag
+        self.LinkTags().Set(tag2, strings.Copy(href))
+        return tag2
+    }
+
+    fn InsertCheckAnchor(self, &at sit.TextIter, active bool) void {
+        const anchor = sit.TextBufferCreateChildAnchor(self.Buffer(), at)
+        const check = sit.NewCheckButton()
+        check.SetActive(active)
+        check.SetMarginEnd(6)
+        check.SetValign(sit.Align.Center)
+        check.AddCssClass("notes-check")
+        const owner = self.Clone()
+        discard check.OnToggled(fn() void capture($owner, anchor, check) {
+            owner.OnCheckToggled(anchor, check)
+        })
+        self.View().base().AddChildAtAnchor(check, anchor)
+        self.Checks().Set(anchor, check)
+        at = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
+        const step = sit.TextIterForwardChar(at)
+        at = step.At
+    }
+
+    fn InsertChip(self, &at sit.TextIter, tagId String) void {
+        const anchor = sit.TextBufferCreateChildAnchor(self.Buffer(), at)
+        const def = TagCatalogGetDefault().Lookup(tagId)
+        const img = sit.NewImageFromIconName(def.Icon())
+        img.SetPixelSize(16)
+        img.SetMarginEnd(6)
+        img.SetValign(sit.Align.Center)
+        img.AddCssClass("notes-tag-chip")
+        img.AddCssClass("notes-tag-" + tagId)
+        img.SetTooltipText(def.Label())
+        self.View().base().AddChildAtAnchor(img, anchor)
+        self.Chips().Set(anchor, strings.Copy(tagId))
+        const def2 = def.Clone()
+        const owner2 = self.Clone()
+        MenusOnSecondary(img.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($def2, anchor, $owner2) {
+            const owner = owner2.Clone()
+            m.AddItem(i18n.Fill1(i18n.TrIn("singularity-notes", "Remove Tag “%s”"), def2.Label()), "edit-delete-symbolic", fn() void capture($owner, anchor) {
+                owner.RemoveChip(anchor)
+            })
+        }))
+        const click = sit.NewGestureClick()
+        const owner3 = self.Clone()
+        discard click.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner3, anchor) {
+            var it = sit.TextBufferIterAtChildAnchor(owner3.Buffer(), anchor)
+            sit.TextBufferPlaceCursor(owner3.Buffer(), it)
+        })
+        img.AddController(click)
+        at = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
+        const step = sit.TextIterForwardChar(at)
+        at = step.At
+    }
+
+    fn RemoveChip(self, anchor sit.TextChildAnchor) void {
+        if anchor.GetDeleted() return
+        var a = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
+        var b = a
+        const step = sit.TextIterForwardChar(b)
+        b = step.At
+        discard self.Chips().Unset(anchor)
+        const offset = sit.TextIterOffset(a)
+        sit.TextBufferDeleteRange(self.Buffer(), a, b)
+        a = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        b = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+    }
+
+    fn CreateObject(self, b Block) NoteObject {
+        SetNoteObjectBuilding(self.Clone())
+        var obj = NoNoteObject()
+        const subject = b.Kind()
+        match subject {
+            Table: {
+                const found = b.Table()
+                const t = NewTableObject(found.Clone() if !found.IsNull() else TableObjectEmpty(2, 2))
+                t.SetAnchorId(b.Anchor())
+                obj = t.base.Clone()
+            }
+            File: {
+                obj = NewFileObject(b).base.Clone()
+            }
+            Recording: {
+                obj = NewRecordingObject(b).base.Clone()
+            }
+            Ink: {
+                obj = NewInkObject(b).base.Clone()
+            }
+            Equation: {
+                obj = NewEquationObject(b).base.base.Clone()
+            }
+            Rule: {
+                obj = NewRuleObject().base.Clone()
+            }
+            _: {
+                obj = NewImageObject(b).base.Clone()
+            }
+        }
+        obj.SetEditor(self.Clone())
+        SetNoteObjectBuilding(NoRichEditor())
+        obj.ApplyAvailableWidth(self.AvailableWidth())
+        const owner = self.Clone()
+        discard obj.OnChanged(fn() void capture($owner) {
+            owner.EmitChanged()
+        })
+        const owner2 = self.Clone()
+        discard obj.OnStatus(fn(m String) void capture($owner2) {
+            owner2.EmitStatus(m)
+        })
+        return obj
+    }
+
+    fn InsertObjectAnchor(self, &at sit.TextIter, obj NoteObject) void {
+        const anchor = sit.TextBufferCreateChildAnchor(self.Buffer(), at)
+        self.View().base().AddChildAtAnchor(obj.base(), anchor)
+        self.Objects().Set(anchor, obj.Clone())
+        const owner = self.Clone()
+        discard obj.OnRemoveRequested(fn() void capture($owner, anchor) {
+            owner.RemoveObject(anchor)
+        })
+        at = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
+        const step = sit.TextIterForwardChar(at)
+        at = step.At
+    }
+
+    fn RemoveObject(self, anchor sit.TextChildAnchor) void {
+        if anchor.GetDeleted() return
+        var a = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
+        var b = a
+        const step = sit.TextIterForwardChar(b)
+        b = step.At
+        if !sit.TextIterIsEnd(b) && sit.TextIterChar(b) == 10 {
+            const step2 = sit.TextIterForwardChar(b)
+            b = step2.At
+        } else {
+            if sit.TextIterLine(a) > 0 {
+                const step2 = sit.TextIterBackwardChar(a)
+                a = step2.At
+            }
+        }
+        discard self.Objects().Unset(anchor)
+        const offset = sit.TextIterOffset(a)
+        sit.TextBufferDeleteRange(self.Buffer(), a, b)
+        a = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        b = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        self.EmitChanged()
+    }
+
+    fn AllObjects(self) cells.List<NoteObject> {
+        return self.Objects().Values()
+    }
+
+    fn LineIter(self, line i32) sit.TextIter {
+        const step = sinty.TextBufferIterAtLine(self.Buffer(), line)
+        const it = step.At
+        return it
+    }
+
+    fn LineRange(self, line i32, &start sit.TextIter, &end sit.TextIter) void {
+        start = self.LineIter(line)
+        end = start
+        if !sit.TextIterEndsLine(end) {
+            const step = sit.TextIterForwardToLineEnd(end)
+            end = step.At
+        }
+        if !sit.TextIterIsEnd(end) {
+            const step = sit.TextIterForwardChar(end)
+            end = step.At
+        }
+    }
+
+    fn ReadLineStyle(self, line i32) LineStyle {
+        const st = NewLineStyle()
+        const it = self.LineIter(line)
+        if sit.TextIterIsEnd(it) {
+            return self.PendingStyle().Copy() if !self.PendingStyle().IsNull() else st.Clone()
+        }
+        for i in range(1, 6 + 1, 1) {
+            if sinty.TextIterHasTag(it, self.TagH().At(i - 1)) {
+                st.SetHeading(i)
+            }
+        }
+        st.SetQuote(sinty.TextIterHasTag(it, self.TagQuote()))
+        st.SetCode(sinty.TextIterHasTag(it, self.TagCode()))
+        for i in range(1, RichEditorMaxIndent() + 1, 1) {
+            if sinty.TextIterHasTag(it, self.TagIndent().At(i - 1)) {
+                st.SetIndent(i)
+            }
+        }
+        return st
+    }
+
+    fn ApplyLineStyle(self, line i32, st LineStyle) void {
+        var start = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var end = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        self.LineRange(line, &start, &end)
+        for i in range(1, 6 + 1, 1) {
+            sit.TextBufferRemoveTag(self.Buffer(), self.TagH().At(i - 1), start, end)
+        }
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagQuote(), start, end)
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagCode(), start, end)
+        for i in range(1, RichEditorMaxIndent() + 1, 1) {
+            sit.TextBufferRemoveTag(self.Buffer(), self.TagIndent().At(i - 1), start, end)
+        }
+        if st.Heading() > 0 && st.Heading() <= 6 {
+            sit.TextBufferApplyTag(self.Buffer(), self.TagH().At(st.Heading() - 1), start, end)
+        }
+        if st.Quote() {
+            sit.TextBufferApplyTag(self.Buffer(), self.TagQuote(), start, end)
+        }
+        if st.Code() {
+            sit.TextBufferApplyTag(self.Buffer(), self.TagCode(), start, end)
+        }
+        const ind = numeric.ClampInt(st.Indent(), 0, RichEditorMaxIndent())
+        if ind > 0 {
+            sit.TextBufferApplyTag(self.Buffer(), self.TagIndent().At(ind - 1), start, end)
+        }
+        if sit.TextIterEqual(start, end) {
+            self.SetPendingStyle(st.Copy())
+        }
+    }
+
+    fn ChipCount(self, line i32) i32 {
+        const it = self.LineIter(line)
+        var n = 0
+        while !sit.TextIterEndsLine(it) {
+            const a = sit.TextIterChildAnchor(it)
+            if a.IsNone() || !self.Chips().Has(values.Must(a)) break
+            n += 1
+            const step = sit.TextIterForwardChar(it)
+            it = step.At
+        }
+        return n
+    }
+
+    fn LineTags(self, line i32) cells.List<String> {
+        const list = cells.Texts()
+        const it = self.LineIter(line)
+        while !sit.TextIterEndsLine(it) {
+            const a = sit.TextIterChildAnchor(it)
+            if a.IsNone() || !self.Chips().Has(values.Must(a)) break
+            list.Add(cells.OrEmpty(self.Chips().Get(values.Must(a))))
+            const step = sit.TextIterForwardChar(it)
+            it = step.At
+        }
+        return list
+    }
+
+    fn ListKind(self, line i32, &prefixLen i32) BlockKind {
+        const chipn = self.ChipCount(line)
+        const it = self.LineIter(line)
+        const step = sinty.TextIterMoved(it, chipn)
+        it = step.At
+        prefixLen = chipn
+        if sit.TextIterEndsLine(it) return BlockKind.Paragraph
+        const a = sit.TextIterChildAnchor(it)
+        if !a.IsNone() && self.Checks().Has(values.Must(a)) {
+            prefixLen = chipn + 1
+            return BlockKind.Check
+        }
+        if sit.TextIterChar(it) == 0x2022 && sinty.TextIterHasTag(it, self.TagBullet()) {
+            prefixLen = chipn + 2
+            return BlockKind.Bullet
+        }
+        if sinty.TextIterHasTag(it, self.TagNumber()) {
+            var n = 0
+            while !sit.TextIterEndsLine(it) && sinty.TextIterHasTag(it, self.TagNumber()) {
+                n += 1
+                const step2 = sit.TextIterForwardChar(it)
+                it = step2.At
+            }
+            prefixLen = chipn + n
+            return BlockKind.Numbered
+        }
+        return BlockKind.Paragraph
+    }
+
+    fn PrefixLength(self, line i32) i32 {
+        var n = 0
+        discard self.ListKind(line, &n)
+        return n
+    }
+
+    fn ObjectAtLine(self, line i32) NoteObject {
+        const it = self.LineIter(line)
+        const a = sit.TextIterChildAnchor(it)
+        if !a.IsNone() && self.Objects().Has(values.Must(a)) return values.ValueOr<NoteObject>(self.Objects().Get(values.Must(a)), NoNoteObject())
+        return NoNoteObject()
+    }
+
+    fn inserted(self, pos sit.TextIter, text String) void {
+        if self.Loading() || self.InternalEdit() return
+        const start = pos
+        const step = sinty.TextIterMoved(start, -cells.CharCount(text))
+        start = step.At
+        const first = sit.TextIterLine(start)
+        const last = sit.TextIterLine(pos)
+        const posOffset = sit.TextIterOffset(pos)
+        const startOffset = sit.TextIterOffset(start)
+        const before = start
+        const step2 = sit.TextIterBackwardChar(before)
+        before = step2.At
+        const hasBefore = step2.Done && sit.TextIterLine(before) == first
+        var st = NoLineStyle()
+        if hasBefore {
+            st = self.StyleAt(before)
+        } else {
+            const after = pos
+            if !sit.TextIterIsEnd(after) && sit.TextIterLine(after) == last && !sit.TextIterEndsLine(after) {
+                st = self.StyleAt(after)
+            } else {
+                st = self.PendingStyle().Copy() if !self.PendingStyle().IsNull() else self.StyleAt(pos)
+            }
+        }
+        for t in self.AllInlineTags().Items() {
+            sit.TextBufferRemoveTag(self.Buffer(), t, start, pos)
+        }
+        if text != "\n" {
+            for key in self.Typing().Keys().Items() {
+                const t2 = self.TypingTag(key)
+                if !t2.IsNone() {
+                    sit.TextBufferApplyTag(self.Buffer(), t2, start, pos)
+                }
+            }
+            if self.InDoneLine(first) {
+                sit.TextBufferApplyTag(self.Buffer(), self.TagDone(), start, pos)
+            }
+        }
+        self.ApplyLineStyle(first, st)
+        const rest = st.Copy()
+        rest.SetHeading(0)
+        for l in range(first + 1, last + 1, 1) {
+            self.ApplyLineStyle(l, rest)
+        }
+        if last > first {
+            self.SetPendingStyle(NoLineStyle())
+        }
+        pos = sit.TextBufferIterAtOffset(self.Buffer(), posOffset)
+        if text == "[" && startOffset > 0 {
+            const prev = sit.TextBufferIterAtOffset(self.Buffer(), startOffset - 1)
+            if sit.TextIterChar(prev) == 91 {
+                const owner = self.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner) {
+                    owner.EmitPageLinkRequested()
+                    return false
+                })
+            }
+        }
+        self.ScheduleRenumber()
+    }
+
+    fn checkedAt(self, anchor Option<sit.TextChildAnchor>) bool {
+        const at = anchor else { return false }
+        const check = self.Checks().Get(at) else { return false }
+        check.GetActive()
+    }
+
+    fn InDoneLine(self, line i32) bool {
+        var n = 0
+        if self.ListKind(line, &n) != BlockKind.Check return false
+        const it = self.LineIter(line)
+        const step = sinty.TextIterMoved(it, self.ChipCount(line))
+        it = step.At
+        const a = sit.TextIterChildAnchor(it)
+        return self.checkedAt(a)
+    }
+
+    fn StyleAt(self, it sit.TextIter) LineStyle {
+        const st = NewLineStyle()
+        for i in range(1, 6 + 1, 1) {
+            if sinty.TextIterHasTag(it, self.TagH().At(i - 1)) {
+                st.SetHeading(i)
+            }
+        }
+        st.SetQuote(sinty.TextIterHasTag(it, self.TagQuote()))
+        st.SetCode(sinty.TextIterHasTag(it, self.TagCode()))
+        for i in range(1, RichEditorMaxIndent() + 1, 1) {
+            if sinty.TextIterHasTag(it, self.TagIndent().At(i - 1)) {
+                st.SetIndent(i)
+            }
+        }
+        return st
+    }
+
+    fn AllInlineTags(self) cells.List<sit.TextTag> {
+        const list = cells.NewList<sit.TextTag>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+        list.Add(self.TagBold())
+        list.Add(self.TagItalic())
+        list.Add(self.TagUnderline())
+        list.Add(self.TagStrike())
+        list.Add(self.TagMono())
+        list.Add(self.TagDone())
+        list.Add(self.TagFind())
+        list.Add(self.TagFindCurrent())
+        const list2 = list.Clone()
+        self.Buffer().GetTagTable().Foreach(fn(t sit.TextTag) void capture($list2) {
+            if RichEditorIsStyleTag(t) {
+                list2.Add(t)
+            }
+        })
+        list.AddAll(self.LinkTags().Keys())
+        return list
+    }
+
+    fn TypingTag(self, key String) Option<sit.TextTag> {
+        if key == "bold" return .Some(self.TagBold())
+        if key == "italic" return .Some(self.TagItalic())
+        if key == "underline" return .Some(self.TagUnderline())
+        if key == "strike" return .Some(self.TagStrike())
+        if key == "mono" return .Some(self.TagMono())
+        const colon = cells.IndexOf(key, ":", 0)
+        if colon > 0 return .Some(self.StyleTag(cells.Substring(key, 0, colon), cells.Substring(key, colon + 1, -1)))
+        return .None
+    }
+
+    fn TagKey(self, t sit.TextTag) Option<String> {
+        if t.Same(self.TagBold()) return .Some("bold")
+        if t.Same(self.TagItalic()) return .Some("italic")
+        if t.Same(self.TagUnderline()) return .Some("underline")
+        if t.Same(self.TagStrike()) return .Some("strike")
+        if t.Same(self.TagMono()) return .Some("mono")
+        if RichEditorIsStyleTag(t) return .Some(t.GetName())
+        return .None
+    }
+
+    fn SyncTyping(self) void {
+        const cursor = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        var probe = cursor
+        const step = sit.TextIterBackwardChar(probe)
+        probe = step.At
+        if !(step.Done && sit.TextIterLine(probe) == sit.TextIterLine(cursor) && sit.TextIterChar(probe) != 0xFFFC) {
+            if !sit.TextIterEndsLine(cursor) && sit.TextIterChar(cursor) != 0xFFFC {
+                probe = cursor
+            } else {
+                return
+            }
+        }
+        self.Typing().Clear()
+        const each = values.Shared<sit.TextTag>(sit.TextIterTags(probe), fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+        for t in each.Items() {
+            const k = self.TagKey(t)
+            if !k.IsNone() {
+                discard self.Typing().Add(cells.OrEmpty(k))
+            }
+        }
+    }
+
+    fn HasTyping(self, key String) bool {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if selection.Any {
+            const t = self.TypingTag(key)
+            return !t.IsNone() && sinty.TextIterHasTag(a, t)
+        }
+        return self.Typing().Has(key)
+    }
+
+    fn TypingValue(self, kind String) String {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if selection.Any {
+            const each = values.Shared<sit.TextTag>(sit.TextIterTags(a), fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+            for t in each.Items() {
+                if strings.StartsWith(t.GetName(), kind + ":") return cells.Substring(t.GetName(), cells.Length(kind) + 1, -1)
+            }
+            return ""
+        }
+        for k in self.Typing().Keys().Items() {
+            if strings.StartsWith(k, kind + ":") return cells.Substring(k, cells.Length(kind) + 1, -1)
+        }
+        return ""
+    }
+
+    fn bufferChanged(self) void {
+        if self.Loading() || self.InternalEdit() return
+        self.ClearFind()
+        self.EmitChanged()
+    }
+
+    fn ScheduleRenumber(self) void {
+        if self.RenumberSource() != 0 return
+        const owner = self.Clone()
+        self.SetRenumberSource(sit.AddIdle(200, fn() bool capture($owner) {
+            owner.SetRenumberSource(0)
+            owner.Renumber()
+            return false
+        }))
+    }
+
+    fn Renumber(self) void {
+        const counters = values.IntsFilled(RichEditorMaxIndent() + 2, 0)
+        const lines = self.Buffer().GetLineCount()
+        var cursor = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        var cursorOffset = sit.TextIterOffset(cursor)
+        var touched = false
+        self.SetInternalEdit(true)
+        for l in range(0, lines, 1) {
+            var plen = 0
+            const kind = self.ListKind(l, &plen)
+            const level = numeric.ClampInt(self.ReadLineStyle(l).Indent(), 0, RichEditorMaxIndent())
+            if kind == BlockKind.Numbered {
+                counters.Set(level, counters.At(level) + 1)
+                for k in range(level + 1, counters.Size(), 1) {
+                    counters.Set(k, 0)
+                }
+                const want = RichTextNumberLabel(counters.At(level), level) + " "
+                const chipn = self.ChipCount(l)
+                var s = self.LineIter(l)
+                const step = sinty.TextIterMoved(s, chipn)
+                s = step.At
+                var e = s
+                const step2 = sinty.TextIterMoved(e, plen - chipn)
+                e = step2.At
+                if boundedText(self.Buffer(), s, e) != want {
+                    const delta = cells.CharCount(want) - (plen - chipn)
+                    const soff = sit.TextIterOffset(s)
+                    const offset = sit.TextIterOffset(s)
+                    sit.TextBufferDeleteRange(self.Buffer(), s, e)
+                    s = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+                    e = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+                    s = sit.TextBufferIterAtOffset(self.Buffer(), soff)
+                    const offset2 = sit.TextIterOffset(s)
+                    const inserted = want
+                    sit.TextBufferInsertAt(self.Buffer(), s, inserted)
+                    sit.TextBufferApplyTag(self.Buffer(), self.TagNumber(), sit.TextBufferIterAtOffset(self.Buffer(), offset2), sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted)))
+                    s = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
+                    const st = self.ReadLineStyle(l)
+                    self.ApplyLineStyle(l, st)
+                    if cursorOffset > soff {
+                        cursorOffset += delta
+                    }
+                    touched = true
+                }
+            } else {
+                if kind == BlockKind.Bullet || kind == BlockKind.Check {
+                    for k in range(level, counters.Size(), 1) {
+                        counters.Set(k, 0)
+                    }
+                } else {
+                    if self.ObjectAtLine(l).IsNull() {
+                        for k in range(0, counters.Size(), 1) {
+                            counters.Set(k, 0)
+                        }
+                    }
+                }
+            }
+        }
+        self.SetInternalEdit(false)
+        if touched {
+            cursor = sit.TextBufferIterAtOffset(self.Buffer(), cursorOffset)
+            sit.TextBufferPlaceCursor(self.Buffer(), cursor)
+        }
+    }
+
+    fn Serialize(self) String {
+        const blocks = cells.Handles<Block>()
+        const lines = self.Buffer().GetLineCount()
+        for line in range(0, lines, 1) {
+            blocks.Add(self.LineBlock(line))
+        }
+        const md = RichTextRender(blocks)
+        return md + "\n" if self.TrailingNewline() else strings.Copy(md)
+    }
+
+    fn MarkValue(self, map cells.Map<sit.TextMark, String>, line i32) Option<String> {
+        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        self.LineRange(line, &s, &e)
+        var found Option<String> = .None
+        var best = 2147483647
+        for key in map.Keys().Items() {
+            const entry = map.At(key)
+            if key.GetDeleted() continue
+            const mi = sit.TextBufferIterAtMark(self.Buffer(), key)
+            if sit.TextIterLine(mi) != line continue
+            if sit.TextIterOffset(mi) < best {
+                best = sit.TextIterOffset(mi)
+                found = .Some(strings.Copy(entry))
+            }
+        }
+        return found
+    }
+
+    fn SetLineAnchor(self, line i32, id String) void {
+        const it = self.LineIter(line)
+        self.AnchorMarks().Set(sit.TextBufferCreateMark(self.Buffer(), it, true), strings.Copy(id))
+    }
+
+    fn EnsureLineAnchor(self, line i32) String {
+        const existing = self.MarkValue(self.AnchorMarks(), line)
+        if !existing.IsNone() return cells.OrEmpty(existing)
+        const id = "p-" + cells.Substring(values.NewUuid(), 0, 8)
+        self.SetLineAnchor(line, id)
+        const obj = self.ObjectAtLine(line)
+        if obj.IsTableObject() {
+            obj.AsTableObject().SetAnchorId(strings.Copy(id))
+        } else {
+            if obj.IsImageObject() {
+                obj.AsImageObject().Block().SetAnchor(strings.Copy(id))
+            } else {
+                if obj.IsFileObject() {
+                    obj.AsFileObject().Block().SetAnchor(strings.Copy(id))
+                }
+            }
+        }
+        self.EmitChanged()
+        return id
+    }
+
+    fn LineOfAnchor(self, id String) i32 {
+        const table = self.AnchorMarks()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry != id || key.GetDeleted() continue
+            const it = sit.TextBufferIterAtMark(self.Buffer(), key)
+            return sit.TextIterLine(it)
+        }
+        return -1
+    }
+
+    fn LineBlock(self, line i32) Block {
+        const obj = self.ObjectAtLine(line)
+        const anchor = self.MarkValue(self.AnchorMarks(), line)
+        if !obj.IsNull() {
+            const ob = obj.ToBlock()
+            if !anchor.IsNone() {
+                ob.SetAnchor(cells.OrEmpty(anchor))
+            }
+            return ob
+        }
+        var plen = 0
+        const kind = self.ListKind(line, &plen)
+        const st = self.ReadLineStyle(line)
+        var b = NoBlock()
+        if kind != BlockKind.Paragraph {
+            b = NewBlock(kind)
+            b.SetIndent(st.Indent())
+            if kind == BlockKind.Check {
+                const it = self.LineIter(line)
+                const step = sinty.TextIterMoved(it, self.ChipCount(line))
+                it = step.At
+                const a = sit.TextIterChildAnchor(it)
+                b.SetChecked(self.checkedAt(a))
+            }
+        } else {
+            if st.Code() {
+                b = NewBlock(BlockKind.Code)
+            } else {
+                if st.Heading() > 0 {
+                    b = NewBlock(BlockKindHeading(st.Heading()))
+                } else {
+                    if st.Quote() {
+                        b = NewBlock(BlockKind.Quote)
+                    } else {
+                        b = NewBlock(BlockKind.Paragraph)
+                        b.SetIndent(st.Indent())
+                    }
+                }
+            }
+        }
+        const tags = self.LineTags(line)
+        b.SetTags(tags.Copy())
+        if !anchor.IsNone() {
+            b.SetAnchor(cells.OrEmpty(anchor))
+        }
+        const it = self.LineIter(line)
+        const step = sinty.TextIterMoved(it, plen)
+        it = step.At
+        if b.Kind() == BlockKind.Code {
+            const e = it
+            if !sit.TextIterEndsLine(e) {
+                const step2 = sit.TextIterForwardToLineEnd(e)
+                e = step2.At
+            }
+            b.SetRaw(values.Replaced(boundedText(self.Buffer(), it, e), "￼", ""))
+            b.SetLang(cells.Or(self.MarkValue(self.LangMarks(), line), ""))
+            if line > 0 && self.ReadLineStyle(line - 1).Code() && self.ListKind(line - 1, &plen) == BlockKind.Paragraph {
+                b.SetLang("")
+            }
+            return b
+        }
+        self.CollectSpans(b, it, -1)
+        return b
+    }
+
+    fn CollectSpans(self, b Block, from sit.TextIter, stop i32) void {
+        const it = from
+        const sb = cells.NewWriter()
+        var cur = NoSpan()
+        while !sit.TextIterEndsLine(it) && !sit.TextIterIsEnd(it) && (stop < 0 || sit.TextIterLineOffset(it) < stop) {
+            const c = sit.TextIterChar(it)
+            if c == 0xFFFC {
+                const step = sit.TextIterForwardChar(it)
+                it = step.At
+                continue
+            }
+            const s = self.SpanAt(it)
+            if !cur.IsNull() && !cur.SameStyle(s) {
+                b.Add(cur.WithText(sb.Text()))
+                sb.Truncate(0)
+            }
+            cur = s.Clone()
+            sb.AppendChar(c)
+            const step = sit.TextIterForwardChar(it)
+            it = step.At
+        }
+        if !cur.IsNull() && sb.Len() > 0 {
+            b.Add(cur.WithText(sb.Text()))
+        }
+    }
+
+    fn BlockRange(self, line i32, from i32, to i32) Block {
+        const b = self.LineBlock(line)
+        if b.Kind().IsObject() return b
+        var plen = 0
+        discard self.ListKind(line, &plen)
+        const start = self.LineIter(line)
+        const end = start
+        if !sit.TextIterEndsLine(end) {
+            const step = sit.TextIterForwardToLineEnd(end)
+            end = step.At
+        }
+        const lineEnd = sit.TextIterLineOffset(end)
+        if from <= plen && (to < 0 || to >= lineEnd) return b
+        const it = self.LineIter(line)
+        const step = sinty.TextIterMoved(it, numeric.MaxInt(plen, from))
+        it = step.At
+        if b.Kind() == BlockKind.Code {
+            const e = it
+            if to >= 0 && to < lineEnd {
+                e = sit.TextIterSetLineOffset(e, to)
+            } else {
+                if !sit.TextIterEndsLine(e) {
+                    const step2 = sit.TextIterForwardToLineEnd(e)
+                    e = step2.At
+                }
+            }
+            b.SetRaw(values.Replaced(boundedText(self.Buffer(), it, e), "￼", ""))
+            return b
+        }
+        b.Spans().Clear()
+        self.CollectSpans(b, it, to)
+        return b
+    }
+
+    fn WholeSelected(self) bool {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if !selection.Any return false
+        return sit.TextIterOffset(a) == 0 && sit.TextIterIsEnd(b)
+    }
+
+    fn SelectEverything(self) void {
+        const a = sit.TextBufferIterAtOffset(self.Buffer(), 0)
+        const b = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        sit.TextBufferSelectRange(self.Buffer(), a, b)
+    }
+
+    fn SelectionClip(self) NoteClip {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if !selection.Any return NoNoteClip()
+        const clip = NewNoteClip(self.NotesDir(), self.NoteId())
+        const first = sit.TextIterLine(a)
+        var last = sit.TextIterLine(b)
+        if last > first && sit.TextIterLineOffset(b) == 0 {
+            last -= 1
+        }
+        if first == last && self.ObjectAtLine(first).IsNull() {
+            var plen = 0
+            discard self.ListKind(first, &plen)
+            const toEnd = sit.TextIterLine(b) > first || sit.TextIterEndsLine(b)
+            if sit.TextIterLineOffset(a) > plen || !toEnd {
+                clip.SetInline(true)
+                clip.Blocks().Add(self.BlockRange(first, sit.TextIterLineOffset(a), -1 if sit.TextIterLine(b) > first else sit.TextIterLineOffset(b)))
+                return clip
+            }
+        }
+        for l in range(first, last + 1, 1) {
+            const from = sit.TextIterLineOffset(a) if l == first else 0
+            const to = sit.TextIterLineOffset(b) if l == sit.TextIterLine(b) else -1
+            clip.Blocks().Add(self.BlockRange(l, from, to))
+        }
+        return clip
+    }
+
+    fn CopyRich(self, cut bool) bool {
+        var clip = self.PageClip().Call() if !self.PageClip().IsNull() else NoNoteClip()
+        const page = !clip.IsNull()
+        if clip.IsNull() {
+            clip = self.SelectionClip()
+        }
+        if clip.IsNull() || clip.Blocks().Size() == 0 return false
+        discard self.View().base().GetClipboard().SetContent(clip.Provider())
+        if cut && self.View().base().GetEditable() {
+            if page {
+                self.EmitPageCutRequested()
+            } else {
+                discard self.Buffer().DeleteSelection(true, true)
+                self.EmitChanged()
+            }
+        }
+        return true
+    }
+
+    fn InsertClip(self, clip NoteClip) void {
+        if clip.NotesDir() != "" && self.NoteId() != "" {
+            clip.ImportInto(self.NotesDir(), self.NoteId())
+        }
+        if clip.Blocks().Size() == 0 return
+        if clip.Inline() || clip.Blocks().Size() == 1 && clip.Blocks().At(0).Kind() == BlockKind.Paragraph && clip.Blocks().At(0).Tags().Size() == 0 {
+            self.InsertSpans(clip.Blocks().At(0).Spans())
+            return
+        }
+        self.InsertBlocks(clip.Blocks())
+    }
+
+    fn InsertSpans(self, spans cells.List<Span>) void {
+        self.Buffer().BeginUserAction()
+        discard self.Buffer().DeleteSelection(true, true)
+        for s in spans.Items() {
+            if s.Text() == "" continue
+            var c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            const offset = sit.TextIterOffset(c)
+            self.SetInternalEdit(true)
+            const offset2 = sit.TextIterOffset(c)
+            const inserted = s.Text()
+            sit.TextBufferInsertAt(self.Buffer(), c, inserted)
+            c = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
+            self.SetInternalEdit(false)
+            const from = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+            for t in self.AllInlineTags().Items() {
+                sit.TextBufferRemoveTag(self.Buffer(), t, from, c)
+            }
+            for t2 in self.SpanTags(s).Items() {
+                sit.TextBufferApplyTag(self.Buffer(), t2, from, c)
+            }
+        }
+        self.Buffer().EndUserAction()
+        discard self.View().base().GrabFocus()
+        self.EmitChanged()
+    }
+
+    fn InsertBlocks(self, pasted cells.List<Block>) void {
+        discard self.Buffer().DeleteSelection(true, true)
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        const line = sit.TextIterLine(c)
+        const colValue = sit.TextIterLineOffset(c)
+        const atEnd = sit.TextIterEndsLine(c)
+        const all = cells.Handles<Block>()
+        var cursorBlock = -1
+        const lines = self.Buffer().GetLineCount()
+        for l in range(0, lines, 1) {
+            if l != line {
+                all.Add(self.LineBlock(l))
+                continue
+            }
+            const cur = self.LineBlock(l)
+            var plen = 0
+            discard self.ListKind(l, &plen)
+            const empty = !cur.Kind().IsObject() && cur.Kind() == BlockKind.Paragraph && cur.PlainText() == "" && cur.Tags().Size() == 0
+            if empty {
+                all.AddAll(pasted)
+                cursorBlock = all.Size() - 1
+            } else {
+                if cur.Kind().IsObject() {
+                    if colValue == 0 {
+                        all.AddAll(pasted)
+                        cursorBlock = all.Size() - 1
+                        all.Add(cur.Clone())
+                    } else {
+                        all.Add(cur.Clone())
+                        all.AddAll(pasted)
+                        cursorBlock = all.Size() - 1
+                    }
+                } else {
+                    if colValue <= plen {
+                        all.AddAll(pasted)
+                        cursorBlock = all.Size() - 1
+                        all.Add(cur.Clone())
+                    } else {
+                        if atEnd {
+                            all.Add(cur.Clone())
+                            all.AddAll(pasted)
+                            cursorBlock = all.Size() - 1
+                        } else {
+                            all.Add(self.BlockRange(l, 0, colValue))
+                            all.AddAll(pasted)
+                            cursorBlock = all.Size() - 1
+                            all.Add(self.BlockRange(l, colValue, -1))
+                        }
+                    }
+                }
+            }
+        }
+        const tn = self.TrailingNewline()
+        self.Load(RichTextRender(all))
+        self.SetTrailingNewline(tn)
+        if cursorBlock >= 0 && cursorBlock < self.Buffer().GetLineCount() {
+            const it = self.LineIter(cursorBlock)
+            if !sit.TextIterEndsLine(it) {
+                const step = sit.TextIterForwardToLineEnd(it)
+                it = step.At
+            }
+            sit.TextBufferPlaceCursor(self.Buffer(), it)
+        }
+        discard self.View().base().GrabFocus()
+        self.EmitChanged()
+    }
+
+    fn PasteHtml(self, html String) void {
+        const conv = NewHtmlConverter()
+        conv.SetHeadingShift(0)
+        conv.Convert(html, false)
+        if conv.BlocksValue().Size() == 0 return
+        const conv2 = conv.Clone()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($conv2, $owner) {
+            ClipperFetchImages(conv2, owner.NotesDir(), owner.NoteId(), appcore.NoHttpSession(), streams.NoCancellable())
+            const clip = NewNoteClip("", owner.NoteId())
+            clip.Blocks().AddAll(conv2.BlocksValue())
+            owner.InsertClip(clip)
+        })
+    }
+
+    fn ReadClipboardText(self, mime String, handler TextHandler) void {
+        const clipboard = self.View().base().GetClipboard()
+        const handler3 = handler.Clone()
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture(clipboard, $handler3, $owner2, mime) {
+            const data = appcore.ClipboardBytes(clipboard, mime) else fault {
+                discard fault
+                owner2.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't read the clipboard"))
+                return
+            }
+            handler3.Call(values.ValidText(values.TextFrom(data, 0)))
+        })
+    }
+
+    fn SpanAt(self, it sit.TextIter) Span {
+        const s = NewSpan("", false, false, "")
+        const each = values.Shared<sit.TextTag>(sit.TextIterTags(it), fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+        for t in each.Items() {
+            if t.Same(self.TagBold()) {
+                s.SetBold(true)
+            } else {
+                if t.Same(self.TagItalic()) {
+                    s.SetItalic(true)
+                } else {
+                    if t.Same(self.TagUnderline()) {
+                        s.SetUnderline(true)
+                    } else {
+                        if t.Same(self.TagStrike()) {
+                            s.SetStrike(true)
+                        } else {
+                            if t.Same(self.TagMono()) {
+                                s.SetCode(true)
+                            } else {
+                                if self.LinkTags().Has(t) {
+                                    s.SetHref(cells.OrEmpty(self.LinkTags().Get(t)))
+                                } else {
+                                    if t.GetName() != "" {
+                                        const n = t.GetName()
+                                        if strings.StartsWith(n, "fg:") {
+                                            s.SetColor(cells.Substring(n, 3, -1))
+                                        } else {
+                                            if strings.StartsWith(n, "bg:") {
+                                                s.SetHighlight(cells.Substring(n, 3, -1))
+                                            } else {
+                                                if strings.StartsWith(n, "font:") {
+                                                    s.SetFont(cells.Substring(n, 5, -1))
+                                                } else {
+                                                    if strings.StartsWith(n, "size:") {
+                                                        s.SetSize(numeric.ParseInt(cells.Substring(n, 5, -1)))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return s
+    }
+
+    fn LinkAt(self, it sit.TextIter) Option<String> {
+        const each = values.Shared<sit.TextTag>(sit.TextIterTags(it), fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+        for t in each.Items() {
+            if self.LinkTags().Has(t) return self.LinkTags().Get(t)
+        }
+        return .None
+    }
+
+    /// The place of the text under a point of the view.
+    fn iterAt(self, x f64, y f64) Option<sit.TextIter> {
+        const at = self.View().base().WindowToBufferCoords(sit.TextWindowType.Widget, values.IntOfF64(x), values.IntOfF64(y))
+        sit.TextViewIterAtLocation(self.View().base(), at.BufferX, at.BufferY)
+    }
+
+    fn OnClick(self, x f64, y f64) void {
+        if self.Buffer().GetHasSelection() return
+        const it = self.iterAt(x, y) else { return }
+        const href = self.LinkAt(it)
+        if href.IsNone() return
+        self.OpenLink(cells.OrEmpty(href))
+    }
+
+    fn OpenLink(self, href String) void {
+        if strings.StartsWith(href, "note:") || strings.StartsWith(href, "section:") {
+            self.EmitNavigate(href)
+            return
+        }
+        if strings.StartsWith(href, "attachments/") {
+            ImageObjectOpenExternal(values.JoinPath([self.NotesDir(), cells.Or(platform.UriUnescape(href, ""), href)]), windowOf(self.View().base()))
+            return
+        }
+        const owner = self.Clone()
+        const target = strings.Copy(href)
+        fibers.Start(fn() void capture($owner, $target) {
+            const opened = appcore.OpenUri(target, windowOf(owner.View().base().AsWidget())) else fault {
+                discard fault
+                owner.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't open the link"))
+                return
+            }
+            discard opened
+        })
+    }
+
+    fn CopyParagraphLink(self) void {
+        if self.NoteId() == "" return
+        const id = self.EnsureLineAnchor(self.CurrentLine())
+        const href = "note:" + self.NoteId() + "#" + id
+        self.View().base().GetClipboard().SetText(href)
+        SetRichEditorCopiedLink(.Some(strings.Copy(href)))
+        self.EmitStatus(i18n.TrIn("singularity-notes", "Link copied. Paste it in any page."))
+    }
+
+    /// Takes over the paste of notes, pages of the web, links, pictures and files; true when the text view must not paste.
+    fn OnPaste(self) bool {
+        const clipboard = self.View().base().GetClipboard()
+        const formats = clipboard.GetFormats()
+        const plain = formats.ContainGtype(sit.ContentTypeString())
+        const linked = clipboard.IsLocal() && !RichEditorCopiedLink().IsNone()
+        if self.NoteId() != "" && formats.ContainMimeType(NoteClipMime()) {
+            const owner = self.Clone()
+            self.ReadClipboardText(NoteClipMime(), NewTextHandler(fn(text String) void capture($owner) {
+                const clip = NoteClipParseNative(text)
+                if !clip.IsNull() { owner.InsertClip(clip) }
+            }))
+            return true
+        }
+        if self.NoteId() != "" && formats.ContainMimeType("text/html") && !linked {
+            const owner = self.Clone()
+            self.ReadClipboardText("text/html", NewTextHandler(fn(text String) void capture($owner) { owner.PasteHtml(text) }))
+            return true
+        }
+        if linked && plain {
+            const href = cells.OrEmpty(RichEditorCopiedLink())
+            const owner = self.Clone()
+            fibers.Start(fn() void capture(clipboard, $href, $owner) {
+                const text = appcore.ClipboardText(clipboard) else fault {
+                    discard fault
+                    return
+                }
+                owner.pasteLinkOrText(text, href)
+            })
+            return true
+        }
+        if formats.ContainGtype(sit.ContentTypeTexture()) && !plain {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture(clipboard, $owner) {
+                const texture = appcore.ClipboardTexture(clipboard) else fault {
+                    discard fault
+                    owner.EmitStatus(i18n.TrIn("singularity-notes", "The picture could not be pasted"))
+                    return
+                }
+                owner.InsertTexture(texture)
+            })
+            return true
+        }
+        if formats.ContainGtype(sit.ContentTypeFileList()) && !plain {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture(clipboard, $owner) {
+                for f in appcore.ClipboardFiles(clipboard).Items() { owner.InsertFile(f) }
+            })
+            return true
+        }
+        false
+    }
+
+    /// Pastes a text of the clipboard, as a link when it is the link copied last.
+    fn pasteLinkOrText(self, text String, href String) void {
+        if text != href || !(strings.StartsWith(href, "note:") || strings.StartsWith(href, "section:")) {
+            discard self.Buffer().DeleteSelection(true, true)
+            sit.TextBufferInsertAt(self.Buffer(), sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert()), text)
+            return
+        }
+        var title = RichEditorLinkTitle().Call(href) if !RichEditorLinkTitle().IsNull() else ""
+        if strings.Contains(href, "#") {
+            title = i18n.Fill1(i18n.TrIn("singularity-notes", "%s (paragraph)"), title) if title != "" else i18n.TrIn("singularity-notes", "Linked paragraph")
+        }
+        var s = 0
+        var e = 0
+        const sel = self.SelectionOffsets(&s, &e)
+        self.InsertLink(s, e, sel, title if title != "" else strings.Copy(href), href)
+    }
+
+    fn InsertTexture(self, tex sit.Texture) void {
+        if self.NoteId() == "" return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = AttachmentsSaveTexture(self.NotesDir(), self.NoteId(), tex, "pasted") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rel = strings.Copy(got)
+            self.InsertBlockAtCursor(RichTextImageBlock(i18n.TrIn("singularity-notes", "Pasted picture"), rel, 0))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitStatus(i18n.TrIn("singularity-notes", "The picture could not be pasted"))
+            }
+            None: {}
+        }
+    }
+
+    fn InsertFile(self, file platform.File) void {
+        if self.NoteId() == "" return
+        const path = cells.Or(file.GetPath(), "")
+        if strings.EndsWith(values.Down(path), ".pdf") {
+            const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            self.EmitAttachRequested(file, sit.TextIterLine(c))
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = AttachmentsImportFile(self.NotesDir(), self.NoteId(), file, .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rel = strings.Copy(got)
+            if AttachmentsIsImage(path) {
+                self.InsertBlockAtCursor(RichTextImageBlock(cells.Or(file.GetBasename(), ""), rel, 0))
+            } else {
+                const b = NewBlock(BlockKind.File)
+                b.SetAlt(cells.Or(file.GetBasename(), values.BaseName(rel)))
+                b.SetImage(strings.Copy(rel))
+                self.InsertBlockAtCursor(b)
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "The file could not be added: %s"), e.Message))
+            }
+            None: {}
+        }
+    }
+
+    fn InsertBlockAtCursor(self, b Block) void {
+        const at = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        self.InsertBlockAtLineEnd(sit.TextIterLine(at), b, sit.TextIterLineOffset(at) == 0 && sit.TextIterEndsLine(at))
+    }
+
+    fn InsertBlockAtLineEnd(self, line i32, b Block, replaceEmpty bool) void {
+        self.SetInternalEdit(true)
+        var at = self.LineIter(line)
+        if !replaceEmpty || !self.ObjectAtLine(line).IsNull() {
+            if !sit.TextIterEndsLine(at) {
+                const step = sit.TextIterForwardToLineEnd(at)
+                at = step.At
+            }
+            const offset = sit.TextIterOffset(at)
+            const inserted = "\n"
+            sit.TextBufferInsertAt(self.Buffer(), at, inserted)
+            at = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+        }
+        const objLine = sit.TextIterLine(at)
+        self.ApplyLineStyle(objLine, NewLineStyle())
+        const obj = self.CreateObject(b)
+        self.InsertObjectAnchor(&at, obj)
+        if sit.TextIterIsEnd(at) || sit.TextIterEndsLine(at) && sit.TextIterLine(at) == self.Buffer().GetLineCount() - 1 {
+            const offset = sit.TextIterOffset(at)
+            const inserted = "\n"
+            sit.TextBufferInsertAt(self.Buffer(), at, inserted)
+            at = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+        } else {
+            const step = sit.TextIterForwardChar(at)
+            at = step.At
+        }
+        if sit.TextIterLine(at) == objLine {
+            const step = sit.TextIterForwardLine(at)
+            at = step.At
+        }
+        self.SetInternalEdit(false)
+        sit.TextBufferPlaceCursor(self.Buffer(), at)
+        discard self.View().base().GrabFocus()
+        self.EmitChanged()
+    }
+
+    fn InsertTextAfterObject(self, obj NoteObject, text String) void {
+        const table = self.Objects()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !entry.Same(obj) || key.GetDeleted() continue
+            var it = sit.TextBufferIterAtChildAnchor(self.Buffer(), key)
+            if !sit.TextIterEndsLine(it) {
+                const step = sit.TextIterForwardToLineEnd(it)
+                it = step.At
+            }
+            const offset = sit.TextIterOffset(it)
+            const inserted = "\n" + text
+            sit.TextBufferInsertAt(self.Buffer(), it, inserted)
+            it = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+            self.EmitChanged()
+            return
+        }
+    }
+
+    fn InsertPrintoutAfter(self, obj NoteObject, path String) void {
+        const table = self.Objects()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !entry.Same(obj) || key.GetDeleted() continue
+            var it = sit.TextBufferIterAtChildAnchor(self.Buffer(), key)
+            self.EmitPrintoutRequested(path, sit.TextIterLine(it))
+            return
+        }
+    }
+
+    fn ObjectLine(self, obj NoteObject) i32 {
+        const table = self.Objects()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !entry.Same(obj) || key.GetDeleted() continue
+            var it = sit.TextBufferIterAtChildAnchor(self.Buffer(), key)
+            return sit.TextIterLine(it)
+        }
+        return -1
+    }
+
+    fn FocusAfterObject(self, obj NoteObject) void {
+        const l = self.ObjectLine(obj)
+        if l < 0 return
+        if l + 1 >= self.Buffer().GetLineCount() {
+            var end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+            self.SetInternalEdit(true)
+            const offset = sit.TextIterOffset(end)
+            const inserted = "\n"
+            sit.TextBufferInsertAt(self.Buffer(), end, inserted)
+            end = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+            self.SetInternalEdit(false)
+        }
+        sit.TextBufferPlaceCursor(self.Buffer(), self.LineIter(l + 1))
+        discard self.View().base().GrabFocus()
+    }
+
+    fn FocusBeforeObject(self, obj NoteObject) void {
+        const l = self.ObjectLine(obj)
+        if l <= 0 return
+        const it = self.LineIter(l - 1)
+        if !sit.TextIterEndsLine(it) {
+            const step = sit.TextIterForwardToLineEnd(it)
+            it = step.At
+        }
+        sit.TextBufferPlaceCursor(self.Buffer(), it)
+        discard self.View().base().GrabFocus()
+    }
+
+    fn OnKey(self, keyval u32, keycode u32, stateValue u32) bool {
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const alt = (stateValue & sit.ModifierTypeAltMask()) != 0
+        const k = lowerKey(keyval)
+        if ctrl && alt && k >= sit.Key1() && k <= sit.Key6() {
+            self.SetHeading(values.IntOfU32(values.SubU32(k, sit.Key0())))
+            return true
+        }
+        if ctrl && shift && k == sit.Keyn() {
+            self.SetHeading(0)
+            return true
+        }
+        if ctrl && !alt && k == sit.Keyb() {
+            self.ToggleStyle("bold")
+            return true
+        }
+        if ctrl && !alt && k == sit.Keyi() {
+            self.ToggleStyle("italic")
+            return true
+        }
+        if ctrl && !alt && k == sit.Keyu() {
+            self.ToggleStyle("underline")
+            return true
+        }
+        if ctrl && k == sit.Keyminus() {
+            self.ToggleStyle("strike")
+            return true
+        }
+        if ctrl && shift && k == sit.Keyh() {
+            self.SetHighlight(.Some("yellow"))
+            return true
+        }
+        if ctrl && k == sit.Keyl() && !shift {
+            self.ToggleList(BlockKind.Check)
+            return true
+        }
+        if ctrl && k == sit.Keyperiod() {
+            self.ToggleList(BlockKind.Bullet)
+            return true
+        }
+        if ctrl && k == sit.Keyslash() {
+            self.ToggleList(BlockKind.Numbered)
+            return true
+        }
+        if ctrl && k == sit.Keyk() {
+            self.RequestLink()
+            return true
+        }
+        if ctrl && !alt && !shift && k >= sit.Key0() && k <= sit.Key9() {
+            if k == sit.Key0() {
+                self.ClearTags()
+                return true
+            }
+            if k == sit.Key1() {
+                self.ToggleList(BlockKind.Check)
+                return true
+            }
+            const def = TagCatalogGetDefault().ByShortcut(values.ByteText(values.ByteOfU32(values.AddU32(u32.From(48), values.SubU32(k, sit.Key0())))))
+            if !def.IsNull() {
+                self.ToggleTag(def.IdValue())
+                return true
+            }
+        }
+        if (keyval == sit.KeyTab() || keyval == sit.KeyISO_Left_Tab()) && !ctrl {
+            const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            const l = sit.TextIterLine(c)
+            var plen = 0
+            const list = self.ListKind(l, &plen) != BlockKind.Paragraph
+            if list || sit.TextIterLineOffset(c) <= plen || self.Buffer().GetHasSelection() || shift {
+                self.ChangeIndent(-1 if shift else 1)
+                return true
+            }
+            return false
+        }
+        if alt && shift && (keyval == sit.KeyRight() || keyval == sit.KeyLeft()) {
+            self.ChangeIndent(1 if keyval == sit.KeyRight() else -1)
+            return true
+        }
+        if (keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter()) && !shift && !ctrl return self.ContinueList()
+        if keyval == sit.KeyBackSpace() && !self.Buffer().GetHasSelection() {
+            var cursor = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            const line = sit.TextIterLine(cursor)
+            const prefix = self.PrefixLength(line)
+            if prefix > 0 && sit.TextIterLineOffset(cursor) == prefix {
+                var plen = 0
+                if self.ListKind(line, &plen) != BlockKind.Paragraph {
+                    self.RemoveListPrefix(line)
+                } else {
+                    const a = self.LineIter(line)
+                    const step = sinty.TextIterMoved(a, prefix - 1)
+                    a = step.At
+                    const anchor = sit.TextIterChildAnchor(a)
+                    if !anchor.IsNone() {
+                        self.RemoveChip(values.Must(anchor))
+                    }
+                }
+                self.EmitChanged()
+                return true
+            }
+            if sit.TextIterLineOffset(cursor) == 0 && line > 0 {
+                const obj = self.ObjectAtLine(line - 1)
+                if !obj.IsNull() {
+                    self.FocusBeforeObject(obj)
+                    return true
+                }
+                const st = self.ReadLineStyle(line)
+                if st.Indent() > 0 && prefix == 0 {
+                    self.ChangeIndent(-1)
+                    return true
+                }
+            }
+        }
+        if keyval == sit.KeyDelete() && !self.Buffer().GetHasSelection() {
+            const cursor = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            if sit.TextIterEndsLine(cursor) && sit.TextIterLine(cursor) + 1 < self.Buffer().GetLineCount() && !self.ObjectAtLine(sit.TextIterLine(cursor) + 1).IsNull() return true
+        }
+        return false
+    }
+
+    fn ContinueList(self) bool {
+        var cursor = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        const line = sit.TextIterLine(cursor)
+        if !self.ObjectAtLine(line).IsNull() {
+            self.FocusAfterObject(self.ObjectAtLine(line))
+            return true
+        }
+        var prefix = 0
+        const kind = self.ListKind(line, &prefix)
+        const st = self.ReadLineStyle(line)
+        if kind == BlockKind.Paragraph {
+            if st.Code() return false
+            if st.Heading() > 0 && sit.TextIterEndsLine(cursor) {
+                self.Buffer().BeginUserAction()
+                const offset = sit.TextIterOffset(cursor)
+                const inserted = "\n"
+                sit.TextBufferInsertAt(self.Buffer(), cursor, inserted)
+                cursor = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+                const ns = st.Copy()
+                ns.SetHeading(0)
+                self.ApplyLineStyle(sit.TextIterLine(cursor), ns)
+                self.Buffer().EndUserAction()
+                return true
+            }
+            return false
+        }
+        const lineEnd = cursor
+        if !sit.TextIterEndsLine(lineEnd) {
+            const step = sit.TextIterForwardToLineEnd(lineEnd)
+            lineEnd = step.At
+        }
+        const start = self.LineIter(line)
+        const step = sinty.TextIterMoved(start, prefix)
+        start = step.At
+        if cells.Strip(boundedText(self.Buffer(), start, lineEnd)) == "" && sit.TextIterOffset(start) >= sit.TextIterOffset(cursor) - 0 {
+            if st.Indent() > 0 {
+                self.ChangeIndent(-1)
+            } else {
+                self.RemoveListPrefix(line)
+            }
+            self.EmitChanged()
+            return true
+        }
+        self.Buffer().BeginUserAction()
+        const offset = sit.TextIterOffset(cursor)
+        const inserted = "\n"
+        sit.TextBufferInsertAt(self.Buffer(), cursor, inserted)
+        cursor = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+        const nl = sit.TextIterLine(cursor)
+        self.SetInternalEdit(true)
+        if kind == BlockKind.Check {
+            self.InsertCheckAnchor(&cursor, false)
+        } else {
+            if kind == BlockKind.Bullet {
+                const offset2 = sit.TextIterOffset(cursor)
+                const inserted2 = "• "
+                sit.TextBufferInsertAt(self.Buffer(), cursor, inserted2)
+                sit.TextBufferApplyTag(self.Buffer(), self.TagBullet(), sit.TextBufferIterAtOffset(self.Buffer(), offset2), sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted2)))
+                cursor = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted2))
+            } else {
+                const offset2 = sit.TextIterOffset(cursor)
+                const inserted2 = "1. "
+                sit.TextBufferInsertAt(self.Buffer(), cursor, inserted2)
+                sit.TextBufferApplyTag(self.Buffer(), self.TagNumber(), sit.TextBufferIterAtOffset(self.Buffer(), offset2), sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted2)))
+                cursor = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted2))
+            }
+        }
+        const rs = self.LineIter(nl)
+        const re = rs
+        if !sit.TextIterEndsLine(re) {
+            const step2 = sit.TextIterForwardToLineEnd(re)
+            re = step2.At
+        }
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagDone(), rs, re)
+        const ns = st.Copy()
+        ns.SetHeading(0)
+        self.ApplyLineStyle(nl, ns)
+        self.SetInternalEdit(false)
+        sit.TextBufferPlaceCursor(self.Buffer(), cursor)
+        self.Buffer().EndUserAction()
+        self.View().base().ScrollMarkOnscreen(self.Buffer().GetInsert())
+        self.Renumber()
+        self.EmitChanged()
+        return true
+    }
+
+    fn RemoveListPrefix(self, line i32) void {
+        var plen = 0
+        const kind = self.ListKind(line, &plen)
+        if kind == BlockKind.Paragraph return
+        const chipn = self.ChipCount(line)
+        self.SetInternalEdit(true)
+        var start = self.LineIter(line)
+        const step = sinty.TextIterMoved(start, chipn)
+        start = step.At
+        var end = start
+        const step2 = sinty.TextIterMoved(end, plen - chipn)
+        end = step2.At
+        const a = sit.TextIterChildAnchor(start)
+        if !a.IsNone() {
+            discard self.Checks().Unset(values.Must(a))
+        }
+        const st = self.ReadLineStyle(line)
+        const offset = sit.TextIterOffset(start)
+        sit.TextBufferDeleteRange(self.Buffer(), start, end)
+        start = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        end = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        var ls = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var le = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        self.LineRange(line, &ls, &le)
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagDone(), ls, le)
+        self.ApplyLineStyle(line, st)
+        self.SetInternalEdit(false)
+        self.ScheduleRenumber()
+    }
+
+    fn SelectedLines(self, &first i32, &last i32) void {
+        const selection = sinty.TextSelection(self.Buffer())
+        var a = selection.Start
+        var b = selection.End
+        if !selection.Any {
+            a = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            b = a
+        }
+        first = sit.TextIterLine(a)
+        last = sit.TextIterLine(b)
+        if last > first && sit.TextIterStartsLine(b) {
+            last -= 1
+        }
+    }
+
+    fn ToggleList(self, kind BlockKind) void {
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        var plen = 0
+        const remove = self.ListKind(first, &plen) == kind
+        self.Buffer().BeginUserAction()
+        self.SetInternalEdit(true)
+        for l in range(first, last + 1, 1) {
+            if !self.ObjectAtLine(l).IsNull() continue
+            const current = self.ListKind(l, &plen)
+            if current != BlockKind.Paragraph {
+                self.SetInternalEdit(false)
+                self.RemoveListPrefix(l)
+                self.SetInternalEdit(true)
+            }
+            if remove continue
+            const st = self.ReadLineStyle(l)
+            st.SetHeading(0)
+            st.SetQuote(false)
+            st.SetCode(false)
+            var at = self.LineIter(l)
+            const step = sinty.TextIterMoved(at, self.ChipCount(l))
+            at = step.At
+            if kind == BlockKind.Check {
+                self.InsertCheckAnchor(&at, false)
+            } else {
+                if kind == BlockKind.Bullet {
+                    const offset = sit.TextIterOffset(at)
+                    const inserted = "• "
+                    sit.TextBufferInsertAt(self.Buffer(), at, inserted)
+                    sit.TextBufferApplyTag(self.Buffer(), self.TagBullet(), sit.TextBufferIterAtOffset(self.Buffer(), offset), sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted)))
+                    at = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+                } else {
+                    const offset = sit.TextIterOffset(at)
+                    const inserted = "1. "
+                    sit.TextBufferInsertAt(self.Buffer(), at, inserted)
+                    sit.TextBufferApplyTag(self.Buffer(), self.TagNumber(), sit.TextBufferIterAtOffset(self.Buffer(), offset), sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted)))
+                    at = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+                }
+            }
+            self.ApplyLineStyle(l, st)
+        }
+        self.SetInternalEdit(false)
+        self.Buffer().EndUserAction()
+        self.Renumber()
+        self.EmitChanged()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn ChangeIndent(self, delta i32) void {
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        for l in range(first, last + 1, 1) {
+            if !self.ObjectAtLine(l).IsNull() continue
+            const st = self.ReadLineStyle(l)
+            if st.Heading() > 0 || st.Code() continue
+            st.SetIndent(numeric.ClampInt(st.Indent() + delta, 0, RichEditorMaxIndent()))
+            self.ApplyLineStyle(l, st)
+        }
+        self.Renumber()
+        self.EmitChanged()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn SetHeading(self, level i32) void {
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        self.Buffer().BeginUserAction()
+        for l in range(first, last + 1, 1) {
+            if !self.ObjectAtLine(l).IsNull() continue
+            var holds = level > 0
+            if holds {
+                var unused i32 = 0
+                holds = self.ListKind(l, &unused) != BlockKind.Paragraph
+            }
+            if holds {
+                self.RemoveListPrefix(l)
+            }
+            const st = NewLineStyle()
+            st.SetHeading(level)
+            if level == 0 {
+                st.SetIndent(self.ReadLineStyle(l).Indent())
+            }
+            self.ApplyLineStyle(l, st)
+        }
+        self.Buffer().EndUserAction()
+        self.EmitChanged()
+        self.EmitCursorMoved()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn SetBlockStyle(self, style String) void {
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        self.Buffer().BeginUserAction()
+        for l in range(first, last + 1, 1) {
+            if !self.ObjectAtLine(l).IsNull() continue
+            const st = NewLineStyle()
+            if style == "quote" {
+                st.SetQuote(true)
+            } else {
+                if style == "code" {
+                    var unused i32 = 0
+                    if self.ListKind(l, &unused) != BlockKind.Paragraph {
+                        self.RemoveListPrefix(l)
+                    }
+                    st.SetCode(true)
+                }
+            }
+            self.ApplyLineStyle(l, st)
+        }
+        self.Buffer().EndUserAction()
+        self.EmitChanged()
+        self.EmitCursorMoved()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn CurrentHeading(self) i32 {
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        return self.ReadLineStyle(sit.TextIterLine(c)).Heading()
+    }
+
+    fn CurrentBlockStyle(self) String {
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        const st = self.ReadLineStyle(sit.TextIterLine(c))
+        if st.Code() return "code"
+        if st.Quote() return "quote"
+        if st.Heading() > 0 return "h" + format.I32(st.Heading())
+        return "body"
+    }
+
+    fn CurrentList(self) BlockKind {
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        var unused i32 = 0
+        return self.ListKind(sit.TextIterLine(c), &unused)
+    }
+
+    fn ToggleStyle(self, key String) void {
+        const on = !self.HasTyping(key)
+        self.ApplyInline(key, on)
+    }
+
+    fn ApplyInline(self, key String, on bool) void {
+        const tag = self.TypingTag(key)
+        if tag.IsNone() return
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if selection.Any {
+            if on {
+                sit.TextBufferApplyTag(self.Buffer(), tag, a, b)
+            } else {
+                sit.TextBufferRemoveTag(self.Buffer(), tag, a, b)
+            }
+            self.EmitChanged()
+        }
+        if on {
+            discard self.Typing().Add(strings.Copy(key))
+        } else {
+            discard self.Typing().Remove(key)
+        }
+        self.EmitCursorMoved()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn ReplaceKind(self, kind String, valueValue Option<String>) void {
+        const a = values.NewVar<sit.TextIter>(sit.TextBufferStartIter(sit.NewTextBuffer(.None)), fn(value sit.TextIter) sit.TextIter { value })
+        const b = values.NewVar<sit.TextIter>(sit.TextBufferStartIter(sit.NewTextBuffer(.None)), fn(value sit.TextIter) sit.TextIter { value })
+        const selection = sinty.TextSelection(self.Buffer())
+        a.Set(selection.Start)
+        b.Set(selection.End)
+        const sel = selection.Any
+        if sel {
+            const kind2 = strings.Copy(kind)
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.Buffer().GetTagTable().Foreach(fn(t sit.TextTag) void capture($kind2, $owner, $a2, $b2) {
+                if strings.StartsWith(t.GetName(), kind2 + ":") {
+                    sit.TextBufferRemoveTag(owner.Buffer(), t, a2.Get(), b2.Get())
+                }
+            })
+            if !valueValue.IsNone() && !cells.IsText(valueValue, "") {
+                sit.TextBufferApplyTag(self.Buffer(), self.StyleTag(kind, cells.OrEmpty(valueValue)), a.Get(), b.Get())
+            }
+            self.EmitChanged()
+        }
+        for k in self.Typing().Keys().Items() {
+            if strings.StartsWith(k, kind + ":") {
+                discard self.Typing().Remove(k)
+            }
+        }
+        if !valueValue.IsNone() && !cells.IsText(valueValue, "") {
+            discard self.Typing().Add(kind + ":" + cells.OrEmpty(valueValue))
+        }
+        self.EmitCursorMoved()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn SetColor(self, color Option<String>) void {
+        self.ReplaceKind("fg", color)
+    }
+
+    fn SetHighlight(self, color Option<String>) void {
+        const current = self.TypingValue("bg")
+        self.ReplaceKind("bg", .None if cells.IsText(color, current) else cells.CopyOption(color))
+    }
+
+    fn SetFont(self, family Option<String>) void {
+        self.ReplaceKind("font", family)
+    }
+
+    fn SetSize(self, points i32) void {
+        self.ReplaceKind("size", .Some(format.I32(points)) if points > 0 else .None)
+    }
+
+    fn ClearFormatting(self) void {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if selection.Any {
+            for t in self.AllInlineTags().Items() {
+                if !self.LinkTags().Has(t) && !t.Same(self.TagDone()) {
+                    sit.TextBufferRemoveTag(self.Buffer(), t, a, b)
+                }
+            }
+            self.EmitChanged()
+        }
+        self.Typing().Clear()
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        for l in range(first, last + 1, 1) {
+            if self.ObjectAtLine(l).IsNull() {
+                self.ApplyLineStyle(l, NewLineStyle())
+            }
+        }
+        self.EmitCursorMoved()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn ToggleTag(self, tagId String) void {
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        const remove = self.LineTags(first).Contains(tagId)
+        self.SetInternalEdit(true)
+        for l in range(first, last + 1, 1) {
+            if !self.ObjectAtLine(l).IsNull() continue
+            const tags = self.LineTags(l)
+            if remove {
+                const it = self.LineIter(l)
+                for i in range(0, tags.Size(), 1) {
+                    const a = sit.TextIterChildAnchor(it)
+                    if !a.IsNone() && cells.IsText(self.Chips().Get(values.Must(a)), tagId) {
+                        self.SetInternalEdit(false)
+                        self.RemoveChip(values.Must(a))
+                        self.SetInternalEdit(true)
+                        break
+                    }
+                    const step = sit.TextIterForwardChar(it)
+                    it = step.At
+                }
+            } else {
+                if !tags.Contains(tagId) {
+                    const st = self.ReadLineStyle(l)
+                    var at = self.LineIter(l)
+                    const step = sinty.TextIterMoved(at, tags.Size())
+                    at = step.At
+                    self.InsertChip(&at, tagId)
+                    self.ApplyLineStyle(l, st)
+                }
+            }
+        }
+        self.SetInternalEdit(false)
+        self.EmitChanged()
+        discard self.View().base().GrabFocus()
+    }
+
+    fn ClearTags(self) void {
+        var first = 0
+        var last = 0
+        self.SelectedLines(&first, &last)
+        for l in range(first, last + 1, 1) {
+            const n = self.ChipCount(l)
+            if n == 0 continue
+            var a = self.LineIter(l)
+            var b = a
+            const step = sinty.TextIterMoved(b, n)
+            b = step.At
+            const offset = sit.TextIterOffset(a)
+            sit.TextBufferDeleteRange(self.Buffer(), a, b)
+            a = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+            b = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        }
+        self.EmitChanged()
+    }
+
+    fn CurrentTags(self) cells.List<String> {
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        return self.LineTags(sit.TextIterLine(c))
+    }
+
+    fn OnCheckToggled(self, anchor sit.TextChildAnchor, check sit.CheckButton) void {
+        if anchor.GetDeleted() return
+        var start = sit.TextBufferIterAtChildAnchor(self.Buffer(), anchor)
+        const end = start
+        if !sit.TextIterEndsLine(end) {
+            const step = sit.TextIterForwardToLineEnd(end)
+            end = step.At
+        }
+        const textStart = start
+        const step = sit.TextIterForwardChar(textStart)
+        textStart = step.At
+        if check.GetActive() {
+            sit.TextBufferApplyTag(self.Buffer(), self.TagDone(), textStart, end)
+        } else {
+            sit.TextBufferRemoveTag(self.Buffer(), self.TagDone(), textStart, end)
+        }
+        self.EmitChanged()
+    }
+
+    fn RequestLink(self) void {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        const selected = selection.Any
+        const app = runningApplication()
+        const dialog = sinty.NewApplicationConfirmDialog(app, i18n.TrIn("singularity-notes", "Add Link"), "insert-link", i18n.TrIn("singularity-notes", "Link the selected text to a web address.") if selected else i18n.TrIn("singularity-notes", "Insert a link to a web address."), i18n.TrIn("singularity-notes", "Add Link"), sinty.ConfirmActionStyle.Suggested)
+        setTransientFor(dialog.Dialog.Window, windowOf(self.View().base()))
+        const url = sit.NewEntry()
+        url.SetPlaceholderText("https://")
+        url.SetInputPurpose(sit.InputPurpose.Url)
+        dialog.CustomArea().Append(url)
+        const labelEntry = values.NewVar<Option<sit.Entry>>(.None, fn(value Option<sit.Entry>) Option<sit.Entry> { value })
+        if !selected {
+            labelEntry.Set(.Some(sit.NewEntry()))
+            values.Must(labelEntry.Get()).SetPlaceholderText(i18n.TrIn("singularity-notes", "Text to show"))
+            dialog.CustomArea().Append(values.Must(labelEntry.Get()))
+        }
+        const startOffset = sit.TextIterOffset(a)
+        const endOffset = sit.TextIterOffset(b)
+        discard url.OnActivate(fn() void capture(url, dialog) {
+            if cells.Strip(url.GetText()) != "" { sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary) }
+        })
+        const owner = self.Clone()
+        const labelEntry2 = labelEntry.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(url, $owner, startOffset, endOffset, selected, $labelEntry2, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                var href = cells.Strip(url.GetText())
+                if href != "" && !strings.Contains(href, ":") && !strings.StartsWith(href, "mailto:") {
+                    href = "https://" + href
+                }
+                if href != "" {
+                    owner.InsertLink(startOffset, endOffset, selected, values.Must(labelEntry2.Get()).GetText() if !labelEntry2.Get().IsNone() else strings.Copy(href), href)
+                }
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn SelectionOffsets(self, &start i32, &end i32) bool {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        const sel = selection.Any
+        start = sit.TextIterOffset(a)
+        end = sit.TextIterOffset(b)
+        return sel
+    }
+
+    fn InsertLink(self, startOffset i32, endOffset i32, selected bool, label String, href String) void {
+        const h = values.Replaced(values.Replaced(href, " ", "%20"), ")", "%29")
+        var a = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var b = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        self.Buffer().BeginUserAction()
+        if selected {
+            a = sit.TextBufferIterAtOffset(self.Buffer(), startOffset)
+            b = sit.TextBufferIterAtOffset(self.Buffer(), endOffset)
+            for t in self.LinkTags().Keys().Items() {
+                sit.TextBufferRemoveTag(self.Buffer(), t, a, b)
+            }
+            sit.TextBufferApplyTag(self.Buffer(), self.LinkTag(h), a, b)
+        } else {
+            a = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            const off = sit.TextIterOffset(a)
+            const text = cells.Strip(label) if cells.Strip(label) != "" else strings.Copy(h)
+            self.SetInternalEdit(true)
+            const offset = sit.TextIterOffset(a)
+            const inserted = text
+            sit.TextBufferInsertAt(self.Buffer(), a, inserted)
+            a = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+            self.SetInternalEdit(false)
+            b = sit.TextBufferIterAtOffset(self.Buffer(), off)
+            sit.TextBufferApplyTag(self.Buffer(), self.LinkTag(h), b, a)
+            sit.TextBufferPlaceCursor(self.Buffer(), a)
+        }
+        self.Buffer().EndUserAction()
+        self.EmitChanged()
+    }
+
+    fn ReplaceBracketsWithLink(self, label String, href String) void {
+        var c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        var s = c
+        const step = sinty.TextIterMoved(s, -2)
+        s = step.At
+        if step.Done && boundedText(self.Buffer(), s, c) == "[[" {
+            self.SetInternalEdit(true)
+            const offset = sit.TextIterOffset(s)
+            sit.TextBufferDeleteRange(self.Buffer(), s, c)
+            s = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+            c = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+            self.SetInternalEdit(false)
+        }
+        self.InsertLink(0, 0, false, label, href)
+    }
+
+    fn FocusEnd(self) void {
+        const end = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        sit.TextBufferPlaceCursor(self.Buffer(), end)
+        discard self.View().base().GrabFocus()
+    }
+
+    fn FocusLine(self, line i32) void {
+        if line < 0 || line >= self.Buffer().GetLineCount() return
+        const it = self.LineIter(line)
+        sit.TextBufferPlaceCursor(self.Buffer(), it)
+        discard self.View().base().GrabFocus()
+        discard self.View().base().ScrollToIter(it, 0.1, true, 0.0, 0.3)
+    }
+
+    fn CurrentLine(self) i32 {
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        return sit.TextIterLine(c)
+    }
+
+    fn CurrentColumn(self) i32 {
+        const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        return sit.TextIterLineOffset(c)
+    }
+
+    fn PlaceCursorQuiet(self, line i32, column i32) void {
+        if line < 0 || line >= self.Buffer().GetLineCount() return
+        var it = self.LineIter(line)
+        const max = sinty.TextIterLineLength(it) - (1 if line < self.Buffer().GetLineCount() - 1 else 0)
+        const step = sinty.TextBufferIterAtLineOffset(self.Buffer(), line, numeric.MaxInt(0, numeric.MinInt(column, max)))
+        it = step.At
+        sit.TextBufferPlaceCursor(self.Buffer(), it)
+    }
+
+    fn SetCarets(self, list cells.List<RemoteCaret>) void {
+        self.View().Carets().Clear()
+        self.View().Carets().AddAll(list)
+        self.View().base().QueueDraw()
+    }
+
+    fn ClearFind(self) void {
+        if self.FindStarts().Size() == 0 return
+        const s = sit.TextBufferIterAtOffset(self.Buffer(), 0)
+        const e = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagFind(), s, e)
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagFindCurrent(), s, e)
+        self.FindStarts().Clear()
+        self.FindEnds().Clear()
+        self.SetFindIndex(-1)
+    }
+
+    fn Find(self, query String) i32 {
+        self.ClearFind()
+        if query == "" return 0
+        const found = sinty.TextBufferFind(self.Buffer(), 0, query, true, 2147483647)
+        for i in range(0, found.Len() / 2, 1) {
+            const start = values.IntOfF64(found.At(i * 2))
+            const end = values.IntOfF64(found.At(i * 2 + 1))
+            sit.TextBufferApplyTag(self.Buffer(), self.TagFind(), sit.TextBufferIterAtOffset(self.Buffer(), start), sit.TextBufferIterAtOffset(self.Buffer(), end))
+            self.FindStarts().Add(start)
+            self.FindEnds().Add(end)
+        }
+        return self.FindStarts().Size()
+    }
+
+    fn FindStep(self, forward bool) i32 {
+        if self.FindStarts().Size() == 0 return -1
+        var s = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var e = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        if self.FindIndex() >= 0 {
+            s = sit.TextBufferIterAtOffset(self.Buffer(), self.FindStarts().At(self.FindIndex()))
+            e = sit.TextBufferIterAtOffset(self.Buffer(), self.FindEnds().At(self.FindIndex()))
+            sit.TextBufferRemoveTag(self.Buffer(), self.TagFindCurrent(), s, e)
+        }
+        if self.FindIndex() < 0 {
+            const c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+            self.SetFindIndex(0)
+            for i in range(0, self.FindStarts().Size(), 1) {
+                if self.FindStarts().At(i) >= sit.TextIterOffset(c) {
+                    self.SetFindIndex(i)
+                    break
+                }
+            }
+            if !forward {
+                self.SetFindIndex((self.FindIndex() - 1 + self.FindStarts().Size()) % self.FindStarts().Size())
+            }
+        } else {
+            self.SetFindIndex((self.FindIndex() + (1 if forward else -1) + self.FindStarts().Size()) % self.FindStarts().Size())
+        }
+        s = sit.TextBufferIterAtOffset(self.Buffer(), self.FindStarts().At(self.FindIndex()))
+        e = sit.TextBufferIterAtOffset(self.Buffer(), self.FindEnds().At(self.FindIndex()))
+        sit.TextBufferApplyTag(self.Buffer(), self.TagFindCurrent(), s, e)
+        sit.TextBufferSelectRange(self.Buffer(), s, e)
+        discard self.View().base().ScrollToIter(s, 0.1, true, 0.0, 0.3)
+        return self.FindIndex()
+    }
+
+    fn ReplaceCurrent(self, replacement String) i32 {
+        if self.FindIndex() < 0 || self.FindIndex() >= self.FindStarts().Size() return 0
+        var s = sit.TextBufferIterAtOffset(self.Buffer(), self.FindStarts().At(self.FindIndex()))
+        var e = sit.TextBufferIterAtOffset(self.Buffer(), self.FindEnds().At(self.FindIndex()))
+        const offset = sit.TextIterOffset(s)
+        sit.TextBufferDeleteRange(self.Buffer(), s, e)
+        s = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        e = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+        const offset2 = sit.TextIterOffset(s)
+        const inserted = replacement
+        sit.TextBufferInsertAt(self.Buffer(), s, inserted)
+        s = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
+        return 1
+    }
+
+    fn ReplaceAll(self, query String, replacement String) i32 {
+        const n = self.Find(query)
+        for i in range(self.FindStarts().Size() - 1, 0 - 1, -1) {
+            var s = sit.TextBufferIterAtOffset(self.Buffer(), self.FindStarts().At(i))
+            var e = sit.TextBufferIterAtOffset(self.Buffer(), self.FindEnds().At(i))
+            const offset = sit.TextIterOffset(s)
+            sit.TextBufferDeleteRange(self.Buffer(), s, e)
+            s = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+            e = sit.TextBufferIterAtOffset(self.Buffer(), offset)
+            const offset2 = sit.TextIterOffset(s)
+            const inserted = replacement
+            sit.TextBufferInsertAt(self.Buffer(), s, inserted)
+            s = sit.TextBufferIterAtOffset(self.Buffer(), offset2 + cells.CharCount(inserted))
+        }
+        self.ClearFind()
+        self.EmitChanged()
+        return n
+    }
+
+    fn HighlightLines(self, lines cells.List<i32>) void {
+        const s = sit.TextBufferIterAtOffset(self.Buffer(), 0)
+        const e = sit.TextBufferIterAtOffset(self.Buffer(), -1)
+        sit.TextBufferRemoveTag(self.Buffer(), self.TagPlay(), s, e)
+        for l in lines.Items() {
+            if l < 0 || l >= self.Buffer().GetLineCount() continue
+            var a = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            var b = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            self.LineRange(l, &a, &b)
+            sit.TextBufferApplyTag(self.Buffer(), self.TagPlay(), a, b)
+        }
+    }
+
+    fn LineText(self, line i32) String {
+        if line < 0 || line >= self.Buffer().GetLineCount() return ""
+        const a = self.LineIter(line)
+        const step = sinty.TextIterMoved(a, self.PrefixLength(line))
+        a = step.At
+        const b = a
+        if !sit.TextIterEndsLine(b) {
+            const step2 = sit.TextIterForwardToLineEnd(b)
+            b = step2.At
+        }
+        return cells.Strip(values.Replaced(boundedText(self.Buffer(), a, b), "￼", ""))
+    }
+
+    fn LineCount(self) i32 {
+        return self.Buffer().GetLineCount()
+    }
+
+    fn SelectedText(self) String {
+        const selection = sinty.TextSelection(self.Buffer())
+        const a = selection.Start
+        const b = selection.End
+        if !selection.Any return ""
+        return values.Replaced(boundedText(self.Buffer(), a, b), "￼", "")
+    }
+
+    fn InsertPlain(self, text String) void {
+        var c = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        const offset = sit.TextIterOffset(c)
+        const inserted = text
+        sit.TextBufferInsertAt(self.Buffer(), c, inserted)
+        c = sit.TextBufferIterAtOffset(self.Buffer(), offset + cells.CharCount(inserted))
+        discard self.View().base().GrabFocus()
+    }
+}
+
+fn NoRichEditor() RichEditor { RichEditor { cell = cells.NullCell<richEditorData>() } }
+
+fn richEditorFields() richEditorData {
+    const items = cells.NewList<sit.TextTag>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+    const items2 = cells.NewList<sit.TextTag>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { false })
+    richEditorData {
+        pageClip = NoClipSource()
+        tagH = items.Clone()
+        tagQuote = .None
+        tagCode = .None
+        tagIndent = items2.Clone()
+        tagBold = .None
+        tagItalic = .None
+        tagUnderline = .None
+        tagStrike = .None
+        tagMono = .None
+        tagDone = .None
+        tagBullet = .None
+        tagNumber = .None
+        tagFind = .None
+        tagFindCurrent = .None
+        tagPlay = .None
+        linkTags = cells.NewMap<sit.TextTag, String>(fn(value sit.TextTag) sit.TextTag { value }, fn(left sit.TextTag, right sit.TextTag) bool { left.Same(right) }, fn(value sit.TextTag) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        checks = cells.NewMap<sit.TextChildAnchor, sit.CheckButton>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Same(right) }, fn(value sit.TextChildAnchor) u64 { value.Id() }, fn(value sit.CheckButton) sit.CheckButton { value })
+        chips = cells.NewMap<sit.TextChildAnchor, String>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Same(right) }, fn(value sit.TextChildAnchor) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        objects = cells.NewMap<sit.TextChildAnchor, NoteObject>(fn(value sit.TextChildAnchor) sit.TextChildAnchor { value }, fn(left sit.TextChildAnchor, right sit.TextChildAnchor) bool { left.Same(right) }, fn(value sit.TextChildAnchor) u64 { value.Id() }, fn(value NoteObject) NoteObject { value.Clone() })
+        anchorMarks = cells.NewMap<sit.TextMark, String>(fn(value sit.TextMark) sit.TextMark { value }, fn(left sit.TextMark, right sit.TextMark) bool { left.Same(right) }, fn(value sit.TextMark) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        langMarks = cells.NewMap<sit.TextMark, String>(fn(value sit.TextMark) sit.TextMark { value }, fn(left sit.TextMark, right sit.TextMark) bool { left.Same(right) }, fn(value sit.TextMark) u64 { value.Id() }, fn(value String) String { strings.Copy(value) })
+        loading = false
+        internalEdit = false
+        pendingStyle = NoLineStyle()
+        typing = cells.TextSet()
+        renumberSource = 0
+        findStarts = cells.Ints()
+        findEnds = cells.Ints()
+        findIndex = -1
+        trailingNewline = false
+        viewValue = NoNotesTextView()
+        buffer = .None
+        notesDir = ""
+        noteId = ""
+        baseMargin = 0
+        changedEvent = cells.NewSignal<bool>()
+        statusEvent = cells.NewSignal<String>()
+        navigateEvent = cells.NewSignal<String>()
+        activatedEvent = cells.NewSignal<bool>()
+        cursorMovedEvent = cells.NewSignal<bool>()
+        pageLinkRequestedEvent = cells.NewSignal<bool>()
+        printoutRequestedEvent = cells.NewSignal<richEditorPrintoutRequested>()
+        attachRequestedEvent = cells.NewSignal<richEditorAttachRequested>()
+        linkDialogRequestedEvent = cells.NewSignal<bool>()
+        playHereRequestedEvent = cells.NewSignal<bool>()
+        taskRequestedEvent = cells.NewSignal<bool>()
+        translateRequestedEvent = cells.NewSignal<bool>()
+        selectPageRequestedEvent = cells.NewSignal<bool>()
+        pageCutRequestedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshRichEditor() RichEditor {
+
+    RichEditor { cell = cells.NewCell(richEditorFields()) }
+}
+
+fn NewRichEditor(margin i32) RichEditor {
+    const made = freshRichEditor()
+    made.SetBaseMargin(margin)
+    made.SetBuffer(sit.NewTextBuffer(.None))
+    made.Buffer().SetEnableUndo(false)
+    const scales = cells.RealsOf([1.0, 1.9, 1.55, 1.3, 1.15, 1.05, 1.0])
+    for i in range(1, 6 + 1, 1) {
+        const tag = made.Buffer().CreateTag("h" + format.I32(i))
+        tag.SetNumberProperty("scale", scales.At(i))
+        tag.SetNumberProperty("weight", 600.0 if i >= 5 else 700.0)
+        tag.SetNumberProperty("pixels-above-lines", 10.0 if i <= 2 else 6.0)
+        tag.SetNumberProperty("pixels-below-lines", 4.0)
+        made.TagH().Add(tag)
+        if i == 6 {
+            tag.SetNumberProperty("style", 2.0)
+        }
+    }
+    const tag = made.Buffer().CreateTag("quote")
+    tag.SetNumberProperty("left-margin", f64.From(margin + 18))
+    tag.SetNumberProperty("style", 2.0)
+    tag.SetRgbaProperty("foreground-rgba", RichEditorRgba("#6b6b73"))
+    made.SetTagQuote(tag)
+    const tag2 = made.Buffer().CreateTag("code")
+    tag2.SetStringProperty("family", "Monospace")
+    tag2.SetRgbaProperty("paragraph-background-rgba", RichEditorRgba("rgba(127,127,127,0.12)"))
+    tag2.SetNumberProperty("left-margin", f64.From(margin + 8))
+    made.SetTagCode(tag2)
+    for i in range(1, RichEditorMaxIndent() + 1, 1) {
+        const tag3 = made.Buffer().CreateTag("indent" + format.I32(i))
+        tag3.SetNumberProperty("left-margin", f64.From(margin + 28 * i))
+        made.TagIndent().Add(tag3)
+    }
+    const tag3 = made.Buffer().CreateTag("bold")
+    tag3.SetNumberProperty("weight", 700.0)
+    made.SetTagBold(tag3)
+    const tag4 = made.Buffer().CreateTag("italic")
+    tag4.SetNumberProperty("style", 2.0)
+    made.SetTagItalic(tag4)
+    const tag5 = made.Buffer().CreateTag("underline")
+    tag5.SetNumberProperty("underline", 1.0)
+    made.SetTagUnderline(tag5)
+    const tag6 = made.Buffer().CreateTag("strike")
+    tag6.SetBoolProperty("strikethrough", true)
+    made.SetTagStrike(tag6)
+    const tag7 = made.Buffer().CreateTag("mono")
+    tag7.SetStringProperty("family", "Monospace")
+    tag7.SetRgbaProperty("background-rgba", RichEditorRgba("rgba(127,127,127,0.16)"))
+    made.SetTagMono(tag7)
+    const tag8 = made.Buffer().CreateTag("done")
+    tag8.SetBoolProperty("strikethrough", true)
+    tag8.SetRgbaProperty("foreground-rgba", RichEditorRgba("#808080"))
+    made.SetTagDone(tag8)
+    const tag9 = made.Buffer().CreateTag("bullet")
+    tag9.SetNumberProperty("weight", 700.0)
+    made.SetTagBullet(tag9)
+    const tag10 = made.Buffer().CreateTag("number")
+    tag10.SetRgbaProperty("foreground-rgba", RichEditorRgba("#6b6b73"))
+    made.SetTagNumber(tag10)
+    const tag11 = made.Buffer().CreateTag("find")
+    tag11.SetRgbaProperty("background-rgba", RichEditorRgba("rgba(255,214,0,0.55)"))
+    made.SetTagFind(tag11)
+    const tag12 = made.Buffer().CreateTag("find-current")
+    tag12.SetRgbaProperty("background-rgba", RichEditorRgba("rgba(255,120,0,0.75)"))
+    made.SetTagFindCurrent(tag12)
+    const tag13 = made.Buffer().CreateTag("play")
+    tag13.SetRgbaProperty("paragraph-background-rgba", RichEditorRgba("rgba(53,132,228,0.18)"))
+    made.SetTagPlay(tag13)
+    made.SetView(NewNotesTextView())
+    made.View().base().SetBuffer(made.Buffer())
+    made.View().base().SetWrapMode(sit.WrapMode.WordChar)
+    made.View().base().SetLeftMargin(margin)
+    made.View().base().SetRightMargin(margin)
+    made.View().base().SetTopMargin(8 if margin > 16 else 4)
+    made.View().base().SetBottomMargin(40 if margin > 16 else 6)
+    made.View().base().SetPixelsBelowLines(4)
+    made.View().base().AddCssClass("notes-text")
+    made.View().base().SetHexpand(true)
+    const owner = made.Clone()
+    discard made.View().OnResized(fn(value1 i32) void capture($owner) { owner.viewResized(value1) })
+    MenusRouteSecondary(made.View().base().AsWidget())
+    const typed = made.Clone()
+    discard sit.TextBufferConnectInsertTextAfter(made.Buffer(), fn(at sit.TextIter, text String) void capture($typed) { typed.inserted(at, text) })
+    const owner2 = made.Clone()
+    discard made.Buffer().OnChanged(fn() void capture($owner2) { owner2.bufferChanged() })
+    const owner3 = made.Clone()
+    discard made.Buffer().OnMarkSet(fn(loc sit.TextIter, mark sit.TextMark) void capture($owner3) {
+        if mark.Same(owner3.Buffer().GetInsert()) {
+            owner3.View().base().SetCursorVisible(true)
+        }
+        if mark.Same(owner3.Buffer().GetInsert()) && !owner3.Loading() {
+            owner3.SyncTyping()
+            owner3.EmitCursorMoved()
+        }
+    })
+    const keys = sit.NewEventControllerKey()
+    const owner4 = made.Clone()
+    discard keys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner4) { owner4.OnKey(value1, value2, value3) })
+    made.View().base().AddController(keys)
+    const focus = sit.NewEventControllerFocus()
+    const owner5 = made.Clone()
+    discard focus.OnEnter(fn() void capture($owner5) {
+        owner5.EmitActivated()
+    })
+    made.View().base().AddController(focus)
+    const click = sit.NewGestureClick()
+    const owner6 = made.Clone()
+    discard click.OnReleased(fn(n i32, x f64, y f64) void capture(click, $owner6) {
+        if (click.GetCurrentEventState() & sit.ModifierTypeControlMask()) != 0 {
+            owner6.OnClick(x, y)
+        }
+    })
+    made.View().base().AddController(click)
+    const motion = sit.NewEventControllerMotion()
+    const owner7 = made.Clone()
+    discard motion.OnMotion(fn(x f64, y f64) void capture($owner7, motion) {
+        const href Option<String> = match owner7.iterAt(x, y) {
+            Some(it): owner7.LinkAt(it)
+            None: .None
+        }
+        const ctrl = (motion.GetCurrentEventState() & sit.ModifierTypeControlMask()) != 0
+        owner7.View().base().SetCursorFromName("pointer" if !href.IsNone() && ctrl else "text")
+        owner7.View().base().SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-notes", "Ctrl+click to open %s"), RichEditorDescribeLink(cells.OrEmpty(href))) if !href.IsNone() else "")
+    })
+    made.View().base().AddController(motion)
+    const pasting = made.Clone()
+    discard made.View().base().OnPasteClipboard(fn() bool capture($pasting) { pasting.OnPaste() })
+    const copying = made.Clone()
+    discard made.View().base().OnCopyClipboard(fn() bool capture($copying) { copying.CopyRich(false) })
+    const cutting = made.Clone()
+    discard made.View().base().OnCutClipboard(fn() bool capture($cutting) { cutting.CopyRich(true) })
+    const selecting = made.Clone()
+    discard made.View().base().OnSelectAll(fn(everything bool) bool capture($selecting) {
+        if !everything || !selecting.WholeSelected() return false
+        selecting.EmitSelectPageRequested()
+        true
+    })
+    const group = sit.NewActionGroup()
+    const copyLink = sit.NewSimpleAction("copy-paragraph-link", .None)
+    const owner8 = made.Clone()
+    discard copyLink.OnActivate(fn(_value Option<gvariant.Variant>) void capture($owner8) {
+        owner8.CopyParagraphLink()
+    })
+    group.AddAction(copyLink)
+    const linkPage = sit.NewSimpleAction("link-page", .None)
+    const owner9 = made.Clone()
+    discard linkPage.OnActivate(fn(_value Option<gvariant.Variant>) void capture($owner9) {
+        owner9.EmitLinkDialogRequested()
+    })
+    group.AddAction(linkPage)
+    const addTask = sit.NewSimpleAction("add-task", .None)
+    const owner10 = made.Clone()
+    discard addTask.OnActivate(fn(_value Option<gvariant.Variant>) void capture($owner10) {
+        owner10.EmitTaskRequested()
+    })
+    group.AddAction(addTask)
+    const translate = sit.NewSimpleAction("translate", .None)
+    const owner11 = made.Clone()
+    discard translate.OnActivate(fn(_value Option<gvariant.Variant>) void capture($owner11) {
+        owner11.EmitTranslateRequested()
+    })
+    group.AddAction(translate)
+    const playHere = sit.NewSimpleAction("play-here", .None)
+    const owner12 = made.Clone()
+    discard playHere.OnActivate(fn(_value Option<gvariant.Variant>) void capture($owner12) {
+        owner12.EmitPlayHereRequested()
+    })
+    group.AddAction(playHere)
+    made.View().base().InsertActionGroup("note", group)
+    const extra = sit.NewMenu()
+    const links = sit.NewMenu()
+    links.Append(.Some(i18n.TrIn("singularity-notes", "Copy Link to Paragraph")), .Some("note.copy-paragraph-link"))
+    links.Append(.Some(i18n.TrIn("singularity-notes", "Link to a Page or Section…")), .Some("note.link-page"))
+    extra.AppendSection(.None, links)
+    const tools = sit.NewMenu()
+    if sinty.CapabilityAvailable(sinty.ContractTasks()) {
+        tools.Append(.Some(i18n.TrIn("singularity-notes", "Add to Tasks…")), .Some("note.add-task"))
+    }
+    if sinty.CapabilityAvailable(sinty.ContractTranslation()) {
+        tools.Append(.Some(i18n.TrIn("singularity-notes", "Translate…")), .Some("note.translate"))
+    }
+    if tools.GetNItems() > 0 {
+        extra.AppendSection(.None, tools)
+    }
+    const mediaValue = sit.NewMenu()
+    mediaValue.Append(.Some(i18n.TrIn("singularity-notes", "Play Recording from Here")), .Some("note.play-here"))
+    extra.AppendSection(.None, mediaValue)
+    made.View().base().SetExtraMenu(extra)
+    const drop = sit.NewDropTarget(sit.ContentTypeFileList(), sit.DragActionCopy())
+    const owner13 = made.Clone()
+    discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner13) {
+        const list = valueValue
+        const it = owner13.iterAt(x, y) else { sit.TextBufferEndIter(owner13.Buffer()) }
+        sit.TextBufferPlaceCursor(owner13.Buffer(), it)
+        for f in appcore.FilesOf(list).Items() {
+            owner13.InsertFile(f)
+        }
+        return true
+    })
+    made.View().base().AddController(drop)
+    made
+}
+
+fn RichEditorMaxIndent() i32 { 8 }
+
+@threadlocal
+var richEditorFontsKept cells.List<String> = cells.TextsOf(["Sans", "Serif", "Monospace", "Cantarell", "Inter", "Noto Sans", "Noto Serif", "DejaVu Sans", "Liberation Serif", "Comic Neue"])
+
+fn RichEditorFonts() cells.List<String> { richEditorFontsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var richEditorSizesKept cells.List<i32> = cells.IntsOf([8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72])
+
+fn RichEditorSizes() cells.List<i32> { richEditorSizesKept.With(fn(value cells.List<i32>) cells.List<i32> { value.Clone() }) }
+
+@threadlocal
+var richEditorLinkTitleKept LinkTitle = NoLinkTitle()
+
+fn RichEditorLinkTitle() LinkTitle { richEditorLinkTitleKept.With(fn(value LinkTitle) LinkTitle { value.Clone() }) }
+
+fn SetRichEditorLinkTitle(fresh LinkTitle) void {
+    richEditorLinkTitleKept.Edit(fn(&value LinkTitle) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var richEditorCopiedLinkKept Option<String> = .None
+
+fn RichEditorCopiedLink() Option<String> { richEditorCopiedLinkKept.With(fn(value Option<String>) Option<String> { cells.CopyOption(value) }) }
+
+fn SetRichEditorCopiedLink(fresh Option<String>) void {
+    richEditorCopiedLinkKept.Edit(fn(&value Option<String>) void capture(fresh) { value = cells.CopyOption(fresh) })
+}
+
+fn RichEditorRgba(spec String) sit.Rgba {
+    const c = parsedColor(spec)
+    return c
+}
+
+fn RichEditorDescribeLink(href String) String {
+    if strings.StartsWith(href, "note:") return i18n.TrIn("singularity-notes", "the linked page")
+    if strings.StartsWith(href, "section:") return i18n.TrIn("singularity-notes", "the linked section")
+    return strings.Copy(href)
+}
+
+fn RichEditorIsStyleTag(t sit.TextTag) bool {
+    const n = t.GetName()
+    return n != "" && (strings.StartsWith(n, "fg:") || strings.StartsWith(n, "bg:") || strings.StartsWith(n, "font:") || strings.StartsWith(n, "size:"))
+}

@@ -1,0 +1,730 @@
+package notes
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+enum FolderKind {
+    Notebook
+    Group
+    Section
+}
+
+methods FolderKind {
+    fn Value(self) i32 {
+        match self {
+            Notebook: 0
+            Group: 1
+            Section: 2
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Notebook: {
+                return "notebook"
+            }
+            Group: {
+                return "group"
+            }
+            _: {
+                return "section"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn FolderKindOf(value i32) FolderKind {
+    if value == 1 return FolderKind.Group
+    if value == 2 return FolderKind.Section
+    FolderKind.Notebook
+}
+
+fn FolderKindFromId(id String) Option<FolderKind> {
+    if id == "notebook" return .Some(FolderKind.Notebook)
+    if id == "group" return .Some(FolderKind.Group)
+    if id == "section" return .Some(FolderKind.Section)
+    return .None
+}
+
+struct folderInfoData {
+    path String
+    kindId String
+    color String
+    order f64
+    lockCheck String
+    lockSalt String
+    shareAccount String
+    sharePath String
+    template String
+}
+
+struct FolderInfo implements cells.Handle<FolderInfo> {
+    cell cells.Cell<folderInfoData>
+
+    fn Clone(self) FolderInfo { FolderInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other FolderInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn KindId(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.kindId) }) }
+
+    fn SetKindId(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.kindId = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Order(self) f64 { cells.Read(self.cell, fn(data folderInfoData) f64 { data.order }) }
+
+    fn SetOrder(self, value f64) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.order = value }) }
+
+    fn LockCheck(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.lockCheck) }) }
+
+    fn SetLockCheck(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.lockCheck = strings.Copy(value) }) }
+
+    fn LockSalt(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.lockSalt) }) }
+
+    fn SetLockSalt(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.lockSalt = strings.Copy(value) }) }
+
+    fn ShareAccount(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.shareAccount) }) }
+
+    fn SetShareAccount(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.shareAccount = strings.Copy(value) }) }
+
+    fn SharePath(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.sharePath) }) }
+
+    fn SetSharePath(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.sharePath = strings.Copy(value) }) }
+
+    fn Template(self) String { cells.Read(self.cell, fn(data folderInfoData) String { strings.Copy(data.template) }) }
+
+    fn SetTemplate(self, value String) void { self.cell.Edit(fn(&data folderInfoData) void capture(value) { data.template = strings.Copy(value) }) }
+}
+
+fn NoFolderInfo() FolderInfo { FolderInfo { cell = cells.NullCell<folderInfoData>() } }
+
+fn folderInfoFields() folderInfoData {
+
+    folderInfoData {
+        path = ""
+        kindId = ""
+        color = ""
+        order = 0.0
+        lockCheck = ""
+        lockSalt = ""
+        shareAccount = ""
+        sharePath = ""
+        template = ""
+    }
+}
+
+fn freshFolderInfo() FolderInfo {
+
+    FolderInfo { cell = cells.NewCell(folderInfoFields()) }
+}
+
+fn NewFolderInfo() FolderInfo {
+    const made = freshFolderInfo()
+    made
+}
+
+struct folderNodeData {
+    children cells.List<FolderNode>
+    path String
+    name String
+    kind FolderKind
+    depth i32
+    color String
+    locked bool
+    shared bool
+}
+
+struct FolderNode implements cells.Handle<FolderNode> {
+    cell cells.Cell<folderNodeData>
+
+    fn Clone(self) FolderNode { FolderNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other FolderNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Children(self) cells.List<FolderNode> { cells.Read(self.cell, fn(data folderNodeData) cells.List<FolderNode> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<FolderNode>) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data folderNodeData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data folderNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) FolderKind { cells.Read(self.cell, fn(data folderNodeData) FolderKind { data.kind }) }
+
+    fn SetKind(self, value FolderKind) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.kind = value }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data folderNodeData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.depth = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data folderNodeData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Locked(self) bool { cells.Read(self.cell, fn(data folderNodeData) bool { data.locked }) }
+
+    fn SetLocked(self, value bool) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.locked = value }) }
+
+    fn Shared(self) bool { cells.Read(self.cell, fn(data folderNodeData) bool { data.shared }) }
+
+    fn SetShared(self, value bool) void { self.cell.Edit(fn(&data folderNodeData) void capture(value) { data.shared = value }) }
+
+    fn IconName(self) String {
+        if self.Locked() return "system-lock-screen-symbolic"
+        if self.Shared() return "emblem-shared-symbolic"
+        const subject = self.Kind()
+        match subject {
+            Notebook: {
+                return "accessories-dictionary-symbolic"
+            }
+            Group: {
+                return "folder-symbolic"
+            }
+            _: {
+                return "text-x-generic-symbolic"
+            }
+        }
+    }
+}
+
+fn NoFolderNode() FolderNode { FolderNode { cell = cells.NullCell<folderNodeData>() } }
+
+fn folderNodeFields() folderNodeData {
+
+    folderNodeData {
+        children = cells.Handles<FolderNode>()
+        path = ""
+        name = ""
+        kind = FolderKind.Notebook
+        depth = 0
+        color = ""
+        locked = false
+        shared = false
+    }
+}
+
+fn freshFolderNode() FolderNode {
+
+    FolderNode { cell = cells.NewCell(folderNodeFields()) }
+}
+
+fn NewFolderNode(path String) FolderNode {
+    const made = freshFolderNode()
+    made.SetPath(strings.Copy(path))
+    made.SetName(cells.Substring(path, values.LastIndexOf(path, "/", 0) + 1, -1) if strings.Contains(path, "/") else strings.Copy(path))
+    made
+}
+
+struct notebooksData {
+    infos cells.Map<String, FolderInfo>
+    customTags cells.List<String>
+    customTagLabels cells.Map<String, String>
+    dir String
+    changedEvent cells.Signal<bool>
+}
+
+struct Notebooks implements cells.Handle<Notebooks> {
+    cell cells.Cell<notebooksData>
+
+    fn Clone(self) Notebooks { Notebooks { cell = self.cell.Clone() } }
+
+    fn Same(self, other Notebooks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Infos(self) cells.Map<String, FolderInfo> { cells.Read(self.cell, fn(data notebooksData) cells.Map<String, FolderInfo> { data.infos.Clone() }) }
+
+    fn SetInfos(self, value cells.Map<String, FolderInfo>) void { self.cell.Edit(fn(&data notebooksData) void capture(value) { data.infos = value.Clone() }) }
+
+    fn CustomTags(self) cells.List<String> { cells.Read(self.cell, fn(data notebooksData) cells.List<String> { data.customTags.Clone() }) }
+
+    fn SetCustomTags(self, value cells.List<String>) void { self.cell.Edit(fn(&data notebooksData) void capture(value) { data.customTags = value.Clone() }) }
+
+    fn CustomTagLabels(self) cells.Map<String, String> { cells.Read(self.cell, fn(data notebooksData) cells.Map<String, String> { data.customTagLabels.Clone() }) }
+
+    fn SetCustomTagLabels(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data notebooksData) void capture(value) { data.customTagLabels = value.Clone() }) }
+
+    fn Dir(self) String { cells.Read(self.cell, fn(data notebooksData) String { strings.Copy(data.dir) }) }
+
+    fn SetDir(self, value String) void { self.cell.Edit(fn(&data notebooksData) void capture(value) { data.dir = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data notebooksData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data notebooksData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data notebooksData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data notebooksData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn PathOfFile(self) String {
+        return values.JoinPath([self.Dir(), NotebooksFileName()])
+    }
+
+    fn Load(self) void {
+        self.Infos().Clear()
+        self.CustomTags().Clear()
+        self.CustomTagLabels().Clear()
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(self.PathOfFile()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = parser.GetRoot()
+            if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object return
+            const o = root.GetObject()
+            if o.HasMember("folders") {
+                const owner = self.Clone()
+                o.GetObjectMember("folders").ForeachMember(fn(obj jsondoc.Object, key String, node jsondoc.Node) void capture($owner) {
+                    const fo = node.GetObject()
+                    const info = NewFolderInfo()
+                    info.SetPath(strings.Copy(key))
+                    if fo.HasMember("kind") {
+                        info.SetKindId(fo.GetStringMember("kind"))
+                    }
+                    if fo.HasMember("color") {
+                        info.SetColor(fo.GetStringMember("color"))
+                    }
+                    if fo.HasMember("order") {
+                        info.SetOrder(fo.GetDoubleMember("order"))
+                    }
+                    if fo.HasMember("template") {
+                        info.SetTemplate(fo.GetStringMember("template"))
+                    }
+                    if fo.HasMember("share") {
+                        const so = fo.GetObjectMember("share")
+                        info.SetShareAccount(so.GetStringMember("account"))
+                        info.SetSharePath(so.GetStringMember("path"))
+                    }
+                    if fo.HasMember("lock") {
+                        const lo = fo.GetObjectMember("lock")
+                        info.SetLockSalt(lo.GetStringMember("salt"))
+                        info.SetLockCheck(lo.GetStringMember("check"))
+                    }
+                    owner.Infos().Set(strings.Copy(key), info.Clone())
+                })
+            }
+            if o.HasMember("tags") {
+                const owner = self.Clone()
+                o.GetArrayMember("tags").ForeachElement(fn(arr jsondoc.Array, i u32, node jsondoc.Node) void capture($owner) {
+                    const to = node.GetObject()
+                    const id = to.GetStringMember("id")
+                    owner.CustomTags().Add(strings.Copy(id))
+                    owner.CustomTagLabels().Set(strings.Copy(id), to.GetStringMember("label"))
+                })
+            }
+            break
+        }
+    }
+
+    fn Save(self) void {
+        const folders = jsondoc.NewObject()
+        const keys = cells.Texts()
+        keys.AddAll(self.Infos().Keys())
+        keys.Sort(strings.Compare)
+        for k in keys.Items() {
+            const info = values.ValueOr<FolderInfo>(self.Infos().Get(k), NoFolderInfo())
+            const fo = jsondoc.NewObject()
+            if info.KindId() != "" {
+                fo.SetStringMember("kind", info.KindId())
+            }
+            if info.Color() != "" {
+                fo.SetStringMember("color", info.Color())
+            }
+            if info.Order() != 0.0 {
+                fo.SetDoubleMember("order", info.Order())
+            }
+            if info.Template() != "" {
+                fo.SetStringMember("template", info.Template())
+            }
+            if info.SharePath() != "" {
+                const so = jsondoc.NewObject()
+                so.SetStringMember("account", info.ShareAccount())
+                so.SetStringMember("path", info.SharePath())
+                fo.SetObjectMember("share", so)
+            }
+            if info.LockCheck() != "" {
+                const lo = jsondoc.NewObject()
+                lo.SetStringMember("salt", info.LockSalt())
+                lo.SetStringMember("check", info.LockCheck())
+                fo.SetObjectMember("lock", lo)
+            }
+            if fo.GetSize() > 0 {
+                folders.SetObjectMember(k, fo)
+            }
+        }
+        const tags = jsondoc.NewArray()
+        for id in self.CustomTags().Items() {
+            const to = jsondoc.NewObject()
+            to.SetStringMember("id", id)
+            to.SetStringMember("label", cells.OrEmpty(values.EitherText(self.CustomTagLabels().Get(id), .Some(strings.Copy(id)))))
+            tags.AddObjectElement(to)
+        }
+        const root = jsondoc.NewObject()
+        root.SetObjectMember("folders", folders)
+        root.SetArrayMember("tags", tags)
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(root)
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakePrivateDirectories(self.Dir())
+            const text = jsondoc.ToString(node, true)
+            const got = values.WriteFile(self.PathOfFile(), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("notes: cannot save the notebooks: " + e.Message)
+            }
+            None: {}
+        }
+        self.EmitChanged()
+    }
+
+    fn Info(self, path String) FolderInfo {
+        var i = values.ValueOr<FolderInfo>(self.Infos().Get(path), NoFolderInfo())
+        if i.IsNull() {
+            i = NewFolderInfo()
+            i.SetPath(strings.Copy(path))
+            self.Infos().Set(strings.Copy(path), i.Clone())
+        }
+        return i
+    }
+
+    fn Peek(self, path String) FolderInfo {
+        return values.ValueOr<FolderInfo>(self.Infos().Get(path), NoFolderInfo())
+    }
+
+    fn IsLocked(self, path String) bool {
+        var p = strings.Copy(path)
+        while p != "" {
+            const i = values.ValueOr<FolderInfo>(self.Infos().Get(p), NoFolderInfo())
+            if !i.IsNull() && i.LockCheck() != "" return true
+            p = NotebooksParentOf(p)
+        }
+        return false
+    }
+
+    fn LockRoot(self, path String) Option<String> {
+        var p = strings.Copy(path)
+        while p != "" {
+            const i = values.ValueOr<FolderInfo>(self.Infos().Get(p), NoFolderInfo())
+            if !i.IsNull() && i.LockCheck() != "" return .Some(strings.Copy(p))
+            p = NotebooksParentOf(p)
+        }
+        return .None
+    }
+
+    fn Tree(self, folders cells.List<String>) cells.List<FolderNode> {
+        const all = cells.TextSet().Ordered(cells.CompareTexts)
+        for f in folders.Items() {
+            var p = strings.Copy(f)
+            while p != "" {
+                discard all.Add(strings.Copy(p))
+                p = NotebooksParentOf(p)
+            }
+        }
+        const table = self.Infos()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry.KindId() != "" && key != "" {
+                discard all.Add(strings.Copy(key))
+            }
+        }
+        const nodes = cells.TextMap<FolderNode>(fn(value FolderNode) FolderNode { value.Clone() })
+        for p in all.Keys().Items() {
+            const n = NewFolderNode(p)
+            n.SetDepth(NotebooksDepthOf(p))
+            const i = values.ValueOr<FolderInfo>(self.Infos().Get(p), NoFolderInfo())
+            if !i.IsNull() {
+                n.SetColor(i.Color())
+                n.SetLocked(i.LockCheck() != "")
+                n.SetShared(i.SharePath() != "")
+            }
+            nodes.Set(strings.Copy(p), n.Clone())
+        }
+        const roots = cells.Handles<FolderNode>()
+        for p2 in all.Keys().Items() {
+            const n = values.ValueOr<FolderNode>(nodes.Get(p2), NoFolderNode())
+            const parent = NotebooksParentOf(p2)
+            if parent != "" && nodes.Has(parent) {
+                values.ValueOr<FolderNode>(nodes.Get(parent), NoFolderNode()).Children().Add(n.Clone())
+            } else {
+                roots.Add(n.Clone())
+            }
+        }
+        for n in nodes.Values().Items() {
+            const i = values.ValueOr<FolderInfo>(self.Infos().Get(n.Path()), NoFolderInfo())
+            const k = FolderKindFromId(i.KindId()) if !i.IsNull() else .None
+            if !k.IsNone() {
+                n.SetKind(values.Must(k))
+            } else {
+                if n.Depth() == 0 {
+                    n.SetKind(FolderKind.Notebook if n.Children().Size() > 0 else FolderKind.Section)
+                } else {
+                    n.SetKind(FolderKind.Group if n.Children().Size() > 0 else FolderKind.Section)
+                }
+            }
+        }
+        self.SortNodes(roots)
+        for n2 in nodes.Values().Items() {
+            self.SortNodes(n2.Children())
+        }
+        return roots
+    }
+
+    fn SortNodes(self, list cells.List<FolderNode>) void {
+        list.Sort(fn(a FolderNode, b FolderNode) i32 capture(self) {
+            const oa = values.ValueOr<FolderInfo>(self.Infos().Get(a.Path()), NoFolderInfo()).Order() if self.Infos().Has(a.Path()) else 0.0
+            const ob = values.ValueOr<FolderInfo>(self.Infos().Get(b.Path()), NoFolderInfo()).Order() if self.Infos().Has(b.Path()) else 0.0
+            const sa = a.Kind() == FolderKind.Section
+            const sb = b.Kind() == FolderKind.Section
+            if oa != ob {
+                return -1 if oa < ob else 1
+            }
+            if sa != sb {
+                return -1 if sa else 1
+            }
+            return values.Collate(platform.CaseFold(a.Name()), platform.CaseFold(b.Name()))
+        })
+    }
+
+    fn SetKind(self, path String, kind FolderKind) void {
+        self.Info(path).SetKindId(kind.ToId())
+        self.Save()
+    }
+
+    fn SetColor(self, path String, color String) void {
+        self.Info(path).SetColor(strings.Copy(color))
+        self.Save()
+    }
+
+    fn Reorder(self, siblings cells.List<String>) void {
+        for i in range(0, siblings.Size(), 1) {
+            self.Info(siblings.At(i)).SetOrder(f64.From(i + 1))
+        }
+        self.Save()
+    }
+
+    fn RenamePrefix(self, from String, to String) void {
+        const moved = cells.TextMap<FolderInfo>(fn(value FolderInfo) FolderInfo { value.Clone() })
+        const table = self.Infos()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if key == from || strings.StartsWith(key, from + "/") {
+                const np = to + cells.Substring(key, cells.Length(from), -1)
+                entry.SetPath(strings.Copy(np))
+                moved.Set(strings.Copy(np), entry.Clone())
+            }
+        }
+        for key2 in moved.Keys().Items() {
+            const old = from + cells.Substring(key2, cells.Length(to), -1)
+            discard self.Infos().Unset(old)
+        }
+        for key3 in moved.Keys().Items() {
+            const entry3 = moved.At(key3)
+            self.Infos().Set(strings.Copy(key3), entry3.Clone())
+        }
+        self.Save()
+    }
+
+    fn Forget(self, path String) void {
+        for k in self.Infos().Keys().Copy().Items() {
+            if k == path || strings.StartsWith(k, path + "/") {
+                discard self.Infos().Unset(k)
+            }
+        }
+        self.Save()
+    }
+
+    fn Shared(self) cells.List<FolderInfo> {
+        const list = cells.Handles<FolderInfo>()
+        for i in self.Infos().Values().Items() {
+            if i.SharePath() != "" && i.ShareAccount() != "" {
+                list.Add(i.Clone())
+            }
+        }
+        return list
+    }
+
+    fn IsShared(self, path String) bool {
+        var p = strings.Copy(path)
+        while p != "" {
+            const i = values.ValueOr<FolderInfo>(self.Infos().Get(p), NoFolderInfo())
+            if !i.IsNull() && i.SharePath() != "" return true
+            p = NotebooksParentOf(p)
+        }
+        return false
+    }
+
+    fn NextColor(self) String {
+        const used = self.Infos().Size()
+        return NotebooksColors().At(used % NotebooksColors().Size())
+    }
+}
+
+fn NoNotebooks() Notebooks { Notebooks { cell = cells.NullCell<notebooksData>() } }
+
+fn notebooksFields() notebooksData {
+
+    notebooksData {
+        infos = cells.TextMap<FolderInfo>(fn(value FolderInfo) FolderInfo { value.Clone() })
+        customTags = cells.Texts()
+        customTagLabels = cells.TextTable()
+        dir = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshNotebooks() Notebooks {
+
+    Notebooks { cell = cells.NewCell(notebooksFields()) }
+}
+
+fn NewNotebooks(dir String) Notebooks {
+    const made = freshNotebooks()
+    made.SetDir(strings.Copy(dir))
+    made.Load()
+    made
+}
+
+fn NotebooksFileName() String { ".notebooks.json" }
+
+@threadlocal
+var notebooksColorsKept cells.List<String> = cells.TextsOf(["#3584e4", "#2ec27e", "#e5a50a", "#ff7800", "#e01b24", "#9141ac", "#986a44", "#5e5c64", "#1c71d8", "#26a269", "#c64600", "#813d9c"])
+
+fn NotebooksColors() cells.List<String> { notebooksColorsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn NotebooksParentOf(path String) String {
+    const slash = values.LastIndexOf(path, "/", 0)
+    return cells.Substring(path, 0, slash) if slash > 0 else ""
+}
+
+fn NotebooksNameOf(path String) String {
+    const slash = values.LastIndexOf(path, "/", 0)
+    return cells.Substring(path, slash + 1, -1) if slash >= 0 else strings.Copy(path)
+}
+
+fn NotebooksDepthOf(path String) i32 {
+    var d = 0
+    for i in range(0, cells.Length(path), 1) {
+        if cells.ByteAt(path, i) == 47 {
+            d += 1
+        }
+    }
+    return d
+}
+
+fn NotebooksParseObject(text String) jsondoc.Object {
+    if cells.Strip(text) == "" return jsondoc.NoObject()
+    var failure Option<values.Fault> = .None
+    while true {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromData(text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const root = parser.GetRoot()
+        if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object return root.GetObject()
+        break
+    }
+    return jsondoc.NoObject()
+}
+
+fn NotebooksMergeJson(local String, remote String) String {
+    const lo = NotebooksParseObject(local)
+    const ro = NotebooksParseObject(remote)
+    if lo.IsNull() && ro.IsNull() return strings.Copy(local)
+    if lo.IsNull() return strings.Copy(remote)
+    if ro.IsNull() return strings.Copy(local)
+    const folders = jsondoc.NewObject()
+    const keys = cells.TextSet().Ordered(cells.CompareTexts)
+    const lf = lo.GetObjectMember("folders") if lo.HasMember("folders") else jsondoc.NewObject()
+    const rf = ro.GetObjectMember("folders") if ro.HasMember("folders") else jsondoc.NewObject()
+    for k in lf.GetMembers().Items() {
+        discard keys.Add(strings.Copy(k))
+    }
+    for k2 in rf.GetMembers().Items() {
+        discard keys.Add(strings.Copy(k2))
+    }
+    for k3 in keys.Keys().Items() {
+        const a = lf.GetObjectMember(k3) if lf.HasMember(k3) else jsondoc.NoObject()
+        const b = rf.GetObjectMember(k3) if rf.HasMember(k3) else jsondoc.NoObject()
+        const found = a.Clone()
+        var pick = found.Clone() if !found.IsNull() else b.Clone()
+        if !a.IsNull() && !b.IsNull() && !a.HasMember("lock") && b.HasMember("lock") {
+            pick = b.Clone()
+        }
+        const copy = jsondoc.NewObject()
+        for m in pick.GetMembers().Items() {
+            copy.SetMember(m, pick.GetMember(m).Clone())
+        }
+        if !a.IsNull() && !b.IsNull() && pick.Same(a) {
+            for m2 in b.GetMembers().Items() {
+                if !copy.HasMember(m2) && m2 != "lock" {
+                    copy.SetMember(m2, b.GetMember(m2).Clone())
+                }
+            }
+        }
+        folders.SetObjectMember(k3, copy)
+    }
+    const tags = jsondoc.NewArray()
+    const seen = cells.TextSet()
+    const items = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+    items.Add(lo.Clone())
+    items.Add(ro.Clone())
+    for src in items.Items() {
+        if !src.HasMember("tags") continue
+        for node in src.GetArrayMember("tags").GetElements().Items() {
+            const t = node.GetObject()
+            const id = t.GetStringMember("id")
+            if seen.Has(id) continue
+            discard seen.Add(strings.Copy(id))
+            tags.AddObjectElement(t)
+        }
+    }
+    const root = jsondoc.NewObject()
+    root.SetObjectMember("folders", folders)
+    root.SetArrayMember("tags", tags)
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(root)
+    const merged = jsondoc.ToString(node, true)
+    if !NotebooksParseObject(local).IsNull() && jsondoc.ToString(node, true) == jsondoc.ToString(NotebooksReNode(lo), true) return strings.Copy(local)
+    return merged
+}
+
+fn NotebooksReNode(o jsondoc.Object) jsondoc.Node {
+    const n = jsondoc.NewNode(jsondoc.NodeType.Object)
+    n.SetObject(o)
+    return n
+}

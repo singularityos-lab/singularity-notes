@@ -1,0 +1,333 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.collab
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import sit
+import std.text as strings
+
+struct noteCollabBusData {
+    app weakNotesApp
+}
+
+struct NoteCollabBus implements cells.Handle<NoteCollabBus> {
+    cell cells.Cell<noteCollabBusData>
+
+    fn Clone(self) NoteCollabBus { NoteCollabBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other NoteCollabBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) NotesApp { cells.Read(self.cell, fn(data noteCollabBusData) NotesApp { data.app.Get() }) }
+
+    fn SetApp(self, value NotesApp) void { self.cell.Edit(fn(&data noteCollabBusData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
+        self.App().base().Hold()
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.App().Collab().Receive(title, payload, from) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        self.App().base().Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Join(self, session String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
+        const done = self.App().Collab().Join(session, title, snapshot, role, from) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoNoteCollabBus() NoteCollabBus { NoteCollabBus { cell = cells.NullCell<noteCollabBusData>() } }
+
+fn noteCollabBusFields() noteCollabBusData {
+
+    noteCollabBusData {
+        app = NoNotesApp().Weak()
+    }
+}
+
+fn freshNoteCollabBus() NoteCollabBus {
+
+    NoteCollabBus { cell = cells.NewCell(noteCollabBusFields()) }
+}
+
+fn NewNoteCollabBus(app NotesApp) NoteCollabBus {
+    const made = freshNoteCollabBus()
+    made.SetApp(app.Clone())
+    made
+}
+
+struct linkData {
+    session collab.Session
+    binding collab.TextBinding
+}
+
+struct Link implements cells.Handle<Link> {
+    cell cells.Cell<linkData>
+
+    fn Clone(self) Link { Link { cell = self.cell.Clone() } }
+
+    fn Same(self, other Link) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Session(self) collab.Session { cells.Read(self.cell, fn(data linkData) collab.Session { data.session.Clone() }) }
+
+    fn SetSession(self, value collab.Session) void { self.cell.Edit(fn(&data linkData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Binding(self) collab.TextBinding { cells.Read(self.cell, fn(data linkData) collab.TextBinding { data.binding.Clone() }) }
+
+    fn SetBinding(self, value collab.TextBinding) void { self.cell.Edit(fn(&data linkData) void capture(value) { data.binding = value.Clone() }) }
+}
+
+fn NoLink() Link { Link { cell = cells.NullCell<linkData>() } }
+
+fn linkFields() linkData {
+
+    linkData {
+        session = collab.NoSession()
+        binding = collab.NoTextBinding()
+    }
+}
+
+fn freshLink() Link {
+
+    Link { cell = cells.NewCell(linkFields()) }
+}
+
+fn NewLink() Link {
+    const made = freshLink()
+    made
+}
+
+struct notesCollabData {
+    app weakNotesApp
+    links cells.Map<String, Link>
+    changedEvent cells.Signal<String>
+    statusEvent cells.Signal<String>
+}
+
+struct NotesCollab implements cells.Handle<NotesCollab> {
+    cell cells.Cell<notesCollabData>
+
+    fn Clone(self) NotesCollab { NotesCollab { cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesCollab) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) NotesApp { cells.Read(self.cell, fn(data notesCollabData) NotesApp { data.app.Get() }) }
+
+    fn SetApp(self, value NotesApp) void { self.cell.Edit(fn(&data notesCollabData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Links(self) cells.Map<String, Link> { cells.Read(self.cell, fn(data notesCollabData) cells.Map<String, Link> { data.links.Clone() }) }
+
+    fn SetLinks(self, value cells.Map<String, Link>) void { self.cell.Edit(fn(&data notesCollabData) void capture(value) { data.links = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.changedEvent.Clone() }).Connect($handler) }
+
+    fn EmitChanged(self, noteId String) void { cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.changedEvent.Clone() }).Emit(noteId) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, message String) void { cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(message) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data notesCollabData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+    }
+
+    fn IsShared(self, noteId String) bool {
+        return self.Links().Has(noteId)
+    }
+
+    fn People(self, noteId String) cells.List<String> {
+        const l = values.ValueOr<Link>(self.Links().Get(noteId), NoLink())
+        return l.Session().People().Copy() if !l.IsNull() else cells.Texts()
+    }
+
+    fn Store(self) sinty.NoteStore {
+        return self.App().Store()
+    }
+
+    fn BodyOf(self, noteId String) String {
+        const n = self.Store().Lookup(noteId)
+        return values.Must(n).Body() if !n.IsNone() else ""
+    }
+
+    fn WriteBody(self, noteId String, body String) void {
+        const n = self.Store().Lookup(noteId)
+        if n.IsNone() return
+        const copy = values.Must(n).Copy()
+        copy.SetBody(body)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = saveNote(self.Store(), copy, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("notes: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Bind(self, noteId String, text collab.Text, title String) Link {
+        const l = NewLink()
+        l.SetSession(collab.NewSession("Note", title, text.base))
+        const id = strings.Copy(noteId)
+        const owner = self.Clone()
+        const id2 = strings.Copy(id)
+        const owner2 = self.Clone()
+        const id3 = strings.Copy(id)
+        l.SetBinding(collab.NewTextBinding(text, collab.NewTextGetter(fn() String capture($owner, $id2) {
+            owner.BodyOf(id2)
+        }), collab.NewTextSetter(fn(body String, who String) void capture($owner2, $id3) {
+            owner2.WriteBody(id3, body)
+        })))
+        const owner3 = self.Clone()
+        const id4 = strings.Copy(id)
+        discard l.Session().OnPersonJoined(fn(name String) void capture($owner3, $id4) {
+            owner3.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "%s joined the page"), name))
+            owner3.EmitChanged(id4)
+        })
+        const owner4 = self.Clone()
+        const id5 = strings.Copy(id)
+        discard l.Session().OnPersonLeft(fn(name String) void capture($owner4, $id5) {
+            owner4.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "%s left the page"), name))
+            owner4.EmitChanged(id5)
+        })
+        const owner5 = self.Clone()
+        const id6 = strings.Copy(id)
+        discard l.Session().OnClosed(fn() void capture($owner5, $id6) {
+            discard owner5.Links().Unset(id6)
+            owner5.EmitStatus(i18n.TrIn("singularity-notes", "Page no longer shared"))
+            owner5.EmitChanged(id6)
+        })
+        self.Links().Set(strings.Copy(noteId), l.Clone())
+        return l
+    }
+
+    fn Share(self, noteId String, anchor sit.WidgetRef) void {
+        const n = self.Store().Lookup(noteId)
+        if n.IsNone() return
+        var l = values.ValueOr<Link>(self.Links().Get(noteId), NoLink())
+        if l.IsNull() {
+            l = self.Bind(noteId, collab.NewText(values.Must(n).Body()), values.Must(n).Title())
+        }
+        const session = l.Session()
+        const owner = self.Clone()
+        const noteId2 = strings.Copy(noteId)
+        session.PickAndShare(anchor, collab.NewPersonPicked(fn(person collab.Person) void capture($owner, $noteId2) {
+            owner.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "Invitation sent to %s"), person.Name()))
+            owner.EmitChanged(noteId2)
+        }))
+    }
+
+    fn Stop(self, noteId String) void {
+        const l = values.ValueOr<Link>(self.Links().Get(noteId), NoLink())
+        if !l.IsNull() {
+            const l2 = l.Clone()
+            fibers.Start(fn() void capture($l2) {
+                l2.Session().Stop()
+            })
+        }
+    }
+
+    fn Send(self, noteId String, anchor sit.WidgetRef) void {
+        const n = self.Store().Lookup(noteId)
+        if n.IsNone() return
+        const payload = jsondoc.NewObject()
+        payload.SetStringMember("markdown", values.Must(n).Body())
+        const owner = self.Clone()
+        collab.SendTo(anchor, "Note", values.Must(n).Title(), collab.SharedEncode(payload), values.Must(n).Body(), collab.NewSent(fn(person collab.Person) void capture($owner) {
+            owner.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "Sent to %s"), person.Name()))
+        }))
+    }
+
+    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
+        const o = collab.SharedDecode(payload)
+        var body = o.GetStringMemberWithDefault("markdown", "") if !o.IsNull() else ""
+        if body == "" {
+            body = "# " + title + "\n"
+        }
+        const n = createNote(self.Store(), body, "") else fault { return .Err(fault) }
+        self.App().OpenNote(n.Id())
+        self.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "Note received from %s"), from))
+        .Ok(true)
+    }
+
+    fn Join(self, sessionId String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
+        const text = collab.NewText("")
+        text.Load(snapshot)
+        const n = createNote(self.Store(), text.ToString(), "") else fault { return .Err(fault) }
+        const l = self.Bind(n.Id(), text, title)
+        l.Session().Join(sessionId, from)
+        self.App().OpenNote(n.Id())
+        self.EmitStatus(i18n.Fill2(i18n.TrIn("singularity-notes", "You are working on %s with %s"), title, from))
+        .Ok(true)
+    }
+}
+
+fn NoNotesCollab() NotesCollab { NotesCollab { cell = cells.NullCell<notesCollabData>() } }
+
+fn notesCollabFields() notesCollabData {
+
+    notesCollabData {
+        app = NoNotesApp().Weak()
+        links = cells.TextMap<Link>(fn(value Link) Link { value.Clone() })
+        changedEvent = cells.NewSignal<String>()
+        statusEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshNotesCollab() NotesCollab {
+
+    NotesCollab { cell = cells.NewCell(notesCollabFields()) }
+}
+
+fn NewNotesCollab(app NotesApp) NotesCollab {
+    const made = freshNotesCollab()
+    made.SetApp(app.Clone())
+    const owner = made.Clone()
+    discard app.Store().ConnectChanged(fn() void capture($owner) {
+        for l in owner.Links().Values().Items() { l.Binding().LocalChanged() }
+    })
+    made
+}
+
+fn NotesCollabAvailable() bool {
+    return collab.ClientInstalled()
+}

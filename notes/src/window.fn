@@ -1,0 +1,3988 @@
+package notes
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.printing
+import sinty.qr
+import sinty.services
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct passwordDoneData {
+    run fn(String, String) bool
+}
+
+struct PasswordDone implements cells.Handle<PasswordDone> {
+    cell cells.Cell<passwordDoneData>
+
+    fn Clone(self) PasswordDone { PasswordDone { cell = self.cell.Clone() } }
+
+    fn Same(self, other PasswordDone) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, password String, oldPassword String) bool { cells.Read(self.cell, fn(data passwordDoneData) bool capture(password, oldPassword) { runPasswordDone(data.run, password, oldPassword) }) }
+}
+
+fn NoPasswordDone() PasswordDone { PasswordDone { cell = cells.NullCell<passwordDoneData>() } }
+
+fn NewPasswordDone($run fn(String, String) bool) PasswordDone { PasswordDone { cell = cells.NewCell<passwordDoneData>(passwordDoneData { run = run }) } }
+
+fn runPasswordDone(call fn(String, String) bool, password String, oldPassword String) bool { call(password, oldPassword) }
+
+struct checkerData {
+    run fn() void
+}
+
+struct Checker implements cells.Handle<Checker> {
+    cell cells.Cell<checkerData>
+
+    fn Clone(self) Checker { Checker { cell = self.cell.Clone() } }
+
+    fn Same(self, other Checker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data checkerData) void { runChecker(data.run) }) }
+}
+
+fn NoChecker() Checker { Checker { cell = cells.NullCell<checkerData>() } }
+
+fn NewChecker($run fn() void) Checker { Checker { cell = cells.NewCell<checkerData>(checkerData { run = run }) } }
+
+fn runChecker(call fn() void) void { call() }
+
+struct notesWindowData {
+    app NotesApp
+    store Option<sinty.NoteStore>
+    sidebar Option<sinty.AppSidebar>
+    stack Option<sit.Stack>
+    listStack Option<sit.Stack>
+    editorStack Option<sit.Stack>
+    list Option<sit.ListBox>
+    empty Option<sinty.StatusPage>
+    heading Option<sit.Label>
+    countLabel Option<sit.Label>
+    page PageView
+    ribbon Ribbon
+    ribbonSwitcher sinty.Switcher
+    search Option<sinty.SearchBubble>
+    pinBubble Option<sit.Button>
+    pageMenuBubble Option<sit.Button>
+    deleteBubble Option<sit.Button>
+    animator sinty.ListAnimator
+    tagSummary TagSummary
+    trashDetail Option<sit.Box>
+    trashTitle Option<sit.Label>
+    trashPreview Option<sit.Label>
+    lockedPage Option<sinty.StatusPage>
+    viewValue String
+    query String
+    currentId String
+    editing Option<sinty.Note>
+    refreshSource u32
+    syncRow Option<sinty.SidebarRow>
+    syncAction Option<sit.SimpleAction>
+    viewRows cells.Map<String, sinty.SidebarRow>
+    collapsedFolders cells.Set<String>
+    collapsedPages cells.Set<String>
+    plainCache cells.Map<String, String>
+    selectedTrash String
+    addPageButton Option<sit.Button>
+    liveServer CollabServer
+    liveClient CollabClient
+    liveNote String
+    liveLink String
+}
+
+struct NotesWindow implements cells.Handle<NotesWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<notesWindowData>
+
+    fn Clone(self) NotesWindow { NotesWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn App(self) NotesApp { cells.Read(self.cell, fn(data notesWindowData) NotesApp { data.app.Clone() }) }
+
+    fn SetApp(self, value NotesApp) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data notesWindowData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Sidebar(self) sinty.AppSidebar { cells.Read(self.cell, fn(data notesWindowData) sinty.AppSidebar { values.Must(data.sidebar) }) }
+
+    fn SetSidebar(self, value sinty.AppSidebar) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.sidebar = .Some(value) }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data notesWindowData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn ListStack(self) sit.Stack { cells.Read(self.cell, fn(data notesWindowData) sit.Stack { values.Must(data.listStack) }) }
+
+    fn SetListStack(self, value sit.Stack) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.listStack = .Some(value) }) }
+
+    fn EditorStack(self) sit.Stack { cells.Read(self.cell, fn(data notesWindowData) sit.Stack { values.Must(data.editorStack) }) }
+
+    fn SetEditorStack(self, value sit.Stack) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.editorStack = .Some(value) }) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data notesWindowData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Empty(self) sinty.StatusPage { cells.Read(self.cell, fn(data notesWindowData) sinty.StatusPage { values.Must(data.empty) }) }
+
+    fn SetEmpty(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.empty = .Some(value) }) }
+
+    fn Heading(self) sit.Label { cells.Read(self.cell, fn(data notesWindowData) sit.Label { values.Must(data.heading) }) }
+
+    fn SetHeading(self, value sit.Label) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.heading = .Some(value) }) }
+
+    fn CountLabel(self) sit.Label { cells.Read(self.cell, fn(data notesWindowData) sit.Label { values.Must(data.countLabel) }) }
+
+    fn SetCountLabel(self, value sit.Label) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.countLabel = .Some(value) }) }
+
+    fn Page(self) PageView { cells.Read(self.cell, fn(data notesWindowData) PageView { data.page.Clone() }) }
+
+    fn SetPage(self, value PageView) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Ribbon(self) Ribbon { cells.Read(self.cell, fn(data notesWindowData) Ribbon { data.ribbon.Clone() }) }
+
+    fn SetRibbon(self, value Ribbon) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.ribbon = value.Clone() }) }
+
+    fn RibbonSwitcher(self) sinty.Switcher { cells.Read(self.cell, fn(data notesWindowData) sinty.Switcher { data.ribbonSwitcher.Clone() }) }
+
+    fn SetRibbonSwitcher(self, value sinty.Switcher) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.ribbonSwitcher = value.Clone() }) }
+
+    fn Search(self) sinty.SearchBubble { cells.Read(self.cell, fn(data notesWindowData) sinty.SearchBubble { values.Must(data.search) }) }
+
+    fn SetSearch(self, value sinty.SearchBubble) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.search = .Some(value) }) }
+
+    fn PinBubble(self) sit.Button { cells.Read(self.cell, fn(data notesWindowData) sit.Button { values.Must(data.pinBubble) }) }
+
+    fn SetPinBubble(self, value sit.Button) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.pinBubble = .Some(value) }) }
+
+    fn PageMenuBubble(self) sit.Button { cells.Read(self.cell, fn(data notesWindowData) sit.Button { values.Must(data.pageMenuBubble) }) }
+
+    fn SetPageMenuBubble(self, value sit.Button) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.pageMenuBubble = .Some(value) }) }
+
+    fn DeleteBubble(self) sit.Button { cells.Read(self.cell, fn(data notesWindowData) sit.Button { values.Must(data.deleteBubble) }) }
+
+    fn SetDeleteBubble(self, value sit.Button) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.deleteBubble = .Some(value) }) }
+
+    fn Animator(self) sinty.ListAnimator { cells.Read(self.cell, fn(data notesWindowData) sinty.ListAnimator { data.animator }) }
+
+    fn SetAnimator(self, value sinty.ListAnimator) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.animator = value }) }
+
+    fn TagSummary(self) TagSummary { cells.Read(self.cell, fn(data notesWindowData) TagSummary { data.tagSummary.Clone() }) }
+
+    fn SetTagSummary(self, value TagSummary) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.tagSummary = value.Clone() }) }
+
+    fn TrashDetail(self) sit.Box { cells.Read(self.cell, fn(data notesWindowData) sit.Box { values.Must(data.trashDetail) }) }
+
+    fn SetTrashDetail(self, value sit.Box) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.trashDetail = .Some(value) }) }
+
+    fn TrashTitle(self) sit.Label { cells.Read(self.cell, fn(data notesWindowData) sit.Label { values.Must(data.trashTitle) }) }
+
+    fn SetTrashTitle(self, value sit.Label) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.trashTitle = .Some(value) }) }
+
+    fn TrashPreview(self) sit.Label { cells.Read(self.cell, fn(data notesWindowData) sit.Label { values.Must(data.trashPreview) }) }
+
+    fn SetTrashPreview(self, value sit.Label) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.trashPreview = .Some(value) }) }
+
+    fn LockedPage(self) sinty.StatusPage { cells.Read(self.cell, fn(data notesWindowData) sinty.StatusPage { values.Must(data.lockedPage) }) }
+
+    fn SetLockedPage(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.lockedPage = .Some(value) }) }
+
+    fn View(self) String { cells.Read(self.cell, fn(data notesWindowData) String { strings.Copy(data.viewValue) }) }
+
+    fn SetView(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.viewValue = strings.Copy(value) }) }
+
+    fn Query(self) String { cells.Read(self.cell, fn(data notesWindowData) String { strings.Copy(data.query) }) }
+
+    fn SetQuery(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.query = strings.Copy(value) }) }
+
+    fn CurrentId(self) String { cells.Read(self.cell, fn(data notesWindowData) String { strings.Copy(data.currentId) }) }
+
+    fn SetCurrentId(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.currentId = strings.Copy(value) }) }
+
+    fn Editing(self) Option<sinty.Note> { cells.Read(self.cell, fn(data notesWindowData) Option<sinty.Note> { data.editing.Clone() }) }
+
+    fn SetEditing(self, value Option<sinty.Note>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.editing = value.Clone() }) }
+
+    fn RefreshSource(self) u32 { cells.Read(self.cell, fn(data notesWindowData) u32 { data.refreshSource }) }
+
+    fn SetRefreshSource(self, value u32) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.refreshSource = value }) }
+
+    fn SyncRow(self) Option<sinty.SidebarRow> { cells.Read(self.cell, fn(data notesWindowData) Option<sinty.SidebarRow> { data.syncRow }) }
+
+    fn SyncAction(self) Option<sit.SimpleAction> { cells.Read(self.cell, fn(data notesWindowData) Option<sit.SimpleAction> { data.syncAction }) }
+
+    fn SetSyncAction(self, value Option<sit.SimpleAction>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.syncAction = value }) }
+
+    fn SetSyncRow(self, value Option<sinty.SidebarRow>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.syncRow = value }) }
+
+    fn ViewRows(self) cells.Map<String, sinty.SidebarRow> { cells.Read(self.cell, fn(data notesWindowData) cells.Map<String, sinty.SidebarRow> { data.viewRows.Clone() }) }
+
+    fn SetViewRows(self, value cells.Map<String, sinty.SidebarRow>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.viewRows = value.Clone() }) }
+
+    fn CollapsedFolders(self) cells.Set<String> { cells.Read(self.cell, fn(data notesWindowData) cells.Set<String> { data.collapsedFolders.Clone() }) }
+
+    fn SetCollapsedFolders(self, value cells.Set<String>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.collapsedFolders = value.Clone() }) }
+
+    fn CollapsedPages(self) cells.Set<String> { cells.Read(self.cell, fn(data notesWindowData) cells.Set<String> { data.collapsedPages.Clone() }) }
+
+    fn SetCollapsedPages(self, value cells.Set<String>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.collapsedPages = value.Clone() }) }
+
+    fn PlainCache(self) cells.Map<String, String> { cells.Read(self.cell, fn(data notesWindowData) cells.Map<String, String> { data.plainCache.Clone() }) }
+
+    fn SetPlainCache(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.plainCache = value.Clone() }) }
+
+    fn SelectedTrash(self) String { cells.Read(self.cell, fn(data notesWindowData) String { strings.Copy(data.selectedTrash) }) }
+
+    fn SetSelectedTrash(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.selectedTrash = strings.Copy(value) }) }
+
+    fn AddPageButton(self) sit.Button { cells.Read(self.cell, fn(data notesWindowData) sit.Button { values.Must(data.addPageButton) }) }
+
+    fn SetAddPageButton(self, value sit.Button) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.addPageButton = .Some(value) }) }
+
+    fn LiveServer(self) CollabServer { cells.Read(self.cell, fn(data notesWindowData) CollabServer { data.liveServer.Clone() }) }
+
+    fn SetLiveServer(self, value CollabServer) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.liveServer = value.Clone() }) }
+
+    fn LiveClient(self) CollabClient { cells.Read(self.cell, fn(data notesWindowData) CollabClient { data.liveClient.Clone() }) }
+
+    fn SetLiveClient(self, value CollabClient) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.liveClient = value.Clone() }) }
+
+    fn LiveNote(self) String { cells.Read(self.cell, fn(data notesWindowData) String { strings.Copy(data.liveNote) }) }
+
+    fn SetLiveNote(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.liveNote = strings.Copy(value) }) }
+
+    fn LiveLink(self) String { cells.Read(self.cell, fn(data notesWindowData) String { strings.Copy(data.liveLink) }) }
+
+    fn SetLiveLink(self, value String) void { self.cell.Edit(fn(&data notesWindowData) void capture(value) { data.liveLink = strings.Copy(value) }) }
+
+    fn ManualOrder(self) bool {
+        return self.Query() == "" && (self.View() == NotesWindowQuick() || strings.StartsWith(self.View(), "folder:") && self.SectionPages(self.ViewFolder()).Size() > 0)
+    }
+
+    /// Whether there is neither a page nor a section.
+    fn nothingKept(self) bool { self.Store().All().Len() == 0 && self.Store().ExtraFolders().Len() == 0 }
+
+    fn ValidView(self, v String) bool {
+        if v == NotesWindowAll() || v == NotesWindowPinned() || v == NotesWindowQuick() || v == NotesWindowTags() || v == NotesWindowTrash() return true
+        if strings.StartsWith(v, "folder:") {
+            const f = cells.Substring(v, 7, -1)
+            for x in values.PlainList(self.Store().Folders()).Items() {
+                if x == f || strings.StartsWith(x, f + "/") return true
+            }
+            return !self.App().Notebooks().Peek(f).IsNull()
+        }
+        return false
+    }
+
+    fn IndexMedia(self) void {
+        if !self.App().Settings().IsNull() && !self.App().Settings().GetBoolean("recognize-images") return
+        fibers.Pause()
+        for n in allNotes(self.Store()).Items() {
+            if SectionLocksIsLockedBody(n.Body()) continue
+            OcrIndexGetDefault().IndexNote(self.Store().Dir(), n.Id(), n.Body())
+        }
+    }
+
+    fn BuildWelcome(self) sit.WidgetRef {
+        const wp = sinty.NewWelcomePage("", "", "")
+        wp.SetAppIconName("dev.sinty.notes")
+        wp.SetTitle(i18n.TrIn("singularity-notes", "Notes"))
+        wp.SetSubtitle(i18n.TrIn("singularity-notes", "Notebooks for ideas, lists, drawings and recordings, kept in sync with your accounts"))
+        const owner = self.Clone()
+        wp.AddAction("text-x-generic", i18n.TrIn("singularity-notes", "New Page"), i18n.TrIn("singularity-notes", "Start writing right away"), fn() void capture($owner) {
+            owner.NewNote("")
+        })
+        const owner2 = self.Clone()
+        wp.AddAction("accessories-dictionary", i18n.TrIn("singularity-notes", "New Notebook"), i18n.TrIn("singularity-notes", "Sections and pages for a subject or a project"), fn() void capture($owner2) {
+            owner2.NewFolder(FolderKind.Notebook, "")
+        })
+        const owner3 = self.Clone()
+        wp.AddAction("notes-checklist", i18n.TrIn("singularity-notes", "New Page from a Template"), i18n.TrIn("singularity-notes", "Meeting notes, to-do lists, lecture notes and more"), fn() void capture($owner3) {
+            owner3.ChooseTemplate()
+        })
+        const owner4 = self.Clone()
+        wp.AddAction("singularity-account-nextcloud", i18n.TrIn("singularity-notes", "Sync with an Account"), i18n.TrIn("singularity-notes", "Nextcloud Notes or a WebDAV folder from Online Accounts"), fn() void capture($owner4) {
+            owner4.OpenAccounts()
+        })
+        return wp.AsWidget()
+    }
+
+    fn BuildMain(self) sit.WidgetRef {
+        const content = sit.NewBox(sit.Orientation.Horizontal, 0)
+        const column = sit.NewBox(sit.Orientation.Vertical, 0)
+        column.SetSizeRequest(300, -1)
+        column.SetHexpand(false)
+        column.AddCssClass("notes-list-column")
+        const header = sit.NewBox(sit.Orientation.Vertical, 0)
+        header.SetMarginStart(20)
+        header.SetMarginEnd(20)
+        header.SetMarginBottom(8)
+        sinty.ApplyViewEdge(header)
+        self.SetHeading(sit.NewLabel(""))
+        self.Heading().SetXalign(0)
+        self.Heading().SetEllipsize(sit.EllipsizeMode.End)
+        self.Heading().AddCssClass("title-2")
+        header.Append(self.Heading())
+        self.SetCountLabel(sit.NewLabel(""))
+        self.CountLabel().SetXalign(0)
+        self.CountLabel().AddCssClass("dim-label")
+        header.Append(self.CountLabel())
+        column.Append(header)
+        self.SetList(sit.NewListBox())
+        self.List().AddCssClass("notes-list")
+        self.List().SetSelectionMode(sit.SelectionMode.Single)
+        const owner = self.Clone()
+        discard self.List().OnRowSelected(fn(row sit.ListBoxRow) void capture($owner) {
+            const nr = NoteRowOf(.Some(row))
+            if nr.IsNull() return
+            if strings.Equal(owner.View(), NotesWindowTrash()) {
+                owner.ShowTrashItem(nr.Note().Id())
+                return
+            }
+            if !strings.Equal(nr.Note().Id(), owner.CurrentId()) {
+                owner.OpenNote(nr.Note().Id())
+            }
+        })
+        self.SetAnimator(sinty.NewListAnimator(self.List()))
+        const scroll = sit.NewScrolledWindow()
+        const policy = scroll.GetPolicy()
+        scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        scroll.SetVexpand(true)
+        scroll.SetChild(self.List())
+        self.SetEmpty(sinty.NewStatusPage("", "", ""))
+        self.Empty().SetCompact(true)
+        self.SetListStack(sit.NewStack())
+        self.ListStack().SetVexpand(true)
+        self.ListStack().SetTransitionType(sit.StackTransitionType.Crossfade)
+        discard self.ListStack().AddNamed(scroll, "list")
+        discard self.ListStack().AddNamed(self.Empty().Root, "empty")
+        column.Append(self.ListStack())
+        const addPage = sit.NewButton()
+        const addBox = sit.NewBox(sit.Orientation.Horizontal, 6)
+        addBox.Append(sit.NewImageFromIconName("list-add-symbolic"))
+        addBox.Append(sit.NewLabel(i18n.TrIn("singularity-notes", "Add Page")))
+        addPage.SetChild(addBox)
+        addPage.AddCssClass("flat")
+        addPage.AddCssClass("notes-add-page")
+        addPage.SetMarginStart(12)
+        addPage.SetMarginEnd(12)
+        addPage.SetMarginBottom(10)
+        const owner2 = self.Clone()
+        discard addPage.OnClicked(fn() void capture($owner2) {
+            owner2.NewNote("")
+        })
+        self.SetAddPageButton(addPage)
+        const owner6 = self.Clone()
+        MenusOnSecondary(addPage.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner6) {
+            const owner3 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "New Page"), "text-x-generic-symbolic", fn() void capture($owner3) {
+                owner3.NewNote("")
+            })
+            const owner4 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "New Subpage"), "notes-subpage-symbolic", fn() void capture($owner4) {
+                owner4.NewSubpage()
+            })
+            const owner5 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "New Page from Template…"), "document-new-symbolic", fn() void capture($owner5) {
+                owner5.ChooseTemplate()
+            })
+        }))
+        column.Append(addPage)
+        content.Append(column)
+        content.Append(sit.NewSeparator(sit.Orientation.Vertical))
+        self.SetPage(NewPageView())
+        self.Page().SetNotesDir(self.Store().Dir())
+        self.Page().base().SetHexpand(true)
+        const owner7 = self.Clone()
+        discard self.Page().OnEdited(fn(value1 String) void capture($owner7) { owner7.OnEdited(value1) })
+        const owner8 = self.Clone()
+        discard self.Page().OnStatus(fn(m String) void capture($owner8) {
+            owner8.base().AddLiveToast(sinty.NewLiveToast(m))
+        })
+        const owner9 = self.Clone()
+        discard self.Page().OnNavigate(fn(value1 String) void capture($owner9) { owner9.Navigate(value1) })
+        const owner10 = self.Clone()
+        discard self.Page().OnPageLinkRequested(fn(ed RichEditor) void capture($owner10) {
+            owner10.PickLink(ed, true)
+        })
+        const owner11 = self.Clone()
+        discard self.Page().OnLinkDialogRequested(fn(ed RichEditor) void capture($owner11) {
+            owner11.PickLink(ed, false)
+        })
+        const owner12 = self.Clone()
+        SetRichEditorLinkTitle(NewLinkTitle(fn(href String) String capture($owner12) {
+            owner12.TitleForLink(href)
+        }))
+        const owner13 = self.Clone()
+        discard self.Page().OnDateChanged(fn(t i64) void capture($owner13) {
+            const n = owner13.Store().Lookup(owner13.CurrentId())
+            if n.IsNone() return
+            const c = values.Must(n).Copy()
+            c.SetCreated(t)
+            owner13.Save(c, false)
+            owner13.SetEditing(.Some(c.Copy()))
+        })
+        self.SetRibbon(NewRibbon(self.Page()))
+        const owner14 = self.Clone()
+        discard self.Ribbon().OnTagSummaryRequested(fn() void capture($owner14) {
+            owner14.SelectView(NotesWindowTags())
+        })
+        const owner15 = self.Clone()
+        discard self.Ribbon().OnVersionsRequested(fn() void capture($owner15) {
+            owner15.ShowVersions()
+        })
+        const owner16 = self.Clone()
+        discard self.Ribbon().OnPageLinkRequested(fn() void capture($owner16) {
+            if !owner16.Page().ActiveEditor().IsNull() {
+                owner16.PickLink(owner16.Page().ActiveEditor(), false)
+            }
+        })
+        const editorBox = sit.NewBox(sit.Orientation.Vertical, 0)
+        sinty.ApplyViewEdge(editorBox)
+        editorBox.Append(self.Ribbon().base().Root)
+        editorBox.Append(self.Page().base())
+        const nothing = sinty.NewStatusPage("", "", "")
+        nothing.SetIconName("text-x-generic-symbolic")
+        nothing.SetTitle(i18n.TrIn("singularity-notes", "No Page Selected"))
+        nothing.SetDescription(i18n.TrIn("singularity-notes", "Pick a page from the list or start a new one"))
+        const startButton = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "New Page"))
+        startButton.AddCssClass("pill")
+        startButton.AddCssClass("suggested-action")
+        startButton.SetHalign(sit.Align.Center)
+        const owner17 = self.Clone()
+        discard startButton.OnClicked(fn() void capture($owner17) {
+            owner17.NewNote("")
+        })
+        nothing.SetChild(.Some(startButton.AsWidget()))
+        self.SetTagSummary(NewTagSummary(self.Store(), self.App().Locks()))
+        const owner19 = self.Clone()
+        discard self.TagSummary().OnOpenHit(fn(hit TagHit) void capture($owner19) {
+            owner19.ShowNote(hit.NoteId())
+            const owner18 = owner19.Clone()
+            const hit2 = hit.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner18, $hit2) {
+                owner18.Page().JumpToBlock(hit2.BlockIndex())
+                return false
+            })
+        })
+        self.SetLockedPage(sinty.NewStatusPage("", "", ""))
+        self.LockedPage().SetIconName("system-lock-screen-symbolic")
+        self.LockedPage().SetTitle(i18n.TrIn("singularity-notes", "This Section Is Protected"))
+        self.LockedPage().SetDescription(i18n.TrIn("singularity-notes", "Enter the password to see its pages"))
+        const unlockButton = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Unlock"))
+        unlockButton.AddCssClass("pill")
+        unlockButton.AddCssClass("suggested-action")
+        unlockButton.SetHalign(sit.Align.Center)
+        const owner20 = self.Clone()
+        discard unlockButton.OnClicked(fn() void capture($owner20) {
+            owner20.AskUnlock(owner20.ViewFolder())
+        })
+        self.LockedPage().SetChild(.Some(unlockButton.AsWidget()))
+        self.SetTrashDetail(sit.NewBox(sit.Orientation.Vertical, 12))
+        self.TrashDetail().SetMarginStart(32)
+        self.TrashDetail().SetMarginEnd(32)
+        self.TrashDetail().SetMarginTop(24)
+        self.SetTrashTitle(sit.NewLabel(""))
+        self.TrashTitle().SetXalign(0)
+        self.TrashTitle().AddCssClass("title-2")
+        self.TrashTitle().SetWrap(true)
+        self.TrashDetail().Append(self.TrashTitle())
+        const trashButtons = sit.NewBox(sit.Orientation.Horizontal, 8)
+        const restore = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Restore"))
+        restore.AddCssClass("suggested-action")
+        const owner21 = self.Clone()
+        discard restore.OnClicked(fn() void capture($owner21) {
+            owner21.RestoreTrash(owner21.SelectedTrash())
+        })
+        const forever = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Delete Forever"))
+        forever.AddCssClass("destructive-action")
+        const owner22 = self.Clone()
+        discard forever.OnClicked(fn() void capture($owner22) {
+            owner22.DeleteTrashForever(owner22.SelectedTrash())
+        })
+        const emptyBin = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Empty Recycle Bin"))
+        const owner23 = self.Clone()
+        discard emptyBin.OnClicked(fn() void capture($owner23) {
+            owner23.ConfirmEmptyTrash()
+        })
+        trashButtons.Append(restore)
+        trashButtons.Append(forever)
+        trashButtons.Append(emptyBin)
+        self.TrashDetail().Append(trashButtons)
+        const previewScroll = sit.NewScrolledWindow()
+        previewScroll.SetVexpand(true)
+        self.SetTrashPreview(sit.NewLabel(""))
+        self.TrashPreview().SetXalign(0)
+        self.TrashPreview().SetYalign(0)
+        self.TrashPreview().SetWrap(true)
+        self.TrashPreview().SetSelectable(true)
+        self.TrashPreview().AddCssClass("notes-trash-preview")
+        previewScroll.SetChild(self.TrashPreview())
+        self.TrashDetail().Append(previewScroll)
+        self.SetEditorStack(sit.NewStack())
+        self.EditorStack().SetHexpand(true)
+        self.EditorStack().SetTransitionType(sit.StackTransitionType.Crossfade)
+        discard self.EditorStack().AddNamed(editorBox, "editor")
+        discard self.EditorStack().AddNamed(nothing.Root, "nothing")
+        discard self.EditorStack().AddNamed(self.TagSummary().base(), "tags")
+        discard self.EditorStack().AddNamed(self.LockedPage().Root, "locked")
+        discard self.EditorStack().AddNamed(self.TrashDetail(), "trash")
+        content.Append(self.EditorStack())
+        return content.AsWidget()
+    }
+
+    fn InstallActions(self) void {
+        const newNote = self.Clone()
+        self.base().AddCommand("new-note", fn() void capture($newNote) { newNote.NewNote("") })
+        const newSubpage = self.Clone()
+        self.base().AddCommand("new-subpage", fn() void capture($newSubpage) { newSubpage.NewSubpage() })
+        const newFromTemplate = self.Clone()
+        self.base().AddCommand("new-from-template", fn() void capture($newFromTemplate) { newFromTemplate.ChooseTemplate() })
+        const newFolder = self.Clone()
+        self.base().AddCommand("new-folder", fn() void capture($newFolder) { newFolder.NewFolder(FolderKind.Section, newFolder.CurrentParent()) })
+        const newNotebook = self.Clone()
+        self.base().AddCommand("new-notebook", fn() void capture($newNotebook) { newNotebook.NewFolder(FolderKind.Notebook, "") })
+        const newGroup = self.Clone()
+        self.base().AddCommand("new-group", fn() void capture($newGroup) { newGroup.NewFolder(FolderKind.Group, newGroup.CurrentParent()) })
+        const findRun = self.Clone()
+        self.base().AddCommand("find", fn() void capture($findRun) { findRun.Search().GrabFocusEntry() })
+        const findInPage = self.Clone()
+        self.base().AddCommand("find-in-page", fn() void capture($findInPage) { findInPage.Page().OpenFind(false) })
+        const pinRun = self.Clone()
+        self.base().AddCommand("pin", fn() void capture($pinRun) { pinRun.TogglePin() })
+        const deleteRun = self.Clone()
+        self.base().AddCommand("delete", fn() void capture($deleteRun) { deleteRun.DeleteCurrent() })
+        const undoRun = self.Clone()
+        self.base().AddCommand("undo", fn() void capture($undoRun) { undoRun.Page().Undo() })
+        const redoRun = self.Clone()
+        self.base().AddCommand("redo", fn() void capture($redoRun) { redoRun.Page().Redo() })
+        const versionsRun = self.Clone()
+        self.base().AddCommand("versions", fn() void capture($versionsRun) { versionsRun.ShowVersions() })
+        const exportPage = self.Clone()
+        self.base().AddCommand("export-page", fn() void capture($exportPage) { exportPage.ExportDialog(false) })
+        const exportSection = self.Clone()
+        self.base().AddCommand("export-section", fn() void capture($exportSection) { exportSection.ExportDialog(true) })
+        const printRun = self.Clone()
+        self.base().AddCommand("print", fn() void capture($printRun) { printRun.PrintCurrent() })
+        const imports = self.Clone()
+        self.base().AddCommand("import", fn() void capture($imports) { imports.ImportFiles() })
+        const saveTemplate = self.Clone()
+        self.base().AddCommand("save-template", fn() void capture($saveTemplate) { saveTemplate.SaveAsTemplate() })
+        const shareRun = self.Clone()
+        self.base().AddCommand("share", fn() void capture($shareRun) { shareRun.ShareCurrent() })
+        const createPresentation = self.Clone()
+        self.base().AddCommand("create-presentation", fn() void capture($createPresentation) { createPresentation.CreatePresentation() })
+        const tagsRun = self.Clone()
+        self.base().AddCommand("tags", fn() void capture($tagsRun) { tagsRun.SelectView(NotesWindowTags()) })
+        const trashRun = self.Clone()
+        self.base().AddCommand("trash", fn() void capture($trashRun) { trashRun.SelectView(NotesWindowTrash()) })
+        const lockAll = self.Clone()
+        self.base().AddCommand("lock-all", fn() void capture($lockAll) { lockAll.App().Locks().LockAll() })
+        const promoteRun = self.Clone()
+        self.base().AddCommand("promote", fn() void capture($promoteRun) { promoteRun.ChangeLevel(-1) })
+        const demoteRun = self.Clone()
+        self.base().AddCommand("demote", fn() void capture($demoteRun) { demoteRun.ChangeLevel(1) })
+        const moveUp = self.Clone()
+        self.base().AddCommand("move-up", fn() void capture($moveUp) { moveUp.MovePage(-1) })
+        const moveDown = self.Clone()
+        self.base().AddCommand("move-down", fn() void capture($moveDown) { moveDown.MovePage(1) })
+        const mathRun = self.Clone()
+        self.base().AddCommand("math", fn() void capture($mathRun) { mathRun.Page().OpenMathAssistant() })
+        const recordAudio = self.Clone()
+        self.base().AddCommand("record-audio", fn() void capture($recordAudio) { recordAudio.Page().StartRecording(false) })
+        const recordVideo = self.Clone()
+        self.base().AddCommand("record-video", fn() void capture($recordVideo) { recordVideo.Page().StartRecording(true) })
+        const stopRecording = self.Clone()
+        self.base().AddCommand("stop-recording", fn() void capture($stopRecording) { stopRecording.Page().StopRecording() })
+        const immersiveReader = self.Clone()
+        self.base().AddCommand("immersive-reader", fn() void capture($immersiveReader) { immersiveReader.Page().OpenReader() })
+        const translateRun = self.Clone()
+        self.base().AddCommand("translate", fn() void capture($translateRun) { translateRun.Page().Translate() })
+        const addTask = self.Clone()
+        self.base().AddCommand("add-task", fn() void capture($addTask) { addTask.Page().AddTask() })
+        const transcribe = self.Clone()
+        self.base().AddCommand("transcribe", fn() void capture($transcribe) { transcribe.Page().TranscribeAll() })
+        const insertEquation = self.Clone()
+        self.base().AddCommand("insert-equation", fn() void capture($insertEquation) { insertEquation.Page().InsertEquation() })
+        const insertTable = self.Clone()
+        self.base().AddCommand("insert-table", fn() void capture($insertTable) { insertTable.Page().InsertTable(3, 3) })
+        const insertDrawing = self.Clone()
+        self.base().AddCommand("insert-drawing", fn() void capture($insertDrawing) { insertDrawing.Page().InsertDrawing() })
+        const protectSection = self.Clone()
+        self.base().AddValueCommand("protect-section", "s", fn(value sinty.Variant) void capture($protectSection) { protectSection.OnProtectSection(value.Text()) })
+        const openSection = self.Clone()
+        self.base().AddValueCommand("open-section", "s", fn(value sinty.Variant) void capture($openSection) { openSection.OnOpenSection(value.Text()) })
+        const syncNow = self.Clone()
+        self.base().AddCommand("sync-now", fn() void capture($syncNow) { syncNow.App().Sync().SyncNow() })
+        const accountsRun = self.Clone()
+        self.base().AddCommand("accounts", fn() void capture($accountsRun) { accountsRun.OpenAccounts() })
+        const chosen = sit.NewSimpleActionStateful("sync-with", .Some("s"), sinty.VariantText(""))
+        const syncWith = self.Clone()
+        discard chosen.OnActivate(fn(value Option<gvariant.Variant>) void capture($syncWith) { syncWith.OnSyncWith(appcore.VariantFrom(value).GetString()) })
+        match self.base().Window.AsApplicationWindow() {
+            Some(window): { window.AddAction(chosen) }
+            None: {}
+        }
+        self.SetSyncAction(.Some(chosen))
+        const moveTo = self.Clone()
+        self.base().AddValueCommand("move-to", "s", fn(value sinty.Variant) void capture($moveTo) { moveTo.OnMoveTo(value.Text()) })
+        const liveStart = self.Clone()
+        self.base().AddCommand("live-start", fn() void capture($liveStart) { liveStart.StartLive() })
+        const liveJoin = self.Clone()
+        self.base().AddCommand("live-join", fn() void capture($liveJoin) { liveJoin.JoinLive() })
+        const liveInvite = self.Clone()
+        self.base().AddCommand("live-invite", fn() void capture($liveInvite) { liveInvite.ShowLiveInvite() })
+        const liveLeave = self.Clone()
+        self.base().AddCommand("live-leave", fn() void capture($liveLeave) { liveLeave.LeaveLive(true) })
+        const webAccess = self.Clone()
+        self.base().AddCommand("web-access", fn() void capture($webAccess) { webAccess.WebAccessDialog() })
+        const closeRun = self.Clone()
+        self.base().AddCommand("close", fn() void capture($closeRun) { closeRun.base().Window.Close() })
+    }
+
+    fn CurrentParent(self) String {
+        const f = self.ViewFolder()
+        if f == "" return ""
+        const tree = self.App().Notebooks().Tree(self.Store().Folders())
+        const node = self.FindNode(tree, f)
+        if !node.IsNull() && node.Kind() == FolderKind.Section return NotebooksParentOf(f)
+        return f
+    }
+
+    fn FindNode(self, nodes cells.List<FolderNode>, path String) FolderNode {
+        for n in nodes.Items() {
+            if n.Path() == path return n.Clone()
+            const inner = self.FindNode(n.Children(), path)
+            if !inner.IsNull() return inner.Clone()
+        }
+        return NoFolderNode()
+    }
+
+    /// Shows the account that the notes follow as the state of its action.
+    fn followSyncAction(self, account String) void {
+        match self.SyncAction() {
+            Some(followed): { followed.SetState(sinty.VariantText(account)) }
+            None: {}
+        }
+    }
+
+    fn OnSyncWith(self, account String) void {
+        self.followSyncAction(account)
+        self.App().Sync().Choose(account)
+    }
+
+    fn OnProtectSection(self, path String) void {
+        if self.App().Locks().HasPassword(path) {
+            self.AskUnlock(path)
+        } else {
+            self.SetPassword(path)
+        }
+    }
+
+    fn OnOpenSection(self, path String) void {
+        self.SelectView(NotesWindowQuick() if path == "" else "folder:" + path)
+    }
+
+    fn OnMoveTo(self, folder String) void {
+        self.MoveNoteTo(self.CurrentId(), folder)
+    }
+
+    fn MoveNoteTo(self, id String, folder String) void {
+        const n = self.Store().Lookup(id)
+        if n.IsNone() || values.Must(n).Folder() == folder return
+        if !self.App().Locks().IsUnlocked(folder) {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Unlock the section first")))
+            return
+        }
+        const plain = self.PlainBody(values.Must(n))
+        const kids = self.ChildrenOf(values.Must(n))
+        if SectionLocksIsLockedBody(values.Must(n).Body()) {
+            self.App().LockedFiles().Unprotect(values.Must(n).Folder(), values.Must(n).Id(), plain)
+        }
+        const c = values.Must(n).Copy()
+        c.SetFolder(folder)
+        const d = PageDocParse(plain)
+        d.Meta().SetLevel(0)
+        d.Meta().SetOrder(self.NextOrder(folder))
+        c.SetBody(self.SealFor(folder, d.Serialize(), c.Id()))
+        self.Save(c, false)
+        for child in kids.Items() {
+            const cc = child.Copy()
+            const cp = self.PlainBody(child)
+            if SectionLocksIsLockedBody(child.Body()) {
+                self.App().LockedFiles().Unprotect(child.Folder(), child.Id(), cp)
+            }
+            cc.SetFolder(folder)
+            cc.SetBody(self.SealFor(folder, cp, cc.Id()))
+            self.Save(cc, false)
+        }
+        if id == self.CurrentId() {
+            self.SetEditing(.Some(values.Must(self.Store().Lookup(id)).Copy()))
+        }
+    }
+
+    fn OpenAccounts(self) void {
+        if !sinty.OpenSettings("accounts") { self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Settings are not available"))) }
+    }
+
+    fn QueueRefresh(self) void {
+        if self.RefreshSource() != 0 return
+        const owner = self.Clone()
+        self.SetRefreshSource(sit.AddIdle(200, fn() bool capture($owner) {
+            owner.SetRefreshSource(0)
+            owner.Refresh()
+            return false
+        }))
+    }
+
+    fn ViewFolder(self) String {
+        return cells.Substring(self.View(), 7, -1) if strings.StartsWith(self.View(), "folder:") else ""
+    }
+
+    fn PlainBody(self, n sinty.Note) String {
+        if !SectionLocksIsLockedBody(n.Body()) return n.Body()
+        const key = n.Id() + ":" + format.I32(cells.Length(n.Body()))
+        if self.PlainCache().Has(key) return cells.OrEmpty(self.PlainCache().Get(key))
+        const plain = self.App().Locks().Decrypt(n.Folder(), n.Body())
+        if plain.IsNone() return n.Body()
+        self.PlainCache().Set(strings.Copy(key), cells.OrEmpty(plain))
+        return cells.OrEmpty(plain)
+    }
+
+    fn SealFor(self, folder String, plain String, id String) String {
+        if !self.App().Locks().HasPassword(folder) return strings.Copy(plain)
+        const sealedBody = self.App().Locks().Encrypt(folder, plain)
+        if sealedBody.IsNone() return strings.Copy(plain)
+        return cells.OrEmpty(sealedBody) + self.App().LockedFiles().Commit(folder, id, plain)
+    }
+
+    fn Readable(self, n sinty.Note) bool {
+        return !SectionLocksIsLockedBody(n.Body()) || self.App().Locks().IsUnlocked(n.Folder())
+    }
+
+    fn RebuildSidebar(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Sidebar().Content.GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Sidebar().Content.Remove(values.Must(child))
+        }
+        self.ViewRows().Clear()
+        var pinned = 0
+        var quick = 0
+        for n in allNotes(self.Store()).Items() {
+            if n.Pinned() {
+                pinned += 1
+            }
+            if n.Folder() == "" {
+                quick += 1
+            }
+        }
+        discard self.AddViewRow(NotesWindowAll(), "view-list-symbolic", i18n.TrIn("singularity-notes", "All Pages"), allNotes(self.Store()).Size(), 0)
+        discard self.AddViewRow(NotesWindowPinned(), "view-pin-symbolic", i18n.TrIn("singularity-notes", "Pinned"), pinned, 0)
+        discard self.AddViewRow(NotesWindowQuick(), "document-edit-symbolic", i18n.TrIn("singularity-notes", "Quick Notes"), quick, 0)
+        discard self.AddViewRow(NotesWindowTags(), "notes-tag-symbolic", i18n.TrIn("singularity-notes", "Tags"), 0, 0)
+        discard self.AddViewRow(NotesWindowTrash(), "user-trash-symbolic", i18n.TrIn("singularity-notes", "Recycle Bin"), self.App().Trash().Items().Size(), 0)
+        const notebooksLabel = sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-notes", "Notebooks"))
+        self.Sidebar().Content.Append(notebooksLabel)
+        const tree = self.App().Notebooks().Tree(self.Store().Folders())
+        for node in tree.Items() {
+            self.AddFolderRows(node)
+        }
+        const add = sinty.NewSidebarRow("list-add-symbolic", i18n.TrIn("singularity-notes", "New Notebook"))
+        const owner = self.Clone()
+        discard add.Button.OnClicked(fn() void capture($owner) {
+            owner.NewFolder(FolderKind.Notebook, "")
+        })
+        const owner6 = self.Clone()
+        MenusOnSecondary(add.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner6) {
+            const owner2 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "New Notebook"), "accessories-dictionary-symbolic", fn() void capture($owner2) {
+                owner2.NewFolder(FolderKind.Notebook, "")
+            })
+            const owner3 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "New Section"), "text-x-generic-symbolic", fn() void capture($owner3) {
+                owner3.NewFolder(FolderKind.Section, "")
+            })
+            const owner4 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Import…"), "document-open-symbolic", fn() void capture($owner4) {
+                owner4.ImportFiles()
+            })
+            const owner5 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Open a Shared Notebook…"), "emblem-shared-symbolic", fn() void capture($owner5) {
+                owner5.ShareNotebook("", true)
+            })
+        }))
+        self.Sidebar().Content.Append(add.Button)
+        const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+        const owner7 = self.Clone()
+        discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner7) {
+            const s = v.GetString()
+            if strings.StartsWith(s, "folder:") {
+                owner7.MoveFolder(cells.Substring(s, 7, -1), "", -1)
+            }
+            return true
+        })
+        notebooksLabel.AddController(drop)
+        const spacer = sit.NewBox(sit.Orientation.Vertical, 0)
+        spacer.SetVexpand(true)
+        self.Sidebar().Content.Append(spacer)
+        self.Sidebar().Content.Append(self.BuildSyncRow())
+        const table = self.ViewRows()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            entry.SetActive(self.Query() == "" && key == self.View())
+        }
+    }
+
+    fn CountIn(self, folder String) i32 {
+        var n = 0
+        for note in allNotes(self.Store()).Items() {
+            if note.Folder() == folder || strings.StartsWith(note.Folder(), folder + "/") {
+                n += 1
+            }
+        }
+        return n
+    }
+
+    fn AddFolderRows(self, node FolderNode) void {
+        const id = "folder:" + node.Path()
+        const row = self.AddViewRow(id, node.IconName(), node.Name(), self.CountIn(node.Path()), node.Depth())
+        if node.Kind() == FolderKind.Section && node.Color() != "" {
+            const inner = values.Must(row.Button.GetChild()).AsBox()
+            if !inner.IsNone() {
+                const dot = sit.NewDrawingArea()
+                dot.SetSizeRequest(8, 8)
+                dot.SetValign(sit.Align.Center)
+                const color = node.Color()
+                const color3 = strings.Copy(color)
+                dot.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($color3) {
+                    const c = parsedColor(color3)
+                    cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 4.0, 0.0, 2.0 * numeric.Pi())
+                    cr.SetSourceRgba(c.Red, c.Green, c.Blue, 1.0)
+                    cr.Fill()
+                })
+                values.Must(inner).Prepend(dot)
+            }
+        }
+        if node.Children().Size() > 0 {
+            const inner = values.Must(row.Button.GetChild()).AsBox()
+            if !inner.IsNone() {
+                const closed = self.CollapsedFolders().Has(node.Path())
+                const exp = sit.NewButtonFromIconName("pan-end-symbolic" if closed else "pan-down-symbolic")
+                exp.AddCssClass("flat")
+                exp.AddCssClass("notes-expander")
+                exp.SetTooltipText(i18n.TrIn("singularity-notes", "Expand") if closed else i18n.TrIn("singularity-notes", "Collapse"))
+                const owner = self.Clone()
+                const node2 = node.Clone()
+                discard exp.OnClicked(fn() void capture($owner, $node2) {
+                    if owner.CollapsedFolders().Has(node2.Path()) {
+                        discard owner.CollapsedFolders().Remove(node2.Path())
+                    } else {
+                        discard owner.CollapsedFolders().Add(node2.Path())
+                    }
+                    owner.QueueRefresh()
+                })
+                values.Must(inner).Append(exp)
+            }
+        }
+        const click = sit.NewGestureClick()
+        click.SetButton(3)
+        const node3 = node.Clone()
+        const owner2 = self.Clone()
+        discard click.OnPressed(fn(n i32, x f64, y f64) void capture(row, $node3, $owner2) {
+            const owner = owner2.Clone()
+            const node2 = node3.Clone()
+            MenusPopup(row.AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void capture($owner, $node2) {
+                owner.FolderMenu(m, node2)
+            }))
+        })
+        row.Button.AddController(click)
+        const drag = sit.NewDragSource()
+        drag.SetActions(sit.DragActionMove())
+        const node4 = node.Clone()
+        discard drag.OnPrepare(fn(valueValue f64, valueValue2 f64) Option<sit.ContentProvider> capture($node4) {
+            .Some(sit.NewContentProviderForValue("folder:" + node4.Path()))
+        })
+        row.Button.AddController(drag)
+        const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+        const node5 = node.Clone()
+        const owner3 = self.Clone()
+        discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($node5, $owner3, row) {
+            const s = v.GetString()
+            if strings.StartsWith(s, "folder:") {
+                const src = cells.Substring(s, 7, -1)
+                if node5.Kind() == FolderKind.Section {
+                    owner3.MoveFolder(src, NotebooksParentOf(node5.Path()), owner3.SiblingIndex(node5.Path()) + (1 if y > f64.From(row.Button.GetHeight() / 2) else 0))
+                } else {
+                    owner3.MoveFolder(src, node5.Path(), -1)
+                }
+            } else {
+                if strings.StartsWith(s, "page:") {
+                    owner3.MoveNoteTo(cells.Substring(s, 5, -1), node5.Path())
+                }
+            }
+            return true
+        })
+        row.Button.AddController(drop)
+        if !self.CollapsedFolders().Has(node.Path()) {
+            for c in node.Children().Items() {
+                self.AddFolderRows(c)
+            }
+        }
+    }
+
+    fn SiblingIndex(self, path String) i32 {
+        const sibs = self.SiblingsOf(NotebooksParentOf(path))
+        return sibs.IndexOf(path)
+    }
+
+    fn SiblingsOf(self, parent String) cells.List<String> {
+        const tree = self.App().Notebooks().Tree(self.Store().Folders())
+        var nodes = tree.Clone()
+        if parent != "" {
+            const p = self.FindNode(tree, parent)
+            nodes = p.Children() if !p.IsNull() else cells.Handles<FolderNode>()
+        }
+        const list = cells.Texts()
+        for n in nodes.Items() {
+            list.Add(n.Path())
+        }
+        return list
+    }
+
+    fn FolderMenu(self, m sinty.ContextMenu, node FolderNode) void {
+        const path = node.Path()
+        if node.Kind() != FolderKind.Section {
+            const owner = self.Clone()
+            const path2 = strings.Copy(path)
+            m.AddItem(i18n.TrIn("singularity-notes", "New Section"), "text-x-generic-symbolic", fn() void capture($owner, $path2) {
+                owner.NewFolder(FolderKind.Section, path2)
+            })
+            const owner2 = self.Clone()
+            const path3 = strings.Copy(path)
+            m.AddItem(i18n.TrIn("singularity-notes", "New Section Group"), "folder-new-symbolic", fn() void capture($owner2, $path3) {
+                owner2.NewFolder(FolderKind.Group, path3)
+            })
+        } else {
+            const owner = self.Clone()
+            const path2 = strings.Copy(path)
+            m.AddItem(i18n.TrIn("singularity-notes", "New Page"), "list-add-symbolic", fn() void capture($owner, $path2) {
+                owner.SelectView("folder:" + path2)
+                owner.NewNote("")
+            })
+        }
+        m.AddSeparator()
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        m.AddItem(i18n.TrIn("singularity-notes", "Rename…"), "document-edit-symbolic", fn() void capture($owner, $path2) {
+            owner.RenameFolder(path2)
+        })
+        if node.Kind() == FolderKind.Section {
+            const tpl = m.AddSubmenu(i18n.TrIn("singularity-notes", "Template for New Pages"), "document-new-symbolic")
+            const owner2 = self.Clone()
+            const path3 = strings.Copy(path)
+            tpl.AddItem(i18n.TrIn("singularity-notes", "Blank Page"), "", fn() void capture($owner2, $path3) {
+                owner2.App().Notebooks().Info(path3).SetTemplate("")
+                owner2.App().Notebooks().Save()
+            })
+            for t in self.App().Templates().All().Items() {
+                const tid = t.IdValue()
+                const owner3 = self.Clone()
+                const path4 = strings.Copy(path)
+                const tid2 = strings.Copy(tid)
+                const t2 = t.Clone()
+                tpl.AddItem(t.Name(), t.Icon(), fn() void capture($owner3, $path4, $tid2, $t2) {
+                    owner3.App().Notebooks().Info(path4).SetTemplate(strings.Copy(tid2))
+                    owner3.App().Notebooks().Save()
+                    owner3.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill2(i18n.TrIn("singularity-notes", "New pages in “%s” start from %s"), NotebooksNameOf(path4), t2.Name())))
+                })
+            }
+            const colors = m.AddSubmenu(i18n.TrIn("singularity-notes", "Section Color"), "color-select-symbolic")
+            const owner3 = self.Clone()
+            const path4 = strings.Copy(path)
+            colors.AddItem(i18n.TrIn("singularity-notes", "None"), "", fn() void capture($owner3, $path4) {
+                owner3.App().Notebooks().SetColor(path4, "")
+            })
+            const names = cells.TextsOf([i18n.TrIn("singularity-notes", "Blue"), i18n.TrIn("singularity-notes", "Green"), i18n.TrIn("singularity-notes", "Yellow"), i18n.TrIn("singularity-notes", "Orange"), i18n.TrIn("singularity-notes", "Red"), i18n.TrIn("singularity-notes", "Purple"), i18n.TrIn("singularity-notes", "Brown"), i18n.TrIn("singularity-notes", "Grey")])
+            for i in range(0, 8, 1) {
+                const c = NotebooksColors().At(i)
+                const owner4 = self.Clone()
+                const path5 = strings.Copy(path)
+                const c2 = strings.Copy(c)
+                colors.AddItem(names.At(i), "", fn() void capture($owner4, $path5, $c2) {
+                    owner4.App().Notebooks().SetColor(path5, c2)
+                })
+            }
+        }
+        const sibs = self.SiblingsOf(NotebooksParentOf(path))
+        const idx = sibs.IndexOf(path)
+        if idx > 0 {
+            const owner2 = self.Clone()
+            const path3 = strings.Copy(path)
+            m.AddItem(i18n.TrIn("singularity-notes", "Move Up"), "go-up-symbolic", fn() void capture($owner2, $path3, idx) {
+                owner2.MoveFolder(path3, NotebooksParentOf(path3), idx - 1)
+            })
+        }
+        if idx >= 0 && idx + 1 < sibs.Size() {
+            const owner2 = self.Clone()
+            const path3 = strings.Copy(path)
+            m.AddItem(i18n.TrIn("singularity-notes", "Move Down"), "go-down-symbolic", fn() void capture($owner2, $path3, idx) {
+                owner2.MoveFolder(path3, NotebooksParentOf(path3), idx + 2)
+            })
+        }
+        const move = m.AddSubmenu(i18n.TrIn("singularity-notes", "Move To"), "folder-symbolic")
+        if NotebooksParentOf(path) != "" {
+            const owner2 = self.Clone()
+            const path3 = strings.Copy(path)
+            move.AddItem(i18n.TrIn("singularity-notes", "Top Level"), "", fn() void capture($owner2, $path3) {
+                owner2.MoveFolder(path3, "", -1)
+            })
+        }
+        for target in self.AllContainers(self.App().Notebooks().Tree(self.Store().Folders())).Items() {
+            if target.Path() == path || strings.StartsWith(target.Path(), path + "/") || target.Path() == NotebooksParentOf(path) continue
+            const t = target.Path()
+            const owner2 = self.Clone()
+            const path3 = strings.Copy(path)
+            const t2 = strings.Copy(t)
+            move.AddItem(values.Replaced(t, "/", " › "), "", fn() void capture($owner2, $path3, $t2) {
+                owner2.MoveFolder(path3, t2, -1)
+            })
+        }
+        m.AddSeparator()
+        if node.Kind() == FolderKind.Section || node.Kind() == FolderKind.Group {
+            if !self.App().Locks().HasPassword(path) {
+                const owner2 = self.Clone()
+                const path3 = strings.Copy(path)
+                m.AddItem(i18n.TrIn("singularity-notes", "Password Protect…"), "dialog-password-symbolic", fn() void capture($owner2, $path3) {
+                    owner2.SetPassword(path3)
+                })
+            } else {
+                if cells.IsText(self.App().Notebooks().LockRoot(path), path) {
+                    if self.App().Locks().IsUnlocked(path) {
+                        const owner2 = self.Clone()
+                        const path3 = strings.Copy(path)
+                        m.AddItem(i18n.TrIn("singularity-notes", "Lock Now"), "system-lock-screen-symbolic", fn() void capture($owner2, $path3) {
+                            owner2.App().Locks().LockSection(path3)
+                        })
+                    } else {
+                        const owner2 = self.Clone()
+                        const path3 = strings.Copy(path)
+                        m.AddItem(i18n.TrIn("singularity-notes", "Unlock…"), "system-lock-screen-symbolic", fn() void capture($owner2, $path3) {
+                            owner2.AskUnlock(path3)
+                        })
+                    }
+                    const owner2 = self.Clone()
+                    const path3 = strings.Copy(path)
+                    m.AddItem(i18n.TrIn("singularity-notes", "Change Password…"), "dialog-password-symbolic", fn() void capture($owner2, $path3) {
+                        owner2.ChangePassword(path3)
+                    })
+                    const owner3 = self.Clone()
+                    const path4 = strings.Copy(path)
+                    m.AddItem(i18n.TrIn("singularity-notes", "Remove Password…"), "dialog-password-symbolic", fn() void capture($owner3, $path4) {
+                        owner3.RemovePassword(path4)
+                    })
+                }
+            }
+        }
+        if node.Kind() != FolderKind.Section || node.Depth() == 0 {
+            const info = self.App().Notebooks().Peek(path)
+            if !info.IsNull() && info.SharePath() != "" {
+                const info2 = info.Clone()
+                const owner2 = self.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Stop Sharing"), "emblem-shared-symbolic", fn() void capture($info2, $owner2) {
+                    info2.SetSharePath("")
+                    info2.SetShareAccount("")
+                    owner2.App().Notebooks().Save()
+                    owner2.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Notebook no longer shared")))
+                })
+            } else {
+                if node.Depth() == 0 {
+                    const owner2 = self.Clone()
+                    const path3 = strings.Copy(path)
+                    m.AddItem(i18n.TrIn("singularity-notes", "Share Notebook…"), "emblem-shared-symbolic", fn() void capture($owner2, $path3) {
+                        owner2.ShareNotebook(path3, false)
+                    })
+                }
+            }
+        }
+        const path3 = strings.Copy(path)
+        const owner2 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Copy Link to Section"), "insert-link-symbolic", fn() void capture($path3, $owner2) {
+            const href = "section:" + platform.UriEscape(path3, "/", false)
+            owner2.base().Window.GetClipboard().SetText(href)
+            SetRichEditorCopiedLink(.Some(strings.Copy(href)))
+            owner2.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Link copied. Paste it in any page.")))
+        })
+        const owner3 = self.Clone()
+        const path4 = strings.Copy(path)
+        m.AddItem(i18n.TrIn("singularity-notes", "Export Section…"), "document-save-as-symbolic", fn() void capture($owner3, $path4) {
+            owner3.SelectView("folder:" + path4)
+            owner3.ExportDialog(true)
+        })
+        m.AddSeparator()
+        const owner4 = self.Clone()
+        const path5 = strings.Copy(path)
+        m.AddItem(i18n.TrIn("singularity-notes", "Delete…"), "user-trash-symbolic", fn() void capture($owner4, $path5) {
+            owner4.DeleteFolder(path5)
+        })
+    }
+
+    fn AllContainers(self, nodes cells.List<FolderNode>) cells.List<FolderNode> {
+        const list = cells.Handles<FolderNode>()
+        for n in nodes.Items() {
+            if n.Kind() != FolderKind.Section {
+                list.Add(n.Clone())
+            }
+            list.AddAll(self.AllContainers(n.Children()))
+        }
+        return list
+    }
+
+    fn AllSections(self, nodes cells.List<FolderNode>) cells.List<FolderNode> {
+        const list = cells.Handles<FolderNode>()
+        const found = nodes.Clone()
+        for n in (found.Clone() if !found.IsNull() else self.App().Notebooks().Tree(self.Store().Folders())).Items() {
+            if n.Kind() == FolderKind.Section {
+                list.Add(n.Clone())
+            }
+            list.AddAll(self.AllSections(n.Children()))
+        }
+        return list
+    }
+
+    fn BuildSyncMenu(self, menu sit.Menu) void {
+        const targets = sit.NewMenu()
+        const off = sit.NewMenuItem(.Some(i18n.TrIn("singularity-notes", "Keep Notes on This Computer")), .None)
+        off.SetActionAndTargetValue(.Some("win.sync-with"), .Some(appcore.VariantString("")))
+        targets.AppendItem(off)
+        for a in self.App().Sync().Accounts().Items() {
+            const item = sit.NewMenuItem(.Some(i18n.Fill1(i18n.TrIn("singularity-notes", "Sync with %s"), a.DisplayName())), .None)
+            item.SetActionAndTargetValue(.Some("win.sync-with"), .Some(appcore.VariantString(a.Id())))
+            targets.AppendItem(item)
+        }
+        menu.AppendSection(.Some(i18n.TrIn("singularity-notes", "Sync")), targets)
+        const more = sit.NewMenu()
+        if !self.App().Sync().Account().IsNone() {
+            more.Append(.Some(i18n.TrIn("singularity-notes", "Sync Now")), .Some("win.sync-now"))
+        }
+        more.Append(.Some(i18n.TrIn("singularity-notes", "Online Accounts…")), .Some("win.accounts"))
+        menu.AppendSection(.None, more)
+    }
+
+    fn BuildSyncRow(self) sit.WidgetRef {
+        self.SetSyncRow(.Some(sinty.NewSidebarRow("emblem-synchronizing-symbolic", "")))
+        values.Must(self.SyncRow()).Button.AddCssClass("notes-sync-row")
+        const menu = sit.NewMenu()
+        self.BuildSyncMenu(menu)
+        const popover = sit.NewPopoverMenuFromModel(menu)
+        popover.AddCssClass("singularity-app-menu")
+        popover.SetHasArrow(false)
+        popover.SetParent(values.Must(self.SyncRow()).Button)
+        popover.SetPosition(sit.PositionType.Top)
+        const owner = self.SyncRow()
+        discard values.Must(owner).Button.OnDestroy(fn() void capture(popover) {
+            popover.Unparent()
+        })
+        discard values.Must(self.SyncRow()).Button.OnClicked(fn() void capture(popover) {
+            popover.Popup()
+        })
+        self.UpdateSyncRow()
+        return values.Must(self.SyncRow())
+    }
+
+    fn UpdateSyncRow(self) void {
+        if self.SyncRow().IsNone() return
+        const s = self.App().Sync()
+        var text Option<String> = .None
+        var icon = "emblem-synchronizing-symbolic"
+        const subject = s.Status()
+        match subject {
+            Off: {
+                text = .Some(i18n.TrIn("singularity-notes", "Not Synced"))
+                icon = "computer-symbolic"
+            }
+            Syncing: {
+                text = .Some(i18n.TrIn("singularity-notes", "Syncing…"))
+            }
+            Done: {
+                text = .Some(i18n.Fill1(i18n.TrIn("singularity-notes", "Synced at %s"), platform.DateTimeFromUnixLocal(s.LastSync()).Format("%H:%M")))
+                icon = "emblem-ok-symbolic"
+            }
+            Failed: {
+                text = .Some(i18n.TrIn("singularity-notes", "Sync Failed"))
+                icon = "dialog-warning-symbolic"
+            }
+            Attention: {
+                text = .Some(i18n.TrIn("singularity-notes", "Sign In Again"))
+                icon = "dialog-warning-symbolic"
+            }
+            _: {
+                text = .Some(i18n.TrIn("singularity-notes", "Waiting to Sync"))
+            }
+        }
+        const inner = values.Must(values.Must(self.SyncRow()).Button.GetChild()).AsBox()
+        if !inner.IsNone() {
+            const img = values.Must(values.Must(inner).GetFirstChild()).AsImage()
+            if !img.IsNone() {
+                values.Must(img).SetFromIconName(strings.Copy(icon))
+            }
+            const lbl = values.Must(values.Must(img).GetNextSibling()).AsLabel() if !img.IsNone() else .None
+            if !lbl.IsNone() {
+                values.Must(lbl).SetLabel(cells.OrEmpty(text))
+            }
+        }
+        var tip = values.Must(s.Account()).DisplayName() + "\n" + SyncControllerMethodLabel(values.Must(s.Account())) if !s.Account().IsNone() else i18n.TrIn("singularity-notes", "Notes stay on this computer")
+        if s.Message() != "" {
+            tip += "\n" + s.Message()
+        }
+        values.Must(self.SyncRow()).Button.SetTooltipText(tip)
+    }
+
+    fn AddViewRow(self, id String, icon String, text String, count i32, depth i32) sinty.SidebarRow {
+        const row = sinty.NewSidebarRow(icon, text)
+        if depth > 0 {
+            row.Button.SetMarginStart(depth * 16)
+        }
+        if count > 0 {
+            const badge = sit.NewLabel(format.I32(count))
+            badge.AddCssClass("notes-count")
+            const inner = values.Must(row.Button.GetChild()).AsBox()
+            if !inner.IsNone() {
+                values.Must(inner).Append(badge)
+            }
+        }
+        const owner = self.Clone()
+        const id2 = strings.Copy(id)
+        discard row.Button.OnClicked(fn() void capture($owner, $id2) {
+            owner.SelectView(id2)
+        })
+        if id == NotesWindowTrash() {
+            const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+            const owner2 = self.Clone()
+            discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner2) {
+                const s = v.GetString()
+                if strings.StartsWith(s, "page:") {
+                    owner2.DeleteNote(cells.Substring(s, 5, -1))
+                }
+                return true
+            })
+            row.Button.AddController(drop)
+            const owner4 = self.Clone()
+            MenusOnSecondary(row.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner4) {
+                const owner3 = owner4.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Empty Recycle Bin"), "user-trash-symbolic", fn() void capture($owner3) {
+                    owner3.ConfirmEmptyTrash()
+                })
+            }))
+        }
+        if id == NotesWindowQuick() {
+            const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+            const owner2 = self.Clone()
+            discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner2) {
+                const s = v.GetString()
+                if strings.StartsWith(s, "page:") {
+                    owner2.MoveNoteTo(cells.Substring(s, 5, -1), "")
+                }
+                return true
+            })
+            row.Button.AddController(drop)
+        }
+        self.ViewRows().Set(strings.Copy(id), row)
+        self.Sidebar().Content.Append(row.Button)
+        return row
+    }
+
+    fn MoveFolder(self, src String, newParent String, index i32) void {
+        if newParent == src || strings.StartsWith(newParent, src + "/") return
+        const name = NotebooksNameOf(src)
+        const dest = strings.Copy(name) if newParent == "" else newParent + "/" + name
+        if dest != src {
+            for f in values.PlainList(self.Store().Folders()).Items() {
+                if f != dest continue
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "There is already a section named “%s” there"), name)))
+                return
+            }
+            self.RenamePrefix(src, dest)
+        }
+        const sibs = self.SiblingsOf(newParent)
+        discard sibs.Remove(dest)
+        if index < 0 || index > sibs.Size() {
+            sibs.Add(strings.Copy(dest))
+        } else {
+            sibs.Insert(index, strings.Copy(dest))
+        }
+        self.App().Notebooks().Reorder(sibs)
+    }
+
+    fn RenamePrefix(self, from String, to String) void {
+        self.Page().Flush()
+        for n in allNotes(self.Store()).Items() {
+            if n.Folder() != from && !strings.StartsWith(n.Folder(), from + "/") continue
+            const c = n.Copy()
+            c.SetFolder(to + cells.Substring(n.Folder(), cells.Length(from), -1))
+            self.Save(c, false)
+        }
+        const extras = self.Store().ExtraFolders()
+        for f in values.PlainList(extras).Items() {
+            if f != from && !strings.StartsWith(f, from + "/") continue
+            if self.Store().AddFolder(to + cells.Substring(f, cells.Length(from), -1)) { discard self.Store().RemoveFolder(f) }
+        }
+        discard self.Store().AddFolder(to)
+        self.App().Notebooks().RenamePrefix(from, to)
+        if self.View() == "folder:" + from || strings.StartsWith(self.View(), "folder:" + from + "/") {
+            self.SetView("folder:" + to + cells.Substring(self.View(), 7 + cells.Length(from), -1))
+        }
+        if !self.Editing().IsNone() {
+            const cur = self.Store().Lookup(values.Must(self.Editing()).Id())
+            if !cur.IsNone() {
+                self.SetEditing(.Some(values.Must(cur).Copy()))
+            }
+        }
+        self.QueueRefresh()
+    }
+
+    fn ShareNotebook(self, path String, openExisting bool) void {
+        const accounts = cells.NewList<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() }, fn(left sinty.Account, right sinty.Account) bool { false })
+        for a in self.App().Sync().Accounts().Items() {
+            if a.HasCapability(sinty.AccountsCapability.Files) && !a.GetEndpoint("webdav").IsNone() {
+                accounts.Add(a)
+            }
+        }
+        if accounts.Size() == 0 {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Add an account with Files in Online Accounts to share notebooks")))
+            return
+        }
+        const title = i18n.TrIn("singularity-notes", "Open a Shared Notebook") if openExisting else i18n.Fill1(i18n.TrIn("singularity-notes", "Share “%s”"), path)
+        const body = i18n.TrIn("singularity-notes", "The account and folder shared with you. Pages stay in sync.") if openExisting else i18n.TrIn("singularity-notes", "The notebook is kept in this folder of your cloud. Share the folder with other people in your cloud; everyone who opens it in Notes edits the same pages, synced every 30 seconds.")
+        const dialog = sinty.NewConfirmDialog(self.base().Window, title, "emblem-shared", body, i18n.TrIn("singularity-notes", "Open") if openExisting else i18n.TrIn("singularity-notes", "Share"), sinty.ConfirmActionStyle.Suggested)
+        var names = cells.Texts()
+        for a2 in accounts.Items() {
+            names.Add(a2.DisplayName())
+        }
+        const drop = sinty.NewChoiceButtonFromStrings(values.PlainTexts(names))
+        dialog.CustomArea().Append(drop.AsWidget())
+        const folder = sit.NewEntry()
+        folder.SetPlaceholderText(i18n.TrIn("singularity-notes", "Folder in the Cloud"))
+        folder.SetText("" if openExisting else "Shared Notebooks/" + path)
+        dialog.CustomArea().Append(folder)
+        const nameEntry = values.NewVar<Option<sit.Entry>>(.None, fn(value Option<sit.Entry>) Option<sit.Entry> { value })
+        if openExisting {
+            nameEntry.Set(.Some(sit.NewEntry()))
+            values.Must(nameEntry.Get()).SetPlaceholderText(i18n.TrIn("singularity-notes", "Notebook Name"))
+            dialog.CustomArea().Append(values.Must(nameEntry.Get()))
+            const nameEntry2 = nameEntry.Clone()
+            discard folder.OnChanged(fn() void capture(folder, $nameEntry2) {
+                var f = cells.Strip(folder.GetText())
+                while strings.EndsWith(f, "/") {
+                    f = cells.Substring(f, 0, cells.Length(f) - 1)
+                }
+                values.Must(nameEntry2.Get()).SetText(NotebooksNameOf(f))
+            })
+        }
+        const path2 = strings.Copy(path)
+        const nameEntry2 = nameEntry.Clone()
+        const owner = self.Clone()
+        const accounts2 = accounts.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(folder, $path2, openExisting, $nameEntry2, $owner, $accounts2, drop, dialog) {
+            var f = cells.Strip(folder.GetText())
+            while strings.StartsWith(f, "/") {
+                f = cells.Substring(f, 1, -1)
+            }
+            while strings.EndsWith(f, "/") {
+                f = cells.Substring(f, 0, cells.Length(f) - 1)
+            }
+            if r == sinty.ConfirmResponse.Primary && f != "" && !strings.Contains(f, "..") {
+                var local = strings.Copy(path2)
+                if openExisting {
+                    local = cells.Strip(values.Must(nameEntry2.Get()).GetText()) if cells.Strip(values.Must(nameEntry2.Get()).GetText()) != "" else NotebooksNameOf(f)
+                }
+                local = values.Replaced(local, "/", "-")
+                const info = owner.App().Notebooks().Info(local)
+                info.SetKindId(FolderKind.Notebook.ToId())
+                info.SetShareAccount(accounts2.At(values.IntOfU32(drop.Selected())).Id())
+                info.SetSharePath(strings.Copy(f))
+                owner.App().Notebooks().Save()
+                discard owner.Store().AddFolder(local)
+                owner.App().Sync().SyncNow()
+                owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Opening the shared notebook…") if openExisting else i18n.Fill1(i18n.TrIn("singularity-notes", "The notebook is shared through %s"), accounts2.At(values.IntOfU32(drop.Selected())).DisplayName())))
+                owner.SelectView("folder:" + local)
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn RenameFolder(self, path String) void {
+        const oldName = NotebooksNameOf(path)
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.Fill1(i18n.TrIn("singularity-notes", "Rename “%s”"), oldName), "document-edit", i18n.TrIn("singularity-notes", "Choose a new name."), i18n.TrIn("singularity-notes", "Rename"), sinty.ConfirmActionStyle.Suggested)
+        const entry = sit.NewEntry()
+        entry.SetText(oldName)
+        dialog.CustomArea().Append(entry)
+        const oldName2 = strings.Copy(oldName)
+        discard entry.OnChanged(fn() void capture(entry, dialog, $oldName2) {
+            const t = cells.Strip(entry.GetText())
+            dialog.SetPrimarySensitive(t != "" && !strings.Contains(t, "/") && !strings.Equal(t, oldName2))
+        })
+        dialog.SetPrimarySensitive(false)
+        discard entry.OnActivate(fn() void capture(dialog) {
+            if dialog.PrimarySensitive() {
+                sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+            }
+        })
+        const path2 = strings.Copy(path)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($path2, entry, $owner, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                const parent = NotebooksParentOf(path2)
+                const dest = cells.Strip(entry.GetText()) if parent == "" else parent + "/" + cells.Strip(entry.GetText())
+                owner.RenamePrefix(path2, dest)
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+        discard entry.GrabFocus()
+    }
+
+    fn DeleteFolder(self, path String) void {
+        const n = self.CountIn(path)
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.Fill1(i18n.TrIn("singularity-notes", "Delete “%s”?"), NotebooksNameOf(path)), "user-trash", i18n.Fill1(i18n.TrNIn("singularity-notes", "Its %d page moves to the Recycle Bin.", "Its %d pages move to the Recycle Bin.", n), format.I32(n)) if n > 0 else i18n.TrIn("singularity-notes", "It has no pages."), i18n.TrIn("singularity-notes", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, $path2, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                owner.Page().Flush()
+                for note in allNotes(owner.Store()).Items() {
+                    if !strings.Equal(note.Folder(), path2) && !strings.StartsWith(note.Folder(), path2 + "/") continue
+                    discard owner.TrashNote(note)
+                }
+                for f in values.PlainList(owner.Store().ExtraFolders()).Items() {
+                    if !strings.Equal(f, path2) && !strings.StartsWith(f, path2 + "/") continue
+                    discard owner.Store().RemoveFolder(f)
+                }
+                owner.App().Notebooks().Forget(path2)
+                if strings.Equal(owner.View(), "folder:" + path2) || strings.StartsWith(owner.View(), "folder:" + path2 + "/") {
+                    owner.SelectView(NotesWindowAll())
+                }
+                owner.QueueRefresh()
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn TrashNote(self, note sinty.Note) bool {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.App().Trash().Put(note) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const removed = storeDone(self.Store().Remove(note.Id())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return removed
+        }
+        match failure {
+            Some(e): {
+                self.base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn PasswordDialog(self, title String, body String, confirm bool, askOld bool, done PasswordDone) void {
+        const dialog = sinty.NewConfirmDialog(self.base().Window, title, "dialog-password", body, i18n.TrIn("singularity-notes", "OK"), sinty.ConfirmActionStyle.Suggested)
+        const oldEntry = values.NewVar<Option<sit.PasswordEntry>>(.None, fn(value Option<sit.PasswordEntry>) Option<sit.PasswordEntry> { value })
+        if askOld {
+            oldEntry.Set(.Some(sit.NewPasswordEntry()))
+            values.Must(oldEntry.Get()).SetPlaceholderText(i18n.TrIn("singularity-notes", "Current Password"))
+            values.Must(oldEntry.Get()).SetShowPeekIcon(true)
+            dialog.CustomArea().Append(values.Must(oldEntry.Get()))
+        }
+        const entry = sit.NewPasswordEntry()
+        entry.SetPlaceholderText(i18n.TrIn("singularity-notes", "New Password") if askOld else i18n.TrIn("singularity-notes", "Password"))
+        entry.SetShowPeekIcon(true)
+        dialog.CustomArea().Append(entry)
+        const again = values.NewVar<Option<sit.PasswordEntry>>(.None, fn(value Option<sit.PasswordEntry>) Option<sit.PasswordEntry> { value })
+        if confirm {
+            again.Set(.Some(sit.NewPasswordEntry()))
+            values.Must(again.Get()).SetPlaceholderText(i18n.TrIn("singularity-notes", "Confirm Password"))
+            dialog.CustomArea().Append(values.Must(again.Get()))
+            const note = sit.NewLabel(i18n.TrIn("singularity-notes", "If you forget the password nobody can recover these pages."))
+            note.SetWrap(true)
+            note.AddCssClass("dim-label")
+            note.AddCssClass("caption")
+            dialog.CustomArea().Append(note)
+        }
+        dialog.SetPrimarySensitive(false)
+        const again2 = again.Clone()
+        const oldEntry2 = oldEntry.Clone()
+        const check = NewChecker(fn() void capture(entry, $again2, $oldEntry2, dialog) {
+            const ok = entry.GetText() != "" && (again2.Get().IsNone() || strings.Equal(values.Must(again2.Get()).GetText(), entry.GetText())) && (oldEntry2.Get().IsNone() || values.Must(oldEntry2.Get()).GetText() != "")
+            dialog.SetPrimarySensitive(ok)
+        })
+        const check2 = check.Clone()
+        discard entry.OnChanged(fn() void capture($check2) {
+            check2.Call()
+        })
+        if !again.Get().IsNone() {
+            const check3 = check.Clone()
+            discard values.Must(again.Get()).OnChanged(fn() void capture($check3) {
+                check3.Call()
+            })
+        }
+        if !oldEntry.Get().IsNone() {
+            const check3 = check.Clone()
+            discard values.Must(oldEntry.Get()).OnChanged(fn() void capture($check3) {
+                check3.Call()
+            })
+        }
+        discard entry.OnActivate(fn() void capture(dialog) {
+            if dialog.PrimarySensitive() {
+                sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+            }
+        })
+        if !again.Get().IsNone() {
+            discard values.Must(again.Get()).OnActivate(fn() void capture(dialog) {
+                if dialog.PrimarySensitive() {
+                    sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+                }
+            })
+        }
+        const oldEntry3 = oldEntry.Clone()
+        const done2 = done.Clone()
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, $oldEntry3, $done2, $owner, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                if !done2.Call(entry.GetText(), values.Must(oldEntry3.Get()).GetText() if !oldEntry3.Get().IsNone() else "") {
+                    entry.SetText("")
+                    owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Wrong password")))
+                    return
+                }
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+        if !oldEntry.Get().IsNone() {
+            discard values.Must(oldEntry.Get()).GrabFocus()
+        } else {
+            discard entry.GrabFocus()
+        }
+    }
+
+    fn NotesUnder(self, path String) cells.List<sinty.Note> {
+        const list = noteList()
+        for n in allNotes(self.Store()).Items() {
+            if n.Folder() == path || strings.StartsWith(n.Folder(), path + "/") {
+                list.Add(n)
+            }
+        }
+        return list
+    }
+
+    fn SetPassword(self, path String) void {
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        self.PasswordDialog(i18n.Fill1(i18n.TrIn("singularity-notes", "Password Protect “%s”"), NotebooksNameOf(path)), i18n.TrIn("singularity-notes", "The pages are encrypted with this password, here and on the sync server."), true, false, NewPasswordDone(fn(pw String, old String) bool capture($owner, $path2) {
+            owner.Page().Flush()
+            const plain = cells.TextTable()
+            for n in owner.NotesUnder(path2).Items() {
+                plain.Set(n.Id(), owner.PlainBody(n))
+            }
+            owner.App().Locks().SetPassword(path2, pw)
+            for n2 in owner.NotesUnder(path2).Items() {
+                const c = n2.Copy()
+                c.SetBody(owner.SealFor(n2.Folder(), cells.OrEmpty(plain.Get(n2.Id())), n2.Id()))
+                owner.Save(c, false)
+                NewHistory(owner.Store().Dir()).Forget(n2.Id())
+                for target in NoteAttachmentsLinks(cells.OrEmpty(plain.Get(n2.Id()))).Items() {
+                    const p = values.JoinPath([owner.Store().Dir(), strings.Copy(target)])
+                    discard values.RemoveFile(OcrIndexCachePath(p))
+                }
+            }
+            if !owner.Editing().IsNone() {
+                const cur = owner.Store().Lookup(values.Must(owner.Editing()).Id())
+                if !cur.IsNone() {
+                    owner.SetEditing(.Some(values.Must(cur).Copy()))
+                }
+            }
+            owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "The section is protected")))
+            return true
+        }))
+    }
+
+    fn AskUnlock(self, path String) void {
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        self.PasswordDialog(i18n.Fill1(i18n.TrIn("singularity-notes", "Unlock “%s”"), NotebooksNameOf(cells.Or(self.App().Notebooks().LockRoot(path), path))), i18n.TrIn("singularity-notes", "Enter the password of this section."), false, false, NewPasswordDone(fn(pw String, old String) bool capture($owner, $path2) {
+            if !owner.App().Locks().Unlock(path2, pw) return false
+            owner.SelectView("folder:" + path2)
+            return true
+        }))
+    }
+
+    fn ChangePassword(self, path String) void {
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        self.PasswordDialog(i18n.TrIn("singularity-notes", "Change Password"), i18n.TrIn("singularity-notes", "Enter the current password and a new one."), true, true, NewPasswordDone(fn(pw String, old String) bool capture($owner, $path2) {
+            if !owner.App().Locks().Unlock(path2, old) return false
+            const plain = cells.TextTable()
+            for n in owner.NotesUnder(path2).Items() {
+                plain.Set(n.Id(), owner.PlainBody(n))
+                owner.App().LockedFiles().Unprotect(n.Folder(), n.Id(), cells.OrEmpty(plain.Get(n.Id())))
+            }
+            owner.App().Locks().SetPassword(path2, pw)
+            for n2 in owner.NotesUnder(path2).Items() {
+                const c = n2.Copy()
+                c.SetBody(owner.SealFor(n2.Folder(), cells.OrEmpty(plain.Get(n2.Id())), n2.Id()))
+                owner.Save(c, false)
+            }
+            owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Password changed")))
+            return true
+        }))
+    }
+
+    fn RemovePassword(self, path String) void {
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        self.PasswordDialog(i18n.TrIn("singularity-notes", "Remove Password"), i18n.TrIn("singularity-notes", "The pages of this section are stored without encryption again."), false, false, NewPasswordDone(fn(pw String, old String) bool capture($owner, $path2) {
+            if !owner.App().Locks().Unlock(path2, pw) return false
+            const plain = cells.TextTable()
+            for n in owner.NotesUnder(path2).Items() {
+                plain.Set(n.Id(), owner.PlainBody(n))
+                owner.App().LockedFiles().Unprotect(n.Folder(), n.Id(), cells.OrEmpty(plain.Get(n.Id())))
+            }
+            owner.App().Locks().ClearPassword(path2)
+            for n2 in owner.NotesUnder(path2).Items() {
+                const c = n2.Copy()
+                c.SetBody(cells.OrEmpty(plain.Get(n2.Id())))
+                owner.Save(c, false)
+            }
+            owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "The password was removed")))
+            return true
+        }))
+    }
+
+    fn SelectView(self, id String) void {
+        if id != NotesWindowTrash() && id != NotesWindowTags() {
+            self.Page().Flush()
+        }
+        self.SetView(strings.Copy(id))
+        if !self.App().Settings().IsNull() {
+            discard self.App().Settings().SetString("last-view", id)
+        }
+        if self.Query() != "" {
+            self.Search().Clear()
+        }
+        self.Refresh()
+        if self.View() == NotesWindowTags() {
+            self.TagSummary().Reload()
+            self.EditorStack().SetVisibleChildName("tags")
+            self.SetCurrentId("")
+            self.UpdateBubbles()
+            return
+        }
+        self.SelectFirst()
+    }
+
+    fn Ordered(self, notes cells.List<sinty.Note>) cells.List<sinty.Note> {
+        const list = noteList()
+        list.AddAll(notes)
+        const metas = cells.TextMap<PageMeta>(fn(value PageMeta) PageMeta { value.Clone() })
+        for n in list.Items() {
+            metas.Set(n.Id(), PageDocParse(self.PlainBody(n)).Meta())
+        }
+        list.Sort(fn(a sinty.Note, b sinty.Note) i32 capture(metas) {
+            const oa = values.ValueOr<PageMeta>(metas.Get(a.Id()), NoPageMeta()).Order() if values.ValueOr<PageMeta>(metas.Get(a.Id()), NoPageMeta()).Order() != 0.0 else values.RealOfI64(a.Created())
+            const ob = values.ValueOr<PageMeta>(metas.Get(b.Id()), NoPageMeta()).Order() if values.ValueOr<PageMeta>(metas.Get(b.Id()), NoPageMeta()).Order() != 0.0 else values.RealOfI64(b.Created())
+            if oa != ob {
+                return -1 if oa < ob else 1
+            }
+            return strings.Compare(a.Id(), b.Id())
+        })
+        return list
+    }
+
+    fn LevelOf(self, n sinty.Note) i32 {
+        return PageDocParse(self.PlainBody(n)).Meta().Level()
+    }
+
+    fn SectionPages(self, folder String) cells.List<sinty.Note> {
+        const l = noteList()
+        for n in allNotes(self.Store()).Items() {
+            if n.Folder() == folder {
+                l.Add(n)
+            }
+        }
+        return self.Ordered(l)
+    }
+
+    fn ChildrenOf(self, parent sinty.Note) cells.List<sinty.Note> {
+        const list = noteList()
+        const pages = self.SectionPages(parent.Folder())
+        var idx = -1
+        for i in range(0, pages.Size(), 1) {
+            if pages.At(i).Id() == parent.Id() {
+                idx = i
+            }
+        }
+        if idx < 0 return list
+        const level = self.LevelOf(parent)
+        for i in range(idx + 1, pages.Size(), 1) {
+            if self.LevelOf(pages.At(i)) <= level break
+            list.Add(pages.At(i))
+        }
+        return list
+    }
+
+    fn SearchText(self, n sinty.Note) String {
+        const key = "s:" + n.Id() + ":" + format.I32(cells.Length(n.Body()))
+        if self.PlainCache().Has(key) return cells.OrEmpty(self.PlainCache().Get(key))
+        const body = self.PlainBody(n)
+        var t = platform.CaseFold(PageDocParse(body).PlainText() + "\n" + n.Folder() + "\n" + OcrIndexMediaText(self.Store().Dir(), body))
+        for hit in TagIndexScan(n.Id(), body).Items() {
+            t += "\n" + platform.CaseFold(TagCatalogGetDefault().Lookup(hit.Tag()).Label())
+        }
+        self.PlainCache().Set(strings.Copy(key), strings.Copy(t))
+        return t
+    }
+
+    fn VisibleNotes(self) cells.List<sinty.Note> {
+        if self.Query() != "" {
+            const l = noteList()
+            const q = platform.CaseFold(self.Query())
+            for n in allNotes(self.Store()).Items() {
+                if !self.Readable(n) continue
+                const hay = self.SearchText(n)
+                var ok = true
+                for term in cells.Split(q, " ", 0).Items() {
+                    if term != "" && !strings.Contains(hay, term) {
+                        ok = false
+                    }
+                }
+                if ok {
+                    l.Add(n)
+                }
+            }
+            return l
+        }
+        if self.View() == NotesWindowPinned() {
+            const l = noteList()
+            for n in allNotes(self.Store()).Items() {
+                if n.Pinned() {
+                    l.Add(n)
+                }
+            }
+            return l
+        }
+        if self.View() == NotesWindowQuick() return self.SectionPages("")
+        if self.View() == NotesWindowAll() return self.Store().All()
+        const f = self.ViewFolder()
+        if f == "" return self.Store().All()
+        const direct = self.SectionPages(f)
+        if direct.Size() > 0 || !self.HasChildFolders(f) return direct
+        const l = noteList()
+        for n in allNotes(self.Store()).Items() {
+            if strings.StartsWith(n.Folder(), f + "/") {
+                l.Add(n)
+            }
+        }
+        return l
+    }
+
+    fn HasChildFolders(self, f String) bool {
+        for x in values.PlainList(self.Store().Folders()).Items() {
+            if strings.StartsWith(x, f + "/") return true
+        }
+        for x in values.PlainList(self.Store().ExtraFolders()).Items() {
+            if strings.StartsWith(x, f + "/") return true
+        }
+        return false
+    }
+
+    fn Refresh(self) void {
+        self.RebuildSidebar()
+        const f = self.ViewFolder()
+        if self.Query() != "" {
+            self.Heading().SetLabel(i18n.TrIn("singularity-notes", "Search"))
+        } else {
+            if self.View() == NotesWindowPinned() {
+                self.Heading().SetLabel(i18n.TrIn("singularity-notes", "Pinned"))
+            } else {
+                if self.View() == NotesWindowQuick() {
+                    self.Heading().SetLabel(i18n.TrIn("singularity-notes", "Quick Notes"))
+                } else {
+                    if self.View() == NotesWindowTags() {
+                        self.Heading().SetLabel(i18n.TrIn("singularity-notes", "Tags"))
+                    } else {
+                        if self.View() == NotesWindowTrash() {
+                            self.Heading().SetLabel(i18n.TrIn("singularity-notes", "Recycle Bin"))
+                        } else {
+                            if f != "" {
+                                self.Heading().SetLabel(NotebooksNameOf(f))
+                            } else {
+                                self.Heading().SetLabel(i18n.TrIn("singularity-notes", "All Pages"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.List().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.List().Remove(values.Must(child))
+        }
+        if self.View() == NotesWindowTrash() && self.Query() == "" {
+            const items = self.App().Trash().Items()
+            self.CountLabel().SetLabel(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d page, kept for 60 days", "%d pages, kept for 60 days", items.Size()), format.I32(items.Size())))
+            var sel = NoNoteRow()
+            for it in items.Items() {
+                const n = sinty.ParseNote(it.IdValue(), it.Text())
+                n.SetModified(it.Deleted())
+                const body = i18n.TrIn("singularity-notes", "Protected page") if SectionLocksIsLockedBody(n.Body()) else PageDocSnippetOf(n.Body())
+                const row = NewNoteRow(n, true, it.Title(), body, 0, 0, false)
+                self.List().Append(row.base())
+                if it.IdValue() == self.SelectedTrash() {
+                    sel = row.Clone()
+                }
+            }
+            if !sel.IsNull() {
+                self.List().SelectRow(.Some(sel.base()))
+            }
+            self.ShowEmptyOrList(items.Size(), "user-trash-symbolic", i18n.TrIn("singularity-notes", "The Recycle Bin Is Empty"), i18n.TrIn("singularity-notes", "Deleted pages stay here for 60 days"))
+            self.UpdateBubbles()
+            return
+        }
+        if self.View() == NotesWindowTags() && self.Query() == "" {
+            self.CountLabel().SetLabel("")
+            self.ShowEmptyOrList(0, "notes-tag-symbolic", i18n.TrIn("singularity-notes", "Tag Summary"), i18n.TrIn("singularity-notes", "Every tagged paragraph and to-do of your notebooks is listed on the right"))
+            self.UpdateBubbles()
+            return
+        }
+        if f != "" && self.Query() == "" && !self.App().Locks().IsUnlocked(f) {
+            self.CountLabel().SetLabel(i18n.TrIn("singularity-notes", "Protected"))
+            self.ShowEmptyOrList(0, "system-lock-screen-symbolic", i18n.TrIn("singularity-notes", "Protected Section"), i18n.TrIn("singularity-notes", "Unlock it to see its pages"))
+            self.EditorStack().SetVisibleChildName("locked")
+            self.UpdateBubbles()
+            return
+        }
+        const notes = self.VisibleNotes()
+        self.CountLabel().SetLabel(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d page", "%d pages", notes.Size()), format.I32(notes.Size())))
+        var selected = NoNoteRow()
+        const manual = self.ManualOrder()
+        var skipLevel = -1
+        for i in range(0, notes.Size(), 1) {
+            const n = notes.At(i)
+            if !self.Readable(n) {
+                const row = NewNoteRow(n, f == "", i18n.TrIn("singularity-notes", "Protected Page"), i18n.TrIn("singularity-notes", "Unlock the section to read it"), 0, 0, false)
+                self.List().Append(row.base())
+                continue
+            }
+            const body = self.PlainBody(n)
+            const doc = PageDocParse(body)
+            const level = doc.Meta().Level() if manual else 0
+            if skipLevel >= 0 {
+                if level > skipLevel continue
+                skipLevel = -1
+            }
+            var children = 0
+            if manual {
+                for j in range(i + 1, notes.Size(), 1) {
+                    if PageDocParse(self.PlainBody(notes.At(j))).Meta().Level() > level {
+                        children += 1
+                    } else {
+                        break
+                    }
+                }
+            }
+            const closed = self.CollapsedPages().Has(n.Id())
+            const row = NewNoteRow(n, f == "" || self.View() == NotesWindowAll(), PageDocTitleOf(body), PageDocSnippetOf(body), level, children, closed)
+            const nid = n.Id()
+            const owner = self.Clone()
+            const nid2 = strings.Copy(nid)
+            discard row.OnToggleChildren(fn() void capture($owner, $nid2) {
+                if owner.CollapsedPages().Has(nid2) {
+                    discard owner.CollapsedPages().Remove(nid2)
+                } else {
+                    discard owner.CollapsedPages().Add(strings.Copy(nid2))
+                }
+                owner.QueueRefresh()
+            })
+            if closed && children > 0 {
+                skipLevel = level
+            }
+            self.AttachRowDnd(row)
+            const click = sit.NewGestureClick()
+            click.SetButton(3)
+            const owner3 = self.Clone()
+            const nid3 = strings.Copy(nid)
+            const row2 = row.Clone()
+            discard click.OnPressed(fn(nn i32, x f64, y f64) void capture($owner3, $nid3, $row2) {
+                const note = owner3.Store().Lookup(nid3)
+                if !note.IsNone() {
+                    const owner2 = owner3.Clone()
+                    const note2 = note.Clone()
+                    MenusPopup(row2.base().AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void capture($owner2, $note2) {
+                        owner2.PageMenu(m, values.Must(note2))
+                    }))
+                }
+            })
+            row.base().AddController(click)
+            self.List().Append(row.base())
+            if n.Id() == self.CurrentId() {
+                selected = row.Clone()
+            }
+        }
+        if !selected.IsNull() {
+            self.List().SelectRow(values.Must(selected.Clone()))
+        }
+        if notes.Size() == 0 {
+            if self.Query() != "" {
+                self.ShowEmptyOrList(0, "system-search-symbolic", i18n.TrIn("singularity-notes", "No Results"), i18n.Fill1(i18n.TrIn("singularity-notes", "No page contains “%s”"), self.Query()))
+            } else {
+                if self.View() == NotesWindowPinned() {
+                    self.ShowEmptyOrList(0, "view-pin-symbolic", i18n.TrIn("singularity-notes", "No Pinned Pages"), i18n.TrIn("singularity-notes", "Pin the pages you need often to keep them on top"))
+                } else {
+                    self.ShowEmptyOrList(0, "text-x-generic-symbolic", i18n.TrIn("singularity-notes", "No Pages"), i18n.TrIn("singularity-notes", "Pages you write here appear in this list"))
+                }
+            }
+        } else {
+            self.ListStack().SetVisibleChildName("list")
+        }
+        const current = self.Store().Lookup(self.CurrentId())
+        if current.IsNone() && self.CurrentId() != "" {
+            self.SetCurrentId("")
+            self.EditorStack().SetVisibleChildName("nothing")
+        }
+        if self.EditorStack().GetVisibleChildName() == "locked" || self.EditorStack().GetVisibleChildName() == "tags" || self.EditorStack().GetVisibleChildName() == "trash" {
+            self.EditorStack().SetVisibleChildName("editor" if self.CurrentId() != "" else "nothing")
+        }
+        self.UpdateBubbles()
+        if self.Stack().GetVisibleChildName() == "welcome" && !self.nothingKept() {
+            self.Stack().SetVisibleChildName("main")
+        }
+    }
+
+    fn ShowEmptyOrList(self, count i32, icon String, title String, description String) void {
+        if count > 0 {
+            self.ListStack().SetVisibleChildName("list")
+            return
+        }
+        self.Empty().SetIconName(icon)
+        self.Empty().SetTitle(title)
+        self.Empty().SetDescription(description)
+        self.ListStack().SetVisibleChildName("empty")
+    }
+
+    fn AttachRowDnd(self, row NoteRow) void {
+        const drag = sit.NewDragSource()
+        drag.SetActions(sit.DragActionMove())
+        const id = row.Note().Id()
+        const id2 = strings.Copy(id)
+        discard drag.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($id2) {
+            .Some(sit.NewContentProviderForValue("page:" + id2))
+        })
+        row.base().AddController(drag)
+        const drop = sit.NewDropTarget(jsondoc.ValueKind.Text, sit.DragActionMove())
+        const owner = self.Clone()
+        const id3 = strings.Copy(id)
+        const row2 = row.Clone()
+        discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner, $id3, $row2) {
+            const s = v.GetString()
+            if !strings.StartsWith(s, "page:") || !owner.ManualOrder() return false
+            const src = cells.Substring(s, 5, -1)
+            if strings.Equal(src, id3) return false
+            const after = y > f64.From(row2.base().GetHeight() / 2)
+            const sub = x > 60.0
+            owner.DropPage(src, id3, after, sub)
+            return true
+        })
+        row.base().AddController(drop)
+    }
+
+    fn NextOrder(self, folder String) f64 {
+        var max = 0.0
+        var explicit = false
+        for n in self.SectionPages(folder).Items() {
+            const m = PageDocParse(self.PlainBody(n)).Meta()
+            if m.Order() == 0.0 continue
+            explicit = true
+            max = numeric.Max(max, m.Order())
+        }
+        return numeric.Floor(max) + 1.0 if explicit else 0.0
+    }
+
+    fn WriteOrder(self, pages cells.List<sinty.Note>, levels cells.Map<String, i32>) void {
+        for i in range(0, pages.Size(), 1) {
+            const n = pages.At(i)
+            const plain = self.PlainBody(n)
+            const d = PageDocParse(plain)
+            const wantLevel = values.ValueOr<i32>(levels.Get(n.Id()), 0) if !levels.IsNull() && levels.Has(n.Id()) else d.Meta().Level()
+            if d.Meta().Order() == f64.From(i + 1) && d.Meta().Level() == wantLevel continue
+            d.Meta().SetOrder(f64.From(i + 1))
+            d.Meta().SetLevel(wantLevel)
+            const c = n.Copy()
+            c.SetBody(self.SealFor(n.Folder(), d.Serialize(), n.Id()))
+            self.Save(c, false)
+            if n.Id() == self.CurrentId() {
+                self.SetEditing(.Some(values.Must(self.Store().Lookup(n.Id())).Copy()))
+                self.Page().Reload(self.PlainBody(values.Must(self.Editing())))
+            }
+        }
+    }
+
+    fn DropPage(self, srcId String, targetId String, after bool, asSub bool) void {
+        var src = self.Store().Lookup(srcId)
+        const target = self.Store().Lookup(targetId)
+        if src.IsNone() || target.IsNone() return
+        self.Page().Flush()
+        if values.Must(src).Folder() != values.Must(target).Folder() {
+            self.MoveNoteTo(srcId, values.Must(target).Folder())
+        }
+        src = self.Store().Lookup(srcId)
+        const pages = noteList()
+        pages.AddAll(self.SectionPages(values.Must(target).Folder()))
+        const moving = noteList()
+        moving.Add(values.Must(src))
+        moving.AddAll(self.ChildrenOf(values.Must(src)))
+        for m in moving.Items() {
+            var i = 0
+            while i < pages.Size() {
+                if pages.At(i).Id() == m.Id() {
+                    discard pages.RemoveAt(i)
+                    break
+                }
+                i += 1
+            }
+        }
+        var at = -1
+        for i in range(0, pages.Size(), 1) {
+            if pages.At(i).Id() == targetId {
+                at = i
+            }
+        }
+        if at < 0 {
+            at = pages.Size() - 1
+        }
+        var insertAt = at + (1 if after else 0)
+        if after {
+            const tl = self.LevelOf(pages.At(at))
+            while insertAt < pages.Size() && self.LevelOf(pages.At(insertAt)) > tl {
+                insertAt += 1
+            }
+        }
+        const baseLevel = self.LevelOf(values.Must(src))
+        var newLevel = numeric.MinInt(2, self.LevelOf(values.Must(target)) + 1) if asSub else self.LevelOf(values.Must(target))
+        if !after && !asSub {
+            newLevel = self.LevelOf(values.Must(target))
+        }
+        const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
+        for m2 in moving.Items() {
+            levels.Set(m2.Id(), numeric.ClampInt(self.LevelOf(m2) - baseLevel + newLevel, 0, 2))
+        }
+        for i in range(moving.Size() - 1, 0 - 1, -1) {
+            pages.Insert(numeric.ClampInt(insertAt, 0, pages.Size()), moving.At(i))
+        }
+        self.WriteOrder(pages, levels)
+        self.QueueRefresh()
+    }
+
+    fn MovePage(self, delta i32) void {
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() return
+        const pages = self.SectionPages(values.Must(n).Folder())
+        var idx = -1
+        for i in range(0, pages.Size(), 1) {
+            if pages.At(i).Id() == values.Must(n).Id() {
+                idx = i
+            }
+        }
+        const target = idx + delta
+        if idx < 0 || target < 0 || target >= pages.Size() return
+        self.DropPage(values.Must(n).Id(), pages.At(target).Id(), delta > 0, false)
+    }
+
+    fn ChangeLevel(self, delta i32) void {
+        var n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() return
+        self.Page().Flush()
+        n = self.Store().Lookup(self.CurrentId())
+        const pages = self.SectionPages(values.Must(n).Folder())
+        var idx = -1
+        for i in range(0, pages.Size(), 1) {
+            if pages.At(i).Id() == values.Must(n).Id() {
+                idx = i
+            }
+        }
+        if idx < 0 return
+        const level = self.LevelOf(values.Must(n))
+        const max = numeric.MinInt(2, self.LevelOf(pages.At(idx - 1)) + 1) if idx > 0 else 0
+        const want = numeric.ClampInt(level + delta, 0, max)
+        if want == level return
+        const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
+        levels.Set(values.Must(n).Id(), want)
+        for c in self.ChildrenOf(values.Must(n)).Items() {
+            levels.Set(c.Id(), numeric.ClampInt(self.LevelOf(c) + (want - level), 0, 2))
+        }
+        self.WriteOrder(pages, levels)
+        self.QueueRefresh()
+    }
+
+    fn UpdateBubbles(self) void {
+        self.AddPageButton().SetVisible(self.View() != NotesWindowTags() && self.View() != NotesWindowTrash() && self.Query() == "")
+        const n = self.Store().Lookup(self.CurrentId())
+        const shown = !n.IsNone() && self.Stack().GetVisibleChildName() == "main" && self.EditorStack().GetVisibleChildName() == "editor"
+        self.PinBubble().SetVisible(shown)
+        self.PageMenuBubble().SetVisible(shown)
+        self.DeleteBubble().SetVisible(shown)
+        self.RibbonSwitcher().Root.SetVisible(shown)
+        self.PinBubble().SetTooltipText(i18n.TrIn("singularity-notes", "Unpin Page") if !n.IsNone() && values.Must(n).Pinned() else i18n.TrIn("singularity-notes", "Pin Page"))
+        if !n.IsNone() && values.Must(n).Pinned() {
+            self.PinBubble().AddCssClass("notes-pinned")
+        } else {
+            self.PinBubble().RemoveCssClass("notes-pinned")
+        }
+    }
+
+    fn SelectFirst(self) void {
+        if self.View() == NotesWindowTrash() {
+            const row = NoteRowOf(self.List().GetRowAtIndex(0))
+            if !row.IsNull() {
+                self.List().SelectRow(.Some(row.base()))
+            } else {
+                self.SetSelectedTrash("")
+                self.EditorStack().SetVisibleChildName("nothing")
+            }
+            self.SetCurrentId("")
+            self.UpdateBubbles()
+            return
+        }
+        if self.View() == NotesWindowTags() return
+        var i = 0
+        while true {
+            const row = NoteRowOf(self.List().GetRowAtIndex(i))
+            if row.IsNull() break
+            if self.Readable(row.Note()) {
+                self.OpenNote(row.Note().Id())
+                return
+            }
+            i += 1
+        }
+        self.SetCurrentId("")
+        if self.EditorStack().GetVisibleChildName() != "locked" {
+            self.EditorStack().SetVisibleChildName("nothing")
+        }
+        self.UpdateBubbles()
+    }
+
+    fn OpenNote(self, id String) void {
+        const n = self.Store().Lookup(id)
+        if n.IsNone() return
+        if !self.LiveClient().IsNull() && id != self.LiveNote() {
+            self.LeaveLive(true)
+        }
+        if !self.Readable(values.Must(n)) {
+            self.AskUnlock(values.Must(n).Folder())
+            return
+        }
+        self.Page().Flush()
+        self.SetCurrentId(strings.Copy(id))
+        self.SetEditing(.Some(values.Must(n).Copy()))
+        if !self.App().Settings().IsNull() {
+            discard self.App().Settings().SetString("last-note", id)
+        }
+        const pb = self.PlainBody(values.Must(n))
+        if SectionLocksIsLockedBody(values.Must(n).Body()) {
+            self.App().LockedFiles().Prepare(values.Must(n).Folder(), values.Must(n).Id(), pb)
+            self.Page().SetNotesDir(self.App().LockedFiles().Root())
+        } else {
+            self.Page().SetNotesDir(self.Store().Dir())
+        }
+        self.Page().Load(id, pb, values.Must(n).Created())
+        const focusNow = self.base().Window.GetFocus()
+        if !focusNow.IsNone() && values.Must(focusNow).IsAncestor(self.Page().base()) && !(!values.Must(focusNow).AsTextView().IsNone()) {
+            self.Page().FocusStart()
+        }
+        self.EditorStack().SetVisibleChildName("editor")
+        self.Page().base().SetOpacity(0.0)
+        discard sinty.Tween(self.Page(), "opacity", 1.0, sinty.Duration.Small, sinty.Curve.Enter)
+        var i = 0
+        while true {
+            const row = NoteRowOf(self.List().GetRowAtIndex(i))
+            if row.IsNull() break
+            if row.Note().Id() == id {
+                if !NoteRowOf(self.List().GetSelectedRow()).Same(row) {
+                    self.List().SelectRow(.Some(row.base()))
+                }
+                break
+            }
+            i += 1
+        }
+        if !SectionLocksIsLockedBody(values.Must(n).Body()) && (self.App().Settings().IsNull() || self.App().Settings().GetBoolean("recognize-images")) {
+            OcrIndexGetDefault().IndexNote(self.Store().Dir(), values.Must(n).Id(), values.Must(n).Body())
+        }
+        self.App().Locks().Touch(values.Must(n).Folder())
+        self.App().Sync().SetCurrentPage(values.Must(n).Id())
+        self.App().Sync().SetCurrentFolder(values.Must(n).Folder())
+        self.UpdatePresence()
+        self.UpdateBubbles()
+    }
+
+    fn QrPicture(self, text String) sit.Picture {
+        const pic = sit.NewPicture()
+        pic.SetCanShrink(true)
+        pic.SetContentFit(sit.ContentFit.Contain)
+        pic.SetSizeRequest(180, 180)
+        pic.SetHalign(sit.Align.Center)
+        const code = qr.EncodeText(text, .Medium, -1) else problem {
+            discard problem
+            pic.SetVisible(false)
+            return pic
+        }
+        pic.SetPaintable(qr.ToSurface(code, 6).Texture())
+        return pic
+    }
+
+    fn LinkLabel(self, text String) sit.Label {
+        const l = sit.NewLabel(text)
+        l.SetWrap(true)
+        l.SetWrapMode(sit.WrapMode.Char)
+        l.AddCssClass("monospace")
+        l.SetJustify(sit.Justification.Center)
+        return l
+    }
+
+    fn StartLive(self) void {
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() || self.EditorStack().GetVisibleChildName() != "editor" {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Open a page to start a live session")))
+            return
+        }
+        if SectionLocksIsLockedBody(values.Must(n).Body()) {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Pages in password-protected sections cannot be edited live")))
+            return
+        }
+        if !self.LiveServer().IsNull() && self.LiveNote() == values.Must(n).Id() {
+            self.ShowLiveInvite()
+            return
+        }
+        self.LeaveLive(false)
+        self.Page().Flush()
+        const server = NewCollabServer(.None)
+        var failure Option<values.Fault> = .None
+        while true {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done = server.Listen(7780, true) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    const done = server.Listen(0, true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                }
+                None: {}
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "The live session could not start: %s"), e.Message)))
+                return
+            }
+            None: {}
+        }
+        self.SetLiveServer(server.Clone())
+        self.SetLiveNote(values.Must(n).Id())
+        self.SetLiveLink(CollabClientMakeLink(WebAccessLanAddress(), server.Port(), values.Must(n).Id(), server.Token()))
+        self.ConnectLive("ws://127.0.0.1:" + format.U32(server.Port()) + "/live", server.Token(), values.Must(n).Id(), .Some(self.Page().Serialize()), true)
+    }
+
+    fn ConnectLive(self, url String, token String, doc String, initial Option<String>, host bool) void {
+        const client = NewCollabClient(doc, NotesWindowMyName(), CollabClientRandomColor())
+        self.SetLiveClient(client.Clone())
+        self.SetLiveNote(strings.Copy(doc))
+        const attached = values.NewFlagVar(false)
+        const attached2 = attached.Clone()
+        const owner = self.Clone()
+        const client2 = client.Clone()
+        const doc2 = strings.Copy(doc)
+        discard client.OnReady(fn(text String) void capture($attached2, $owner, $client2, $doc2, host) {
+            if attached2.Get() || !owner.LiveClient().Same(client2) return
+            attached2.Set(true)
+            const existing = owner.Store().Lookup(doc2)
+            if existing.IsNone() {
+                const nn = sinty.NewNote(doc2)
+                nn.SetBody(text)
+                nn.SetCreated(values.RealMicros() / 1000000)
+                const kept = saveNote(owner.Store(), nn, true) else fault {
+                    owner.base().AddLiveToast(sinty.NewLiveToast(fault.Message))
+                    owner.LeaveLive(false)
+                    return
+                }
+                discard kept
+            }
+            if !strings.Equal(owner.CurrentId(), doc2) {
+                owner.OpenNote(doc2)
+            }
+            owner.Page().AttachLive(client2)
+            if host {
+                owner.ShowLiveInvite()
+            } else {
+                owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "You joined the live session")))
+            }
+        })
+        const owner2 = self.Clone()
+        const client3 = client.Clone()
+        const attached3 = attached.Clone()
+        discard client.OnClosed(fn(reason String) void capture($owner2, $client3, $attached3) {
+            if !owner2.LiveClient().Same(client3) return
+            if !attached3.Get() {
+                owner2.base().AddLiveToast(sinty.NewLiveToast(reason))
+            }
+            owner2.LeaveLive(false)
+        })
+        const client4 = client.Clone()
+        const url2 = strings.Copy(url)
+        const token2 = strings.Copy(token)
+        const initial2 = cells.CopyOption(initial)
+        const owner4 = self.Clone()
+        fibers.Start(fn() void capture($client4, $url2, $token2, $initial2, $owner4) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const outcome = client4.ConnectTo(url2, token2, initial2)
+                const done = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    if owner4.LiveClient().Same(client4) {
+                        owner4.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "Can't reach the live session: %s"), e.Message)))
+                        owner4.LeaveLive(false)
+                    }
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn liveEnded(self, reason String) void {
+        self.base().AddLiveToast(sinty.NewLiveToast(reason))
+        self.LeaveLive(false)
+    }
+
+    fn ShowLiveInvite(self) void {
+        if self.LiveServer().IsNull() || self.LiveLink() == "" {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Start a live session first")))
+            return
+        }
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-notes", "Live Session"), "network-workgroup", i18n.TrIn("singularity-notes", "People on your network join with this link, in Notes under File, Join Live Session, or by scanning the code. Everyone edits this page at the same time and sees each other's cursor. The session ends when you leave it."), i18n.TrIn("singularity-notes", "Copy Link"), sinty.ConfirmActionStyle.Suggested)
+        dialog.CustomArea().Append(self.QrPicture(self.LiveLink()))
+        dialog.CustomArea().Append(self.LinkLabel(self.LiveLink()))
+        dialog.SetSecondary(i18n.TrIn("singularity-notes", "End Session"), sinty.ConfirmActionStyle.Destructive)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                owner.base().Window.GetClipboard().SetText(owner.LiveLink())
+                owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Link copied")))
+            } else {
+                if r == sinty.ConfirmResponse.Secondary {
+                    owner.LeaveLive(true)
+                }
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn JoinLive(self) void {
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-notes", "Join Live Session"), "network-workgroup", i18n.TrIn("singularity-notes", "Paste the link that the host of the session copied for you."), i18n.TrIn("singularity-notes", "Join"), sinty.ConfirmActionStyle.Suggested)
+        const entry = sit.NewEntry()
+        entry.SetPlaceholderText("notes-live://")
+        dialog.CustomArea().Append(entry)
+        dialog.SetPrimarySensitive(false)
+        discard entry.OnChanged(fn() void capture(dialog, entry) {
+            var url = ""
+            var doc = ""
+            var token = ""
+            const outcome = CollabClientParseLink(entry.GetText(), &url, &doc, &token)
+            dialog.SetPrimarySensitive(outcome && sinty.ValidNoteId(doc))
+        })
+        discard entry.OnActivate(fn() void capture(dialog) {
+            if dialog.PrimarySensitive() {
+                sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+            }
+        })
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, $owner, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                var url Option<String> = .None
+                var doc Option<String> = .None
+                var token Option<String> = .None
+                var result String = ""
+                var result2 String = ""
+                var result3 String = ""
+                const outcome = CollabClientParseLink(entry.GetText(), &result, &result2, &result3)
+                url = .Some(strings.Copy(result))
+                doc = .Some(strings.Copy(result2))
+                token = .Some(strings.Copy(result3))
+                if outcome {
+                    owner.LeaveLive(false)
+                    owner.Page().Flush()
+                    owner.ConnectLive(cells.OrEmpty(url), cells.OrEmpty(token), cells.OrEmpty(doc), .None, false)
+                }
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+        discard entry.GrabFocus()
+    }
+
+    fn LeaveLive(self, announce bool) void {
+        const was = !self.LiveClient().IsNull() || !self.LiveServer().IsNull()
+        self.Page().DetachLive()
+        const c = self.LiveClient()
+        self.SetLiveClient(NoCollabClient())
+        if !c.IsNull() {
+            c.DisconnectLive()
+        }
+        if !self.LiveServer().IsNull() {
+            self.LiveServer().Stop()
+        }
+        self.SetLiveServer(NoCollabServer())
+        self.SetLiveNote("")
+        self.SetLiveLink("")
+        if was && announce {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "You left the live session")))
+        }
+        self.UpdatePresence()
+    }
+
+    fn WebAccessDialog(self) void {
+        const web = self.App().WebAccess()
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-notes", "Phone and Browser Access"), "phone", i18n.TrIn("singularity-notes", "Read, search and edit your notes from a phone or any browser."), i18n.TrIn("singularity-notes", "Copy Link"), sinty.ConfirmActionStyle.Suggested)
+        const group = sinty.NewPreferencesGroup("")
+        const on = sinty.NewSwitchRow(i18n.TrIn("singularity-notes", "Allow Access"), i18n.TrIn("singularity-notes", "Protected sections stay here"), web.Running())
+        const lan = sinty.NewSwitchRow(i18n.TrIn("singularity-notes", "Local Network"), i18n.TrIn("singularity-notes", "When off, only this computer"), web.Lan() if web.Running() else true)
+        const renew = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "New Code"))
+        renew.SetHalign(sit.Align.Start)
+        group.AddRow(on.AsWidget())
+        group.AddRow(lan.AsWidget())
+        dialog.CustomArea().Append(group.AsWidget())
+        const signBox = sit.NewBox(sit.Orientation.Horizontal, 16)
+        signBox.SetHalign(sit.Align.Center)
+        const qrBox = sit.NewBox(sit.Orientation.Vertical, 0)
+        qrBox.SetValign(sit.Align.Center)
+        qrBox.SetSizeRequest(124, 124)
+        signBox.Append(qrBox)
+        const info = sit.NewBox(sit.Orientation.Vertical, 4)
+        info.SetValign(sit.Align.Center)
+        const hint = sit.NewLabel(i18n.TrIn("singularity-notes", "Scan the code, or open"))
+        hint.SetXalign(0.0)
+        hint.SetWrap(true)
+        hint.SetMaxWidthChars(22)
+        hint.AddCssClass("dim-label")
+        const addr = sit.NewLabel("")
+        addr.SetXalign(0.0)
+        addr.SetWrap(true)
+        addr.SetWrapMode(sit.WrapMode.Char)
+        addr.SetMaxWidthChars(22)
+        const hint2 = sit.NewLabel(i18n.TrIn("singularity-notes", "and type the code"))
+        hint2.SetXalign(0.0)
+        hint2.AddCssClass("dim-label")
+        const pinLabel = sit.NewLabel("")
+        pinLabel.SetXalign(0.0)
+        pinLabel.AddCssClass("title-2")
+        info.Append(hint)
+        info.Append(addr)
+        info.Append(hint2)
+        info.Append(pinLabel)
+        info.Append(renew)
+        signBox.Append(info)
+        dialog.CustomArea().Append(signBox)
+        const pic = values.NewVar<Option<sit.Picture>>(.None, fn(value Option<sit.Picture>) Option<sit.Picture> { value })
+        const busy = values.NewFlagVar(false)
+        const pic2 = pic.Clone()
+        const web2 = web.Clone()
+        const owner = self.Clone()
+        const update = NewSourceFunc(fn() bool capture($pic2, qrBox, signBox, $web2, renew, addr, pinLabel, dialog, $owner) {
+            if !pic2.Get().IsNone() {
+                qrBox.Remove(values.Must(pic2.Get()))
+            }
+            pic2.Set(.None)
+            signBox.SetOpacity(1.0 if web2.Running() else 0.0)
+            renew.SetSensitive(web2.Running())
+            addr.SetLabel(web2.Address() if web2.Running() else "")
+            pinLabel.SetLabel(web2.Pin() if web2.Running() else "")
+            dialog.SetPrimarySensitive(web2.Running())
+            if web2.Running() {
+                pic2.Set(.Some(owner.QrPicture(web2.Link())))
+                values.Must(pic2.Get()).SetSizeRequest(124, 124)
+                qrBox.Append(values.Must(pic2.Get()))
+            }
+            return false
+        })
+        const busy2 = busy.Clone()
+        const web3 = web.Clone()
+        const owner2 = self.Clone()
+        const update2 = update.Clone()
+        const apply = NewSourceFunc(fn() bool capture($busy2, on, $web3, lan, $owner2, $update2) {
+            if busy2.Get() return false
+            busy2.Set(true)
+            if on.GetActive() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = web3.Start(7781, lan.GetActive()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        var failure2 Option<values.Fault> = .None
+                        while true {
+                            const done = web3.Start(0, lan.GetActive()) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            discard done
+                            break
+                        }
+                        match failure2 {
+                            Some(e2): {
+                                owner2.base().AddLiveToast(sinty.NewLiveToast(e2.Message))
+                                on.SetActive(false)
+                            }
+                            None: {}
+                        }
+                    }
+                    None: {}
+                }
+            } else {
+                web3.Stop()
+            }
+            busy2.Set(false)
+            discard update2.Call()
+            return false
+        })
+        const apply2 = apply.Clone()
+        discard on.Switch.OnNotify("active", fn() void capture($apply2) {
+            discard apply2.Call()
+        })
+        const apply3 = apply.Clone()
+        discard lan.Switch.OnNotify("active", fn() void capture(on, $apply3) {
+            if on.GetActive() {
+                discard apply3.Call()
+            }
+        })
+        const web4 = web.Clone()
+        const update3 = update.Clone()
+        discard renew.OnClicked(fn() void capture($web4, $update3) {
+            web4.Renew()
+            discard update3.Call()
+        })
+        discard update.Call()
+        const web5 = web.Clone()
+        const owner3 = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($web5, $owner3, dialog) {
+            if r == sinty.ConfirmResponse.Primary && web5.Running() {
+                owner3.base().Window.GetClipboard().SetText(web5.Link())
+                owner3.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Link copied")))
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn UpdatePresence(self) void {
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() {
+            self.Page().SetPresence(cells.NullList<Presence>())
+            return
+        }
+        const table = self.App().Sync().Presence()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if SyncEngineUnder(values.Must(n).Folder(), key) {
+                self.Page().SetPresence(entry)
+                return
+            }
+        }
+        self.Page().SetPresence(cells.NullList<Presence>())
+    }
+
+    fn ShowNote(self, id String) void {
+        const n = self.Store().Lookup(id)
+        if n.IsNone() return
+        if self.Query() != "" {
+            self.Search().Clear()
+        }
+        var visible = false
+        for v in self.VisibleNotes().Items() {
+            if v.Id() == id {
+                visible = true
+            }
+        }
+        if !visible || self.View() == NotesWindowTags() || self.View() == NotesWindowTrash() {
+            self.SetView("folder:" + values.Must(n).Folder() if values.Must(n).Folder() != "" else NotesWindowQuick())
+            self.Refresh()
+        }
+        self.Stack().SetVisibleChildName("main")
+        self.OpenNote(id)
+    }
+
+    fn Navigate(self, uri String) void {
+        if strings.StartsWith(uri, "section:") {
+            const path = cells.Or(platform.UriUnescape(cells.Substring(uri, 8, -1), ""), cells.Substring(uri, 8, -1))
+            if self.ValidView("folder:" + path) {
+                self.SelectView("folder:" + path)
+            } else {
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Linked section deleted")))
+            }
+            return
+        }
+        var rest = cells.Substring(uri, 5, -1)
+        const anchor = values.NewTextVar("")
+        const hash = cells.IndexOf(rest, "#", 0)
+        if hash >= 0 {
+            anchor.Set(cells.Substring(rest, hash + 1, -1))
+            rest = cells.Substring(rest, 0, hash)
+        }
+        if self.Store().Lookup(rest).IsNone() {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Linked page deleted")))
+            return
+        }
+        self.ShowNote(rest)
+        if anchor.Get() != "" {
+            const owner = self.Clone()
+            const anchor2 = anchor.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner, $anchor2) {
+                owner.Page().JumpToAnchor(anchor2.Get())
+                return false
+            })
+        }
+    }
+
+    fn OnEdited(self, body String) void {
+        var n = self.Editing() if !self.Editing().IsNone() && values.Must(self.Editing()).Id() == self.Page().NoteId() else .None
+        if n.IsNone() {
+            const found = self.Store().Lookup(self.Page().NoteId())
+            if found.IsNone() return
+            n = .Some(values.Must(found).Copy())
+        }
+        const stored = self.SealFor(values.Must(n).Folder(), body, values.Must(n).Id())
+        values.Must(n).SetBody(stored)
+        self.Save(values.Must(n), !self.Page().Cosmetic())
+        discard self.App().History().Record(values.Must(n).Id(), values.Must(n).Serialize(), false)
+        self.SetEditing(.Some(values.Must(n).Copy()))
+        const back = self.PlainBody(values.Must(n))
+        if back != body && values.Must(n).Id() == self.Page().NoteId() {
+            self.Page().Reload(back)
+        }
+        self.App().Locks().Touch(values.Must(n).Folder())
+    }
+
+    fn FollowStore(self) void {
+        if self.Editing().IsNone() || self.CurrentId() == "" || values.Must(self.Editing()).Id() != self.CurrentId() || self.Page().Pending() return
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() || values.Must(n).SameVersion(values.Must(self.Editing())) return
+        self.SetEditing(.Some(values.Must(n).Copy()))
+        const plain = self.PlainBody(values.Must(n))
+        if plain != self.Page().Serialize() {
+            self.Page().Reload(plain)
+        }
+    }
+
+    fn Save(self, n sinty.Note, touch bool) void {
+        const previous = self.Store().Lookup(n.Id())
+        LinkedTasksPush(.Some(values.Must(previous).Body()) if !previous.IsNone() else .None, n.Body())
+        const kept = saveNote(self.Store(), n, touch) else fault {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "The page could not be saved: %s"), fault.Message)))
+            return
+        }
+        discard kept
+    }
+
+    fn CreatePage(self, body String, folder String, level i32, order f64) Option<sinty.Note> {
+        const d = PageDocParse(body)
+        d.Meta().SetLevel(level)
+        d.Meta().SetOrder(order if order != 0.0 else self.NextOrder(folder))
+        const n = createNote(self.Store(), self.SealFor(folder, d.Serialize(), ""), folder) else fault { return self.notCreated(fault) }
+        if self.View() == NotesWindowPinned() {
+            n.SetPinned(true)
+            const kept = saveNote(self.Store(), n, false) else fault { return self.notCreated(fault) }
+            discard kept
+        }
+        .Some(n)
+    }
+
+    fn notCreated(self, fault values.Fault) Option<sinty.Note> {
+        self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "The page could not be created: %s"), fault.Message)))
+        .None
+    }
+
+    fn TargetFolder(self) String {
+        const f = self.ViewFolder()
+        if f == "" return ""
+        const node = self.FindNode(self.App().Notebooks().Tree(self.Store().Folders()), f)
+        if !node.IsNull() && node.Kind() != FolderKind.Section {
+            for c in node.Children().Items() {
+                if c.Kind() == FolderKind.Section return c.Path()
+            }
+            return ""
+        }
+        return f
+    }
+
+    fn NewNote(self, body String) void {
+        self.Page().Flush()
+        if self.Query() != "" {
+            self.Search().Clear()
+        }
+        const folder = self.TargetFolder()
+        if !self.App().Locks().IsUnlocked(folder) {
+            self.AskUnlock(folder)
+            return
+        }
+        var start = strings.Copy(body)
+        if start == "" && folder != "" {
+            const info = self.App().Notebooks().Peek(folder)
+            if !info.IsNull() && info.Template() != "" {
+                for t in self.App().Templates().All().Items() {
+                    if t.IdValue() == info.Template() {
+                        start = t.Instantiate()
+                    }
+                }
+            }
+        }
+        const n = self.CreatePage(start, folder, 0, 0.0)
+        if n.IsNone() return
+        if folder != "" && self.View() != "folder:" + folder {
+            self.SetView("folder:" + folder)
+        } else {
+            if folder == "" && self.View() != NotesWindowQuick() && self.View() != NotesWindowAll() && self.View() != NotesWindowPinned() {
+                self.SetView(NotesWindowQuick())
+            }
+        }
+        self.Stack().SetVisibleChildName("main")
+        self.Refresh()
+        self.OpenNote(values.Must(n).Id())
+        if body == "" {
+            self.Page().FocusTitle()
+        } else {
+            self.Page().FocusBody()
+        }
+    }
+
+    fn NewSubpage(self) void {
+        const parent = self.Store().Lookup(self.CurrentId())
+        if parent.IsNone() {
+            self.NewNote("")
+            return
+        }
+        self.Page().Flush()
+        const level = numeric.MinInt(2, self.LevelOf(values.Must(parent)) + 1)
+        const n = self.CreatePage("", values.Must(parent).Folder(), level, 0.5)
+        if n.IsNone() return
+        const pages = noteList()
+        for p in self.SectionPages(values.Must(parent).Folder()).Items() {
+            if p.Id() != values.Must(n).Id() {
+                pages.Add(p)
+            }
+        }
+        var idx = -1
+        for i in range(0, pages.Size(), 1) {
+            if pages.At(i).Id() == values.Must(parent).Id() {
+                idx = i
+            }
+        }
+        var at = idx + 1
+        while at < pages.Size() && self.LevelOf(pages.At(at)) > self.LevelOf(values.Must(parent)) {
+            at += 1
+        }
+        pages.Insert(at, values.Must(self.Store().Lookup(values.Must(n).Id())))
+        const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
+        levels.Set(values.Must(n).Id(), level)
+        self.WriteOrder(pages, levels)
+        discard self.CollapsedPages().Remove(values.Must(parent).Id())
+        self.Refresh()
+        self.OpenNote(values.Must(n).Id())
+        self.Page().FocusTitle()
+    }
+
+    fn NewFromClip(self, clip ImportedNote) void {
+        const d = NewPageDoc()
+        d.SetTitle(clip.Title())
+        d.SetBody(clip.Body())
+        self.NewNote(d.Serialize())
+    }
+
+    fn TogglePin(self) void {
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() return
+        const c = values.Must(n).Copy()
+        c.SetPinned(!c.Pinned())
+        self.Save(c, false)
+        self.SetEditing(.Some(c.Copy()))
+    }
+
+    fn DeleteNote(self, id String) void {
+        const n = self.Store().Lookup(id)
+        if n.IsNone() return
+        if id == self.CurrentId() {
+            self.DeleteCurrent()
+            return
+        }
+        discard self.TrashNote(values.Must(n))
+    }
+
+    fn DeleteCurrent(self) void {
+        var n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() return
+        self.Page().Flush()
+        n = self.Store().Lookup(self.CurrentId())
+        const shown = self.VisibleNotes()
+        var index = -1
+        for i in range(0, shown.Size(), 1) {
+            if shown.At(i).Id() == values.Must(n).Id() {
+                index = i
+            }
+        }
+        var nextId Option<String> = .None
+        if index >= 0 && index + 1 < shown.Size() {
+            nextId = .Some(shown.At(index + 1).Id())
+        } else {
+            if index > 0 {
+                nextId = .Some(shown.At(index - 1).Id())
+            }
+        }
+        const kids = self.ChildrenOf(values.Must(n))
+        const savedId = values.Must(n).Id()
+        if !self.TrashNote(values.Must(n)) return
+        for k in kids.Items() {
+            const kc = k.Copy()
+            const d = PageDocParse(self.PlainBody(k))
+            d.Meta().SetLevel(numeric.MaxInt(0, d.Meta().Level() - 1))
+            kc.SetBody(self.SealFor(k.Folder(), d.Serialize(), kc.Id()))
+            self.Save(kc, false)
+        }
+        self.SetCurrentId("")
+        if !nextId.IsNone() && !self.Store().Lookup(cells.OrEmpty(nextId)).IsNone() {
+            self.OpenNote(cells.OrEmpty(nextId))
+        } else {
+            self.EditorStack().SetVisibleChildName("nothing")
+            self.UpdateBubbles()
+        }
+        const toast = sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Page moved to the Recycle Bin"))
+        toast.SetButtonLabel(i18n.TrIn("singularity-notes", "Undo"))
+        const owner = self.Clone()
+        const savedId2 = strings.Copy(savedId)
+        discard toast.OnButtonClicked(fn() void capture($owner, $savedId2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = owner.App().Trash().Restore(savedId2, owner.Store()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const r = got.Clone()
+                if !r.IsNone() {
+                    owner.ShowNote(values.Must(r).Id())
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                }
+                None: {}
+            }
+        })
+        self.base().AddLiveToast(toast)
+    }
+
+    fn ShowTrashItem(self, id String) void {
+        self.SetSelectedTrash(strings.Copy(id))
+        for it in self.App().Trash().Items().Items() {
+            if it.IdValue() != id continue
+            self.TrashTitle().SetLabel(it.Title())
+            const n = sinty.ParseNote(it.IdValue(), it.Text())
+            self.TrashPreview().SetLabel(i18n.TrIn("singularity-notes", "This page is protected with a password. Restore it to its section and unlock the section to read it.") if SectionLocksIsLockedBody(n.Body()) else PageDocParse(n.Body()).PlainText())
+            self.EditorStack().SetVisibleChildName("trash")
+        }
+        self.UpdateBubbles()
+    }
+
+    fn RestoreTrash(self, id String) void {
+        if id == "" return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.App().Trash().Restore(id, self.Store()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const n = got.Clone()
+            if !n.IsNone() {
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "“%s” restored"), (PageDocTitleOf(self.PlainBody(values.Must(n))) if PageDocTitleOf(self.PlainBody(values.Must(n))) != "" else i18n.TrIn("singularity-notes", "Untitled Page")))))
+                self.SetSelectedTrash("")
+                self.Refresh()
+                self.SelectFirst()
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base().AddLiveToast(sinty.NewLiveToast(e.Message))
+            }
+            None: {}
+        }
+    }
+
+    fn DeleteTrashForever(self, id String) void {
+        if id == "" return
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-notes", "Delete Forever?"), "user-trash", i18n.TrIn("singularity-notes", "Permanently deletes the page and its attachments."), i18n.TrIn("singularity-notes", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        const owner = self.Clone()
+        const id2 = strings.Copy(id)
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, $id2, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                owner.App().Trash().DeleteForever(id2)
+                owner.SetSelectedTrash("")
+                owner.Refresh()
+                owner.SelectFirst()
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn ConfirmEmptyTrash(self) void {
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-notes", "Empty the Recycle Bin?"), "user-trash", i18n.TrIn("singularity-notes", "All deleted pages and their attachments are removed for good."), i18n.TrIn("singularity-notes", "Empty"), sinty.ConfirmActionStyle.Destructive)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, dialog) {
+            if r == sinty.ConfirmResponse.Primary {
+                owner.App().Trash().Empty()
+                owner.SetSelectedTrash("")
+                owner.Refresh()
+                owner.EditorStack().SetVisibleChildName("nothing")
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn NewFolder(self, kind FolderKind, parent String) void {
+        const title = i18n.TrIn("singularity-notes", "New Notebook") if kind == FolderKind.Notebook else (i18n.TrIn("singularity-notes", "New Section Group") if kind == FolderKind.Group else i18n.TrIn("singularity-notes", "New Section"))
+        const icon = "accessories-dictionary" if kind == FolderKind.Notebook else "folder"
+        const dialog = sinty.NewConfirmDialog(self.base().Window, title, icon, i18n.Fill1(i18n.TrIn("singularity-notes", "It is created in “%s”."), values.Replaced(parent, "/", " › ")) if parent != "" else i18n.TrIn("singularity-notes", "Give it a name."), i18n.TrIn("singularity-notes", "Create"), sinty.ConfirmActionStyle.Suggested)
+        const entry = sit.NewEntry()
+        entry.SetPlaceholderText(i18n.TrIn("singularity-notes", "Name"))
+        dialog.CustomArea().Append(entry)
+        dialog.SetPrimarySensitive(false)
+        discard entry.OnChanged(fn() void capture(entry, dialog) {
+            const t = cells.Strip(entry.GetText())
+            dialog.SetPrimarySensitive(t != "" && !strings.Contains(t, "\n") && !strings.Contains(t, "/"))
+        })
+        discard entry.OnActivate(fn() void capture(dialog) {
+            if dialog.PrimarySensitive() {
+                sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+            }
+        })
+        const parent2 = strings.Copy(parent)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, $parent2, $owner, kind, dialog) {
+            const name = cells.Strip(entry.GetText())
+            if r == sinty.ConfirmResponse.Primary && name != "" {
+                var path = strings.Copy(name) if parent2 == "" else parent2 + "/" + name
+                var failure Option<values.Fault> = .None
+                while true {
+                    const added = storeDone(owner.Store().AddFolder(path)) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard added
+                    owner.App().Notebooks().Info(path).SetKindId(kind.ToId())
+                    if kind == FolderKind.Section {
+                        owner.App().Notebooks().Info(path).SetColor(owner.App().Notebooks().NextColor())
+                    }
+                    owner.App().Notebooks().Save()
+                    if kind == FolderKind.Notebook {
+                        const first = path + "/" + i18n.TrIn("singularity-notes", "New Section")
+                        const inner = storeDone(owner.Store().AddFolder(first)) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard inner
+                        owner.App().Notebooks().Info(first).SetKindId(FolderKind.Section.ToId())
+                        owner.App().Notebooks().Info(first).SetColor(owner.App().Notebooks().NextColor())
+                        owner.App().Notebooks().Save()
+                        path = strings.Copy(first)
+                    }
+                    owner.Stack().SetVisibleChildName("main")
+                    discard owner.CollapsedFolders().Remove(parent2)
+                    owner.SelectView("folder:" + path)
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        owner.base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                    }
+                    None: {}
+                }
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+        discard entry.GrabFocus()
+    }
+
+    fn PageMenu(self, m sinty.ContextMenu, n sinty.Note) void {
+        if n.Id() != self.CurrentId() {
+            self.OpenNote(n.Id())
+        }
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "New Subpage"), "notes-subpage-symbolic", fn() void capture($owner) {
+            owner.NewSubpage()
+        })
+        if self.ManualOrder() {
+            const level = self.LevelOf(n)
+            if level < 2 {
+                const owner2 = self.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Make Subpage"), "notes-indent-symbolic", fn() void capture($owner2) {
+                    owner2.ChangeLevel(1)
+                })
+            }
+            if level > 0 {
+                const owner2 = self.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Promote Subpage"), "notes-outdent-symbolic", fn() void capture($owner2) {
+                    owner2.ChangeLevel(-1)
+                })
+            }
+            const owner2 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Move Up"), "go-up-symbolic", fn() void capture($owner2) {
+                owner2.MovePage(-1)
+            })
+            const owner3 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Move Down"), "go-down-symbolic", fn() void capture($owner3) {
+                owner3.MovePage(1)
+            })
+        }
+        const move = m.AddSubmenu(i18n.TrIn("singularity-notes", "Move To"), "folder-symbolic")
+        const owner2 = self.Clone()
+        const n2 = n.Clone()
+        move.AddItem(i18n.TrIn("singularity-notes", "Quick Notes"), "", fn() void capture($owner2, $n2) {
+            owner2.MoveNoteTo(n2.Id(), "")
+        })
+        for s in self.AllSections(cells.NullList<FolderNode>()).Items() {
+            if s.Path() == n.Folder() continue
+            const p = s.Path()
+            const owner3 = self.Clone()
+            const n3 = n.Clone()
+            const p2 = strings.Copy(p)
+            move.AddItem(values.Replaced(p, "/", " › "), "", fn() void capture($owner3, $n3, $p2) {
+                owner3.MoveNoteTo(n3.Id(), p2)
+            })
+        }
+        const copy = m.AddSubmenu(i18n.TrIn("singularity-notes", "Copy To"), "edit-copy-symbolic")
+        const owner3 = self.Clone()
+        const n3 = n.Clone()
+        copy.AddItem(i18n.TrIn("singularity-notes", "Quick Notes"), "", fn() void capture($owner3, $n3) {
+            owner3.CopyNoteTo(n3.Id(), "")
+        })
+        for s2 in self.AllSections(cells.NullList<FolderNode>()).Items() {
+            const p = s2.Path()
+            const owner4 = self.Clone()
+            const n4 = n.Clone()
+            const p2 = strings.Copy(p)
+            copy.AddItem(values.Replaced(p, "/", " › "), "", fn() void capture($owner4, $n4, $p2) {
+                owner4.CopyNoteTo(n4.Id(), p2)
+            })
+        }
+        m.AddSeparator()
+        const owner4 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Unpin") if n.Pinned() else i18n.TrIn("singularity-notes", "Pin"), "view-pin-symbolic", fn() void capture($owner4) {
+            owner4.TogglePin()
+        })
+        const owner5 = self.Clone()
+        const n4 = n.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Copy Link to Page"), "insert-link-symbolic", fn() void capture($owner5, $n4) {
+            owner5.base().Window.GetClipboard().SetText("note:" + n4.Id())
+            SetRichEditorCopiedLink(.Some("note:" + n4.Id()))
+            owner5.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Link copied. Paste it in any page.")))
+        })
+        const owner6 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Page Versions…"), "document-open-recent-symbolic", fn() void capture($owner6) {
+            owner6.ShowVersions()
+        })
+        const owner7 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Save as Template…"), "document-new-symbolic", fn() void capture($owner7) {
+            owner7.SaveAsTemplate()
+        })
+        m.AddSeparator()
+        const owner8 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Export…"), "document-save-as-symbolic", fn() void capture($owner8) {
+            owner8.ExportDialog(false)
+        })
+        const owner9 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Print…"), "document-print-symbolic", fn() void capture($owner9) {
+            owner9.PrintCurrent()
+        })
+        const owner10 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Share…"), "emblem-shared-symbolic", fn() void capture($owner10) {
+            owner10.ShareCurrent()
+        })
+        if NotesCollabAvailable() && !SectionLocksIsLockedBody(n.Body()) {
+            const nid = n.Id()
+            const owner11 = self.Clone()
+            const nid2 = strings.Copy(nid)
+            m.AddItem(i18n.TrIn("singularity-notes", "Send to…"), "document-send-symbolic", fn() void capture($owner11, $nid2) {
+                owner11.App().Collab().Send(nid2, owner11.PageMenuBubble().AsWidget())
+            })
+            if self.App().Collab().IsShared(nid) {
+                const owner12 = self.Clone()
+                const nid3 = strings.Copy(nid)
+                m.AddItem(i18n.TrIn("singularity-notes", "Invite More People…"), "system-users-symbolic", fn() void capture($owner12, $nid3) {
+                    owner12.App().Collab().Share(nid3, owner12.PageMenuBubble().AsWidget())
+                })
+                const owner13 = self.Clone()
+                const nid4 = strings.Copy(nid)
+                m.AddItem(i18n.TrIn("singularity-notes", "Stop Working Together"), "process-stop-symbolic", fn() void capture($owner13, $nid4) {
+                    owner13.App().Collab().Stop(nid4)
+                })
+            } else {
+                const owner12 = self.Clone()
+                const nid3 = strings.Copy(nid)
+                m.AddItem(i18n.TrIn("singularity-notes", "Work Together…"), "system-users-symbolic", fn() void capture($owner12, $nid3) {
+                    owner12.App().Collab().Share(nid3, owner12.PageMenuBubble().AsWidget())
+                })
+            }
+        }
+        m.AddSeparator()
+        const owner11 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Delete Page"), "user-trash-symbolic", fn() void capture($owner11) {
+            owner11.DeleteCurrent()
+        })
+    }
+
+    fn CopyNoteTo(self, id String, folder String) void {
+        const n = self.Store().Lookup(id)
+        if n.IsNone() return
+        if !self.App().Locks().IsUnlocked(folder) {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Unlock the section first")))
+            return
+        }
+        var body = self.PlainBody(values.Must(n))
+        const sourceLocked = SectionLocksIsLockedBody(values.Must(n).Body())
+        const copy = self.CreatePage("", folder, 0, 0.0)
+        if copy.IsNone() return
+        const srcDir = AttachmentsDirFor(self.Store().Dir(), id)
+        if values.IsDirectory(srcDir) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const dstDir = AttachmentsDirFor(self.Store().Dir(), values.Must(copy).Id())
+                discard values.MakePrivateDirectories(dstDir)
+                const got = values.OpenFolder(srcDir) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const d = got.Clone()
+                var name Option<String> = .None
+                while true {
+                    name = d.ReadName()
+                    if !(!name.IsNone()) break
+                    const got2 = platform.CopyFile(platform.FileForPath(values.JoinPath([strings.Copy(srcDir), cells.OrEmpty(name)])), platform.FileForPath(values.JoinPath([strings.Copy(dstDir), cells.OrEmpty(name)])), 1) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                }
+                if !failure.IsNone() break
+                body = values.Replaced(body, "attachments/" + id + "/", "attachments/" + values.Must(copy).Id() + "/")
+                if sourceLocked {
+                    const got2 = values.OpenFolder(dstDir) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const dd = got2.Clone()
+                    var lockedName Option<String> = .None
+                    const sealedFiles = cells.Texts()
+                    while true {
+                        lockedName = dd.ReadName()
+                        if !(!lockedName.IsNone()) break
+                        if strings.EndsWith(cells.OrEmpty(lockedName), LockedFilesSuffix()) {
+                            sealedFiles.Add(cells.OrEmpty(lockedName))
+                        }
+                    }
+                    for ln in sealedFiles.Items() {
+                        const src = values.JoinPath([strings.Copy(dstDir), strings.Copy(ln)])
+                        if self.App().Locks().DecryptFile(values.Must(n).Folder(), src, cells.Substring(src, 0, cells.Length(src) - cells.Length(LockedFilesSuffix()))) {
+                            discard values.RemoveFile(src)
+                        }
+                    }
+                }
+                break
+            }
+        }
+        const pd = PageDocParse(body)
+        pd.Meta().SetLevel(0)
+        pd.Meta().SetOrder(self.NextOrder(folder))
+        values.Must(copy).SetBody(self.SealFor(folder, pd.Serialize(), values.Must(copy).Id()))
+        self.Save(values.Must(copy), false)
+        self.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Page copied")))
+    }
+
+    fn PickLink(self, ed RichEditor, brackets bool) void {
+        const selStart = values.NewIntVar(0)
+        const selEnd = values.NewIntVar(0)
+        var result i32 = 0
+        var result2 i32 = 0
+        const outcome = ed.SelectionOffsets(&result, &result2)
+        selStart.Set(result)
+        selEnd.Set(result2)
+        const selected = outcome
+        const picker = NewLinkPicker(self, self.Store(), self.App().Notebooks())
+        const ed2 = ed.Clone()
+        const selStart2 = selStart.Clone()
+        const selEnd2 = selEnd.Clone()
+        discard picker.OnChosen(fn(label String, href String) void capture(brackets, $ed2, $selStart2, $selEnd2, selected) {
+            if brackets {
+                ed2.ReplaceBracketsWithLink(label, href)
+            } else {
+                ed2.InsertLink(selStart2.Get(), selEnd2.Get(), selected, label, href)
+            }
+        })
+        picker.base().OpenDialog()
+    }
+
+    fn TitleForLink(self, href String) String {
+        if strings.StartsWith(href, "section:") return NotebooksNameOf(cells.Or(platform.UriUnescape(cells.Substring(href, 8, -1), ""), ""))
+        var id = cells.Substring(href, 5, -1)
+        const hash = cells.IndexOf(id, "#", 0)
+        if hash >= 0 {
+            id = cells.Substring(id, 0, hash)
+        }
+        const n = self.Store().Lookup(id)
+        if n.IsNone() return ""
+        const t = PageDocTitleOf(self.PlainBody(values.Must(n)))
+        return strings.Copy(t) if t != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+    }
+
+    fn ChooseTemplate(self) void {
+        const picker = NewTemplatePicker(self.base().Window, self.App().Templates())
+        const owner = self.Clone()
+        discard picker.OnChosen(fn(t PageTemplate) void capture($owner) {
+            owner.NewNote(t.Instantiate())
+        })
+        picker.base().OpenDialog()
+    }
+
+    fn SaveAsTemplate(self) void {
+        if self.CurrentId() == "" return
+        self.Page().Flush()
+        const dialog = sinty.NewConfirmDialog(self.base().Window, i18n.TrIn("singularity-notes", "Save as Template"), "document-new", i18n.TrIn("singularity-notes", "New pages can start from this one."), i18n.TrIn("singularity-notes", "Save"), sinty.ConfirmActionStyle.Suggested)
+        const entry = sit.NewEntry()
+        entry.SetText(PageDocTitleOf(self.Page().Serialize()))
+        dialog.CustomArea().Append(entry)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, $owner, dialog) {
+            if r == sinty.ConfirmResponse.Primary && cells.Strip(entry.GetText()) != "" {
+                const d = PageDocParse(owner.Page().Serialize())
+                d.SetTitle(cells.Strip(entry.GetText()))
+                d.Meta().SetLevel(0)
+                d.Meta().SetOrder(0.0)
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = owner.App().Templates().Save(cells.Strip(entry.GetText()), d.Serialize()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    owner.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Template saved")))
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        owner.base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                    }
+                    None: {}
+                }
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn ShowVersions(self) void {
+        if self.CurrentId() == "" return
+        self.Page().Flush()
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() return
+        discard self.App().History().Record(values.Must(n).Id(), values.Must(n).Serialize(), true)
+        const owner = self.Clone()
+        const noted = values.Must(n).Id()
+        const dialog = NewVersionsDialog(self.base().Window, self.App().History(), values.Must(n).Id(), NewPlainFunc(fn(text String) String capture($owner, $noted) {
+            owner.PlainBody(sinty.ParseNote(noted, text))
+        }))
+        const owner2 = self.Clone()
+        discard dialog.OnRestore(fn(text String) void capture($owner2) {
+            const cur = owner2.Store().Lookup(owner2.CurrentId())
+            if cur.IsNone() return
+            const restored = sinty.ParseNote(values.Must(cur).Id(), text)
+            const c = values.Must(cur).Copy()
+            c.SetBody(restored.Body())
+            owner2.Save(c, true)
+            discard owner2.App().History().Record(c.Id(), c.Serialize(), true)
+            owner2.SetEditing(.Some(c.Copy()))
+            owner2.Page().Reload(owner2.PlainBody(c))
+            owner2.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Page version restored")))
+        })
+        dialog.base().OpenDialog()
+    }
+
+    fn ExportPages(self, section bool) cells.List<ExportPage> {
+        const list = cells.Handles<ExportPage>()
+        if !section {
+            const n = self.Store().Lookup(self.CurrentId())
+            if !n.IsNone() {
+                const b = self.PlainBody(values.Must(n))
+                list.Add(NewExportPage(values.Must(n).Id(), PageDocTitleOf(b), values.Must(n).Created(), b))
+            }
+            return list
+        }
+        for n in self.VisibleNotes().Items() {
+            if !self.Readable(n) continue
+            const b = self.PlainBody(n)
+            list.Add(NewExportPage(n.Id(), PageDocTitleOf(b), n.Created(), b))
+        }
+        return list
+    }
+
+    fn ExportDir(self, pages cells.List<ExportPage>) String {
+        var locked = false
+        for p in pages.Items() {
+            const n = self.Store().Lookup(p.IdValue())
+            if !n.IsNone() && SectionLocksIsLockedBody(values.Must(n).Body()) {
+                locked = true
+                self.App().LockedFiles().Prepare(values.Must(n).Folder(), values.Must(n).Id(), p.Body())
+            }
+        }
+        if !locked return self.Store().Dir()
+        for p2 in pages.Items() {
+            for target in NoteAttachmentsLinks(p2.Body()).Items() {
+                const cached = values.JoinPath([self.App().LockedFiles().Root(), strings.Copy(target)])
+                const plain = values.JoinPath([self.Store().Dir(), strings.Copy(target)])
+                if !values.FileExists(cached) && values.IsRegularFile(plain) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        discard values.MakePrivateDirectories(values.DirectoryName(cached))
+                        const got = platform.CopyFile(platform.FileForPath(plain), platform.FileForPath(cached), 1) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        break
+                    }
+                }
+            }
+        }
+        return self.App().LockedFiles().Root()
+    }
+
+    fn ExportDialog(self, section bool) void {
+        self.Page().Flush()
+        const pages = self.ExportPages(section)
+        if pages.Size() == 0 return
+        const dialog = NewExportDialog(self.base().Window, self.Heading().GetLabel() if section else pages.At(0).DisplayTitle())
+        const owner2 = self.Clone()
+        const pages3 = pages.Clone()
+        discard dialog.OnChosen(fn(fmt ExportFormat) void capture(section, $owner2, $pages3) {
+            const fd = sit.NewFileDialog()
+            const name = owner2.Heading().GetLabel() if section else pages3.At(0).DisplayTitle()
+            fd.SetInitialName(values.Replaced(AttachmentsCleanName(name), "/", "-") + "." + fmt.Extension())
+            const owner = owner2.Clone()
+            const pages2 = pages3.Clone()
+            fibers.Start(fn() void capture(fd, $owner, $pages2, fmt) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const file = appcore.ChooseSave(.Some(owner.base().Window), fd) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const ex = NewExporter(owner.ExportDir(pages2))
+                    ex.Pages().AddAll(pages2)
+                    const done = ex.Write(fmt, cells.OrEmpty(file.GetPath())) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    ex.Cleanup()
+                    owner.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "Exported to %s"), cells.OrEmpty(file.GetBasename()))))
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        if !e.Matches("Sit.DialogError.DISMISSED") {
+                            owner.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "The export failed: %s"), e.Message)))
+                        }
+                    }
+                    None: {}
+                }
+            })
+        })
+        dialog.base().OpenDialog()
+    }
+
+    fn PrintCurrent(self) void {
+        self.Page().Flush()
+        const pages = self.ExportPages(false)
+        if pages.Size() == 0 return
+        const renderer = NewNoteRenderer(self.ExportDir(pages))
+        renderer.Pages().AddAll(pages)
+        const owner = self.Clone()
+        const pages2 = pages.Clone()
+        const renderer4 = renderer.Clone()
+        fibers.Start(fn() void capture($owner, $pages2, $renderer4) {
+            const renderer2 = renderer4.Clone()
+            const renderer3 = renderer4.Clone()
+            discard printing.RunCallbacks(.Some(owner.base().Window), pages2.At(0).DisplayTitle(), printing.NewPaginateFunc(fn(fmt printing.PageFormat) i32 capture($renderer2) {
+                renderer2.Paginate(fmt.Width(), fmt.Height(), fmt.MarginLeft(), fmt.MarginTop(), fmt.MarginRight(), fmt.MarginBottom())
+            }), printing.NewRenderPageFunc(fn(cr sit.Canvas, index i32, fmt printing.PageFormat) void capture($renderer3) {
+                renderer3.RenderPage(cr, index)
+            }), -1, false)
+        })
+    }
+
+    fn CreatePresentation(self) void {
+        self.Page().Flush()
+        const n = self.Store().Lookup(self.CurrentId())
+        if n.IsNone() return
+        const outline = NotesWindowOutlineOf(values.Must(n).Title(), values.Must(n).Body())
+        if outline == "" return
+        const outline2 = strings.Copy(outline)
+        fibers.Start(fn() void capture($outline2) {
+            sinty.ShareTargetsActivateAppAction("dev.sinty.slides", "new-from-outline", .Some(appcore.VariantString(outline2)))
+        })
+    }
+
+    fn ShareCurrent(self) void {
+        self.Page().Flush()
+        const pages = self.ExportPages(false)
+        if pages.Size() == 0 return
+        const dir = values.JoinPath([values.UserCacheDirectory(), "singularity-notes", "share"])
+        discard values.MakePrivateDirectories(dir)
+        const path = values.JoinPath([strings.Copy(dir), AttachmentsCleanName(pages.At(0).DisplayTitle()) + ".pdf"])
+        var failure Option<values.Fault> = .None
+        while true {
+            const ex = NewExporter(self.ExportDir(pages))
+            ex.Pages().AddAll(pages)
+            const done = ex.Write(ExportFormat.Pdf, path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                return
+            }
+            None: {}
+        }
+        const files = cells.TextsOf([path])
+        var content = services.ShareContentForFiles(values.PlainTexts(files))
+        content.Title = pages.At(0).DisplayTitle()
+        content.Text = PageDocParse(pages.At(0).Body()).PlainText()
+        discard services.Share(self.base().Window, content)
+    }
+
+    fn ImportFiles(self) void {
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-notes", "Import Notes"))
+        const filter = sit.NewFileFilter()
+        filter.SetName(i18n.TrIn("singularity-notes", "Notes and Documents"))
+        for p in cells.TextsOf(["*.enex", "*.md", "*.markdown", "*.txt", "*.html", "*.htm", "*.docx", "*.odt", "*.one"]).Items() {
+            filter.AddPattern(p)
+        }
+        const filters = sinty.NewFileFilters()
+        filters.Append(filter)
+        fd.SetFilters(filters)
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture(fd, $owner2) {
+            const files = appcore.ChooseSeveral(.Some(owner2.base().Window), fd) else fault {
+                discard fault
+                return
+            }
+            owner2.ImportList(files)
+        })
+    }
+
+    fn ImportList(self, files cells.List<platform.File>) void {
+        const folder = self.TargetFolder()
+        var count = 0
+        for f in files.Items() {
+            const got = ImporterImportFile(f, self.Store(), folder) else fault {
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill2(i18n.TrIn("singularity-notes", "Can't import %s: %s"), cells.OrEmpty(f.GetBasename()), fault.Message)))
+                continue
+            }
+            count += got.Size()
+        }
+        if count > 0 {
+            self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d page imported", "%d pages imported", count), format.I32(count))))
+        }
+        self.QueueRefresh()
+    }
+
+    fn Flush(self) void {
+        self.Page().Flush()
+    }
+
+    fn PrepareMove(self) Result<bool, values.Fault> {
+        if !self.LiveClient().IsNull() {
+            return .Err(values.NewFault("MigrationError.UNSUPPORTED", i18n.TrIn("singularity-notes", "Leave the live page before moving Notes")))
+        }
+        const n = self.Store().Lookup(self.CurrentId())
+        if !n.IsNone() && SectionLocksIsLockedBody(values.Must(n).Body()) {
+            return .Err(values.NewFault("MigrationError.UNSUPPORTED", i18n.TrIn("singularity-notes", "Pages in locked sections stay on this device")))
+        }
+        self.Page().Flush()
+        .Ok(true)
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        d.InsertValue("view", appcore.VariantString(self.View()))
+        d.InsertValue("note", appcore.VariantString(self.CurrentId()))
+        d.InsertValue("collapsed-folders", appcore.VariantStrv(NotesWindowSorted(self.CollapsedFolders())))
+        d.InsertValue("collapsed-pages", appcore.VariantStrv(NotesWindowSorted(self.CollapsedPages())))
+        d.InsertValue("history", self.Page().SaveHistory())
+        return d.End()
+    }
+
+    fn MigrationFiles(self) cells.List<String> {
+        const found = cells.Texts()
+        if self.CurrentId() == "" || self.Store().Lookup(self.CurrentId()).IsNone() return cells.Texts()
+        const moved = platform.FileForPath(self.Store().PathFor(self.CurrentId()))
+        found.Add(sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri())))
+        NotesWindowCollect(platform.FileForPath(values.JoinPath([self.Store().Dir(), "attachments", self.CurrentId()])), found)
+        return found.Copy()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) void {
+        const d = appcore.NewVariantDict(data)
+        self.Store().Load()
+        self.CollapsedFolders().Clear()
+        self.CollapsedPages().Clear()
+        const found = d.LookupValue("collapsed-folders", "as")
+        for f in (found.Clone() if !found.IsNull() else appcore.VariantStrv(cells.Texts())).GetStrv().Items() {
+            discard self.CollapsedFolders().Add(strings.Copy(f))
+        }
+        const found2 = d.LookupValue("collapsed-pages", "as")
+        for p in (found2.Clone() if !found2.IsNull() else appcore.VariantStrv(cells.Texts())).GetStrv().Items() {
+            discard self.CollapsedPages().Add(strings.Copy(p))
+        }
+        const found3 = d.LookupValue("view", "s")
+        const wanted = (found3.Clone() if !found3.IsNull() else appcore.VariantString(NotesWindowAll())).GetString()
+        self.SelectView(strings.Copy(wanted) if self.ValidView(wanted) else NotesWindowAll())
+        const found4 = d.LookupValue("note", "s")
+        const note = (found4.Clone() if !found4.IsNull() else appcore.VariantString("")).GetString()
+        if note != "" && !self.Store().Lookup(note).IsNone() {
+            self.OpenNote(note)
+            const history = d.LookupValue("history", "(asass)")
+            if !history.IsNull() {
+                self.Page().RestoreHistory(history)
+            }
+        }
+        self.Stack().SetVisibleChildName("welcome" if self.nothingKept() else "main")
+    }
+
+    fn PageView(self) PageView {
+        return self.Page()
+    }
+}
+
+fn NoNotesWindow() NotesWindow { NotesWindow { native = .None cell = cells.NullCell<notesWindowData>() } }
+
+fn notesWindowFields() notesWindowData {
+
+    notesWindowData {
+        app = NoNotesApp()
+        store = .None
+        sidebar = .None
+        stack = .None
+        listStack = .None
+        editorStack = .None
+        list = .None
+        empty = .None
+        heading = .None
+        countLabel = .None
+        page = NoPageView()
+        ribbon = NoRibbon()
+        ribbonSwitcher = sinty.Switcher { Root = sit.NoWidget() }
+        search = .None
+        pinBubble = .None
+        pageMenuBubble = .None
+        deleteBubble = .None
+        animator = sinty.ListAnimator { Container = sit.NoWidget() }
+        tagSummary = NoTagSummary()
+        trashDetail = .None
+        trashTitle = .None
+        trashPreview = .None
+        lockedPage = .None
+        viewValue = NotesWindowAll()
+        query = ""
+        currentId = ""
+        editing = .None
+        refreshSource = 0
+        syncRow = .None
+        syncAction = .None
+        viewRows = cells.TextMap<sinty.SidebarRow>(fn(value sinty.SidebarRow) sinty.SidebarRow { value })
+        collapsedFolders = cells.TextSet()
+        collapsedPages = cells.TextSet()
+        plainCache = cells.TextTable()
+        selectedTrash = ""
+        addPageButton = .None
+        liveServer = NoCollabServer()
+        liveClient = NoCollabClient()
+        liveNote = ""
+        liveLink = ""
+    }
+}
+
+fn NewNotesWindow(app NotesApp) NotesWindow {
+    const made = NotesWindow { native = .Some(app.Host().NewWindow(i18n.TrIn("singularity-notes", "Notes"), 1280, 780)) cell = cells.NewCell(notesWindowFields()) }
+    rememberNotesWindow(made)
+    made.SetApp(app.Clone())
+    made.SetStore(app.Store())
+    made.SetSidebar(sinty.NewAppSidebar(250))
+    made.base().SetSidebar(made.Sidebar().Root)
+    made.SetStack(sit.NewStack())
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.Stack().SetTransitionDuration(sinty.Duration.Medium)
+    discard made.Stack().AddNamed(made.BuildWelcome(), "welcome")
+    discard made.Stack().AddNamed(made.BuildMain(), "main")
+    made.base().SetContent(made.Stack())
+    made.SetRibbonSwitcher(made.Ribbon().base().Tabs())
+    made.Ribbon().base().Attach(made.Clone())
+    const owner = made.Clone()
+    made.SetSearch(made.base().AddBubbleSearch(i18n.TrIn("singularity-notes", "Search Notes"), fn(t String) void capture($owner) {
+        owner.SetQuery(cells.Strip(t))
+        owner.QueueRefresh()
+    }))
+    const owner2 = made.Clone()
+    discard made.base().AddBubbleIcon("list-add-symbolic", i18n.TrIn("singularity-notes", "New Page (Ctrl+N)"), fn() void capture($owner2) {
+        owner2.NewNote("")
+    })
+    const owner3 = made.Clone()
+    made.SetPinBubble(made.base().AddBubbleIcon("view-pin-symbolic", i18n.TrIn("singularity-notes", "Pin Page"), fn() void capture($owner3) {
+        owner3.TogglePin()
+    }))
+    const owner5 = made.Clone()
+    made.SetPageMenuBubble(made.base().AddBubbleIcon("view-more-symbolic", i18n.TrIn("singularity-notes", "Page"), fn() void capture($owner5) {
+        const n = owner5.Store().Lookup(owner5.CurrentId())
+        if !n.IsNone() {
+            const owner4 = owner5.Clone()
+            const n2 = n.Clone()
+            MenusPopup(owner5.PageMenuBubble().AsWidget(), f64.From(owner5.PageMenuBubble().GetWidth()) / 2.0, f64.From(owner5.PageMenuBubble().GetHeight()), NewBuild(fn(m sinty.ContextMenu) void capture($owner4, $n2) {
+                owner4.PageMenu(m, values.Must(n2))
+            }))
+        }
+    }))
+    const owner6 = made.Clone()
+    made.SetDeleteBubble(made.base().AddBubbleIcon("user-trash-symbolic", i18n.TrIn("singularity-notes", "Delete Page"), fn() void capture($owner6) {
+        owner6.DeleteCurrent()
+    }))
+    made.InstallActions()
+    const ending = made.Clone()
+    discard made.Page().OnLiveEnded(fn(reason String) void capture($ending) { ending.liveEnded(reason) })
+    made.followSyncAction(app.Sync().ChosenId())
+    const clearing = made.Clone()
+    discard made.Store().ConnectChanged(fn() void capture($clearing) {
+        clearing.PlainCache().Clear()
+        clearing.QueueRefresh()
+    })
+    const following = made.Clone()
+    discard made.Store().ConnectChanged(fn() void capture($following) { following.FollowStore() })
+    const owner7 = made.Clone()
+    discard app.Notebooks().OnChanged(fn() void capture($owner7) { owner7.QueueRefresh() })
+    const owner8 = made.Clone()
+    const app2 = app.Clone()
+    discard app.Locks().OnChanged(fn() void capture($owner8, $app2) {
+        owner8.PlainCache().Clear()
+        app2.LockedFiles().Wipe()
+        const curNote = owner8.Store().Lookup(owner8.CurrentId())
+        if !curNote.IsNone() && SectionLocksIsLockedBody(values.Must(curNote).Body()) && app2.Locks().IsUnlocked(values.Must(curNote).Folder()) {
+            app2.LockedFiles().Prepare(values.Must(curNote).Folder(), values.Must(curNote).Id(), owner8.PlainBody(values.Must(curNote)))
+        }
+        owner8.QueueRefresh()
+        if owner8.CurrentId() != "" {
+            const n = owner8.Store().Lookup(owner8.CurrentId())
+            if !n.IsNone() && !app2.Locks().IsUnlocked(values.Must(n).Folder()) {
+                owner8.SetCurrentId("")
+                owner8.EditorStack().SetVisibleChildName("nothing")
+            }
+        }
+    })
+    const owner9 = made.Clone()
+    discard app.Trash().OnChanged(fn() void capture($owner9) { owner9.QueueRefresh() })
+    const owner10 = made.Clone()
+    const app3 = app.Clone()
+    discard app.Sync().OnChanged(fn() void capture($owner10, $app3) {
+        owner10.UpdateSyncRow()
+        owner10.followSyncAction(app3.Sync().ChosenId())
+        if app3.Sync().Status() == SyncStatus.Done && app3.Sync().Message() != "" {
+            owner10.base().AddLiveToast(sinty.NewLiveToast(app3.Sync().Message()))
+        }
+    })
+    const owner11 = made.Clone()
+    discard app.Sync().OnAccountsChanged(fn() void capture($owner11) { owner11.QueueRefresh() })
+    const owner12 = made.Clone()
+    discard app.Sync().OnPresenceChanged(fn() void capture($owner12) { owner12.UpdatePresence() })
+    const owner13 = made.Clone()
+    discard OcrIndexGetDefault().OnIndexed(fn(path String) void capture($owner13) {
+        owner13.PlainCache().Clear()
+    })
+    made.SetView(app.Settings().GetString("last-view") if !app.Settings().IsNull() else NotesWindowAll())
+    if !made.ValidView(made.View()) {
+        made.SetView(NotesWindowAll())
+    }
+    made.Refresh()
+    const last = app.Settings().GetString("last-note") if !app.Settings().IsNull() else ""
+    if last != "" && !made.Store().Lookup(last).IsNone() && made.View() != NotesWindowTags() && made.View() != NotesWindowTrash() {
+        made.OpenNote(last)
+    } else {
+        made.SelectFirst()
+    }
+    const owner14 = made.Clone()
+    discard made.Stack().OnNotify("visible-child-name", fn() void capture($owner14) {
+        owner14.base().SetSidebarVisible(owner14.Stack().GetVisibleChildName() != "welcome")
+        owner14.UpdateBubbles()
+    })
+    made.Stack().SetVisibleChildName("welcome" if made.nothingKept() else "main")
+    made.base().SetSidebarVisible(made.Stack().GetVisibleChildName() != "welcome")
+    const app4 = app.Clone()
+    discard sit.AddTimeoutSeconds(0, 30, fn() bool capture($app4) {
+        const minutes = app4.Settings().GetInt("lock-after") if !app4.Settings().IsNull() else 10
+        if minutes > 0 {
+            discard app4.Locks().LockIdle(i64.From(minutes * 60))
+        }
+        return true
+    })
+    const owner15 = made.Clone()
+    fibers.Start(fn() void capture($owner15) {
+        owner15.IndexMedia()
+    })
+    made
+}
+
+fn NotesWindowAll() String { "all" }
+
+fn NotesWindowPinned() String { "pinned" }
+
+fn NotesWindowQuick() String { "quick" }
+
+fn NotesWindowTags() String { "tags" }
+
+fn NotesWindowTrash() String { "trash" }
+
+fn NotesWindowMyName() String {
+    var n = values.RealName()
+    if n == "" || n == "Unknown" {
+        n = values.UserName()
+    }
+    return n
+}
+
+fn NotesWindowOutlineOf(title String, body String) String {
+    const sb = cells.NewWriter()
+    var slideOpen = false
+    var inCode = false
+    for raw in cells.Split(body, "\n", 0).Items() {
+        const line = values.Replaced(raw, "\r", "")
+        const t = cells.Strip(line)
+        if strings.StartsWith(t, "```") {
+            inCode = !inCode
+            continue
+        }
+        if inCode || t == "" || strings.StartsWith(t, "![") || strings.StartsWith(t, "<!--") continue
+        if strings.StartsWith(t, "#") {
+            var h = 0
+            while h < cells.Length(t) && cells.ByteAt(t, h) == 35 {
+                h += 1
+            }
+            const heading = NotesWindowPlain(cells.Strip(cells.Substring(t, h, -1)))
+            if heading == "" continue
+            sb.Append(heading)
+            sb.AppendChar(10)
+            slideOpen = true
+            continue
+        }
+        if !slideOpen {
+            sb.Append(strings.Copy(title) if title != "" else i18n.TrIn("singularity-notes", "Untitled"))
+            sb.AppendChar(10)
+            slideOpen = true
+        }
+        var indent = 0
+        while indent < cells.Length(line) && (cells.ByteAt(line, indent) == 32 || cells.ByteAt(line, indent) == 9) {
+            indent = indent + (2 if cells.ByteAt(line, indent) == 9 else 1)
+        }
+        const level = 1 + indent / 2
+        var item = strings.Copy(t)
+        for mark in cells.TextsOf(["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ ", "> "]).Items() {
+            if strings.StartsWith(item, mark) {
+                item = cells.Substring(item, cells.Length(mark), -1)
+                break
+            }
+        }
+        const dot = cells.IndexOf(item, ". ", 0)
+        var holds = dot > 0 && dot <= 3
+        if holds {
+            var unused u64 = 0
+            holds = values.TryUlong(cells.Substring(item, 0, dot), &unused)
+        }
+        if holds {
+            item = cells.Substring(item, dot + 2, -1)
+        }
+        item = NotesWindowPlain(item)
+        if item == "" continue
+        var i = 0
+        while i < numeric.ClampInt(level, 1, 5) {
+            sb.AppendChar(9)
+            i += 1
+        }
+        sb.Append(item)
+        sb.AppendChar(10)
+    }
+    return sb.Text()
+}
+
+fn NotesWindowPlain(text String) String {
+    var s = values.Replaced(values.Replaced(values.Replaced(text, "**", ""), "__", ""), "`", "")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("\\[([^\\]]*)\\]\\([^)]*\\)", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got2 = got.Replace(s, 0, "\\1") else fault {
+            failure = .Some(fault)
+            break
+        }
+        s = strings.Copy(got2)
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return cells.Strip(s)
+}
+
+fn NotesWindowSorted(items cells.Set<String>) cells.List<String> {
+    const list = cells.Texts()
+    list.AddAll(items.Keys())
+    list.Sort(fn(a String, b String) i32 {
+        strings.Compare(strings.Copy(a), strings.Copy(b))
+    })
+    return list.Copy()
+}
+
+fn NotesWindowCollect(dir platform.File, found cells.List<String>) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.EnumerateChildren(dir, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        const names = cells.NewList<platform.FileInfo>(fn(value platform.FileInfo) platform.FileInfo { value.Clone() }, fn(left platform.FileInfo, right platform.FileInfo) bool { false })
+        var info = platform.NoFileInfo()
+        while true {
+            info = e.NextFile()
+            if !(!info.IsNull()) break
+            names.Add(info.Clone())
+        }
+        names.Sort(fn(a platform.FileInfo, b platform.FileInfo) i32 {
+            strings.Compare(a.GetName(), b.GetName())
+        })
+        for i in names.Items() {
+            const child = dir.GetChild(i.GetName())
+            if i.GetFileType() == platform.FileKind.Directory {
+                NotesWindowCollect(child, found)
+            } else {
+                if i.GetFileType() == platform.FileKind.Regular {
+                    const moved = child
+                    found.Add(sinty.MigrationPortablePath(cells.Or(moved.GetPath(), moved.GetUri())))
+                }
+            }
+        }
+        break
+    }
+}
+
+@threadlocal
+var notesWindows cells.List<NotesWindow> = cells.Handles<NotesWindow>()
+
+fn openNotesWindows() cells.List<NotesWindow> { notesWindows.With(fn(value cells.List<NotesWindow>) cells.List<NotesWindow> { value.Clone() }) }
+
+/// The Notes window behind a window of the application, or a null one.
+fn NotesWindowOf(window Option<sit.Window>) NotesWindow {
+    const wanted = window else { return NoNotesWindow() }
+    for shown in openNotesWindows().Items() {
+        if sameWidget(shown.base().Window.Id(), wanted.Id()) return shown
+    }
+    NoNotesWindow()
+}
+
+fn rememberNotesWindow(window NotesWindow) void {
+    openNotesWindows().Add(window.Clone())
+    const gone = window.Clone()
+    discard window.base().Window.OnDestroy(fn() void capture($gone) { discard openNotesWindows().Remove(gone) })
+}

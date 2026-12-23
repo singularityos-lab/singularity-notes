@@ -1,0 +1,866 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sinty.xmldoc
+import sit.gio
+import std.format
+import std.text as strings
+
+struct importedNoteData {
+    title String
+    body String
+    created i64
+    modified i64
+    tags cells.List<String>
+}
+
+struct ImportedNote implements cells.Handle<ImportedNote> {
+    cell cells.Cell<importedNoteData>
+
+    fn Clone(self) ImportedNote { ImportedNote { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImportedNote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data importedNoteData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data importedNoteData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Body(self) String { cells.Read(self.cell, fn(data importedNoteData) String { strings.Copy(data.body) }) }
+
+    fn SetBody(self, value String) void { self.cell.Edit(fn(&data importedNoteData) void capture(value) { data.body = strings.Copy(value) }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data importedNoteData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data importedNoteData) void capture(value) { data.created = value }) }
+
+    fn Modified(self) i64 { cells.Read(self.cell, fn(data importedNoteData) i64 { data.modified }) }
+
+    fn SetModified(self, value i64) void { self.cell.Edit(fn(&data importedNoteData) void capture(value) { data.modified = value }) }
+
+    fn Tags(self) cells.List<String> { cells.Read(self.cell, fn(data importedNoteData) cells.List<String> { data.tags.Clone() }) }
+
+    fn SetTags(self, value cells.List<String>) void { self.cell.Edit(fn(&data importedNoteData) void capture(value) { data.tags = value.Clone() }) }
+}
+
+fn NoImportedNote() ImportedNote { ImportedNote { cell = cells.NullCell<importedNoteData>() } }
+
+fn importedNoteFields() importedNoteData {
+
+    importedNoteData {
+        title = ""
+        body = ""
+        created = 0
+        modified = 0
+        tags = cells.Texts()
+    }
+}
+
+fn freshImportedNote() ImportedNote {
+
+    ImportedNote { cell = cells.NewCell(importedNoteFields()) }
+}
+
+fn NewImportedNote() ImportedNote {
+    const made = freshImportedNote()
+    made
+}
+
+struct clipperData {
+    made bool
+}
+
+struct Clipper implements cells.Handle<Clipper> {
+    cell cells.Cell<clipperData>
+
+    fn Clone(self) Clipper { Clipper { cell = self.cell.Clone() } }
+
+    fn Same(self, other Clipper) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoClipper() Clipper { Clipper { cell = cells.NullCell<clipperData>() } }
+
+fn clipperFields() clipperData {
+
+    clipperData {
+        made = true
+    }
+}
+
+fn freshClipper() Clipper {
+
+    Clipper { cell = cells.NewCell(clipperFields()) }
+}
+
+fn NewClipper() Clipper {
+    const made = freshClipper()
+    made
+}
+
+fn ClipperSession() appcore.HttpSession {
+    const s = appcore.NewHttpSession()
+    s.SetUserAgent("Mozilla/5.0 (X11; Linux x86_64) SingularityNotes/1.0")
+    s.SetTimeout(30)
+    return s
+}
+
+fn ClipperIsUrl(text String) bool {
+    const t = cells.Strip(text)
+    return (strings.StartsWith(t, "http://") || strings.StartsWith(t, "https://")) && !strings.Contains(t, " ") && !strings.Contains(t, "\n")
+}
+
+fn ClipperClip(url String, notesDir String, noteId String, cancellable streams.Cancellable) Result<ImportedNote, values.Fault> {
+    const s = ClipperSession()
+    const msg = appcore.NewHttpMessage("GET", url)
+    if msg.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-notes", "The address is not valid")))
+    }
+    const got = appcore.ReadBody(s, msg, i64.From(32 * 1024 * 1024)) else fault { return .Err(fault) }
+    const bytes = got.Clone()
+    if msg.StatusCode() >= 400 {
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.TrIn("singularity-notes", "The page answered with error %u"), format.U32(msg.StatusCode()))))
+    }
+    const ctype = msg.GetResponseHeaders().GetContentType()
+    const result = NewImportedNote()
+    if !ctype.IsNone() && strings.StartsWith(cells.OrEmpty(ctype), "image/") {
+        const got2 = ClipperSaveBytes(bytes, url, notesDir, noteId) else fault { return .Err(fault) }
+        const rel = strings.Copy(got2)
+        result.SetTitle(values.BaseName(url))
+        result.SetBody("![" + RichTextEscape(result.Title()) + "](" + rel + ")")
+    } else {
+        const html = values.ValidText(values.TextFrom(bytes, 0))
+        const conv = NewHtmlConverter()
+        conv.SetBaseUrl(strings.Copy(url))
+        conv.Convert(html, true)
+        ClipperFetchImages(conv, notesDir, noteId, s, cancellable)
+        result.SetTitle(conv.Title() if conv.Title() != "" else strings.Copy(url))
+        result.SetBody(RichTextRender(conv.BlocksValue()))
+    }
+    const src = NewBlock(BlockKind.Paragraph)
+    const em = NewSpan(i18n.TrIn("singularity-notes", "Clipped from "), false, false, "")
+    em.SetItalic(true)
+    src.Add(em)
+    const link = NewSpan(url, false, true, values.Replaced(values.Replaced(url, " ", "%20"), ")", "%29"))
+    src.Add(link)
+    const whenValue = NewSpan(i18n.Fill1(i18n.TrIn("singularity-notes", " on %s"), platform.DateTimeNowLocal().Format("%x %H:%M")), false, false, "")
+    whenValue.SetItalic(true)
+    src.Add(whenValue)
+    result.SetBody(RichTextRenderBlock(src, 1) + "\n\n" + result.Body())
+    return .Ok(result)
+}
+
+fn ClipperSaveBytes(bytes values.Octets, url String, notesDir String, noteId String) Result<String, values.Fault> {
+    var name = values.BaseName(cells.Split(url, "?", 0).At(0))
+    if name == "" || !strings.Contains(name, ".") {
+        name = "picture.png"
+    }
+    const dir = AttachmentsDirFor(notesDir, noteId)
+    discard values.MakePrivateDirectories(dir)
+    const target = AttachmentsUniquePath(dir, name)
+    const done = values.WriteFile(target, bytes) else fault { return .Err(fault) }
+    discard done
+    discard gio.Chmod(target, 384)
+    return .Ok(AttachmentsRelative(noteId, target))
+}
+
+fn ClipperFetchImages(conv HtmlConverter, notesDir String, noteId String, session appcore.HttpSession, cancellable streams.Cancellable) void {
+    const found = session.Clone()
+    const s = found.Clone() if !found.IsNull() else ClipperSession()
+    var n = 0
+    for img in conv.Images().Items() {
+        if n >= 60 break
+        const src = img.Src()
+        var failure Option<values.Fault> = .None
+        var failureContinue = false
+        while true {
+            if strings.StartsWith(src, "data:") {
+                const comma = cells.IndexOf(src, ",", 0)
+                if comma < 0 || !strings.Contains(cells.Substring(src, 0, comma), "base64") {
+                    failureContinue = true
+                    break
+                }
+                const data = values.DecodeBase64(cells.Substring(src, comma + 1, -1))
+                const ext = "jpg" if strings.StartsWith(src, "data:image/jpeg") else ("gif" if strings.StartsWith(src, "data:image/gif") else ("svg" if strings.StartsWith(src, "data:image/svg") else "png"))
+                const got = ClipperSaveBytes(data.Copy(), "picture." + ext, notesDir, noteId) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                img.Block().SetImage(strings.Copy(got))
+            } else {
+                if strings.StartsWith(src, "file://") {
+                    const path = platform.FileForUri(src).GetPath()
+                    if path.IsNone() || !values.IsRegularFile(cells.OrEmpty(path)) || !AttachmentsIsImage(cells.OrEmpty(path)) {
+                        failureContinue = true
+                        break
+                    }
+                    const got = AttachmentsImportFile(notesDir, noteId, platform.FileForPath(cells.OrEmpty(path)), .None) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    img.Block().SetImage(strings.Copy(got))
+                } else {
+                    if strings.StartsWith(src, "http://") || strings.StartsWith(src, "https://") {
+                        const msg = appcore.NewHttpMessage("GET", src)
+                        if msg.IsNull() {
+                            failureContinue = true
+                            break
+                        }
+                        const got = appcore.ReadBody(s, msg, i64.From(32 * 1024 * 1024)) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const bytes = got.Clone()
+                        if msg.StatusCode() >= 400 || bytes.Size() == 0 {
+                            failureContinue = true
+                            break
+                        }
+                        const ct = msg.GetResponseHeaders().GetContentType()
+                        if !ct.IsNone() && !strings.StartsWith(cells.OrEmpty(ct), "image/") {
+                            failureContinue = true
+                            break
+                        }
+                        const got2 = ClipperSaveBytes(bytes, src, notesDir, noteId) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        img.Block().SetImage(strings.Copy(got2))
+                    }
+                }
+            }
+            n += 1
+            break
+        }
+        if failureContinue {
+            continue
+        }
+    }
+    for img2 in conv.Images().Items() {
+        if !strings.StartsWith(img2.Block().Image(), "attachments/") {
+            img2.Block().SetKind(BlockKind.Paragraph)
+            const label = img2.Block().Alt() if img2.Block().Alt() != "" else i18n.TrIn("singularity-notes", "Picture")
+            if strings.StartsWith(img2.Block().Image(), "http") {
+                img2.Block().Add(NewSpan(label, false, false, img2.Block().Image()))
+            } else {
+                img2.Block().Add(NewSpan(label, false, false, ""))
+            }
+        }
+    }
+}
+
+struct importerData {
+    made bool
+}
+
+struct Importer implements cells.Handle<Importer> {
+    cell cells.Cell<importerData>
+
+    fn Clone(self) Importer { Importer { cell = self.cell.Clone() } }
+
+    fn Same(self, other Importer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoImporter() Importer { Importer { cell = cells.NullCell<importerData>() } }
+
+fn importerFields() importerData {
+
+    importerData {
+        made = true
+    }
+}
+
+fn freshImporter() Importer {
+
+    Importer { cell = cells.NewCell(importerFields()) }
+}
+
+fn NewImporter() Importer {
+    const made = freshImporter()
+    made
+}
+
+fn ImporterSupported(path String) bool {
+    const p = values.Down(path)
+    return strings.EndsWith(p, ".enex") || strings.EndsWith(p, ".md") || strings.EndsWith(p, ".markdown") || strings.EndsWith(p, ".txt") || strings.EndsWith(p, ".html") || strings.EndsWith(p, ".htm") || strings.EndsWith(p, ".docx") || strings.EndsWith(p, ".odt") || strings.EndsWith(p, ".one")
+}
+
+fn ImporterImportFile(file platform.File, store sinty.NoteStore, folder String) Result<cells.List<ImportedNote>, values.Fault> {
+    const path = cells.Or(file.GetPath(), "")
+    const p = values.Down(path)
+    const list = cells.Handles<ImportedNote>()
+    var data = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got.Clone()
+    const name = values.BaseName(path)
+    const dot = values.LastIndexOf(name, ".", 0)
+    const stem = cells.Substring(name, 0, dot) if dot > 0 else strings.Copy(name)
+    if strings.EndsWith(p, ".enex") {
+        const got2 = ImporterEnex(values.ValidText(values.TextFrom(data, 0)), store, folder) else fault { return .Err(fault) }
+        list.AddAll(got2)
+        return .Ok(list)
+    }
+    if strings.EndsWith(p, ".one") {
+        const got2 = OneNoteImporterImportData(data, store, folder) else fault { return .Err(fault) }
+        list.AddAll(got2)
+        return .Ok(list)
+    }
+    const n = NewImportedNote()
+    n.SetTitle(strings.Copy(stem))
+    const note = values.Must(store.Create("", folder))
+    if strings.EndsWith(p, ".html") || strings.EndsWith(p, ".htm") {
+        const conv = NewHtmlConverter()
+        conv.SetBaseUrl(file.GetUri())
+        conv.Convert(values.ValidText(values.TextFrom(data, 0)), false)
+        for img in conv.Images().Items() {
+            if strings.StartsWith(img.Src(), "file://") {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got2 = AttachmentsImportFile(store.Dir(), note.Id(), platform.FileForUri(img.Src()), .None) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    img.Block().SetImage(strings.Copy(got2))
+                    break
+                }
+            }
+        }
+        ClipperFetchImages(conv, store.Dir(), note.Id(), appcore.NoHttpSession(), streams.NoCancellable())
+        if conv.Title() != "" {
+            n.SetTitle(conv.Title())
+        }
+        n.SetBody(RichTextRender(conv.BlocksValue()))
+    } else {
+        if strings.EndsWith(p, ".docx") {
+            const got2 = ImporterDocxToMarkdown(data, store.Dir(), note.Id()) else fault { return .Err(fault) }
+            n.SetBody(strings.Copy(got2))
+        } else {
+            if strings.EndsWith(p, ".odt") {
+                const got2 = ImporterOdtToMarkdown(data, store.Dir(), note.Id()) else fault { return .Err(fault) }
+                n.SetBody(strings.Copy(got2))
+            } else {
+                const text = values.ValidText(values.TextFrom(data, 0))
+                const d = PageDocParse(text)
+                if d.Title() != "" {
+                    n.SetTitle(d.Title())
+                    n.SetBody(d.Body())
+                } else {
+                    n.SetBody(strings.Copy(text))
+                }
+                const baseDir = values.DirectoryName(path)
+                for target in NoteAttachmentsLinks(n.Body()).Items() {
+                    if strings.Contains(target, "://") continue
+                    const src = strings.Copy(target) if strings.StartsWith(target, "/") else values.JoinPath([strings.Copy(baseDir), cells.OrEmpty(values.EitherText(platform.UriUnescape(target, ""), .Some(strings.Copy(target))))])
+                    if !values.IsRegularFile(src) continue
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got2 = AttachmentsImportFile(store.Dir(), note.Id(), platform.FileForPath(src), .None) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const rel = strings.Copy(got2)
+                        n.SetBody(values.Replaced(n.Body(), "](" + target + ")", "](" + rel + ")"))
+                        break
+                    }
+                }
+            }
+        }
+    }
+    const doc = NewPageDoc()
+    doc.SetTitle(n.Title())
+    doc.SetBody(n.Body())
+    note.SetBody(doc.Serialize())
+    discard store.Save(note.Clone(), true)
+    list.Add(n.Clone())
+    return .Ok(list)
+}
+
+fn ImporterEnexTime(t String) i64 {
+    if cells.Length(t) < 15 return 0
+    const iso = cells.Substring(t, 0, 4) + "-" + cells.Substring(t, 4, 2) + "-" + cells.Substring(t, 6, 2) + "T" + cells.Substring(t, 9, 2) + ":" + cells.Substring(t, 11, 2) + ":" + cells.Substring(t, 13, 2) + "Z"
+    const dt = platform.DateTimeFromIso8601(iso, platform.TimeZoneUtc())
+    return dt.ToUnix() if !dt.IsNull() else 0
+}
+
+fn ImporterEnex(xml String, store sinty.NoteStore, folder String) Result<cells.List<ImportedNote>, values.Fault> {
+    const list = cells.Handles<ImportedNote>()
+    const doc = xmldoc.Parse(xml, ((((xmldoc.NoEntities() | xmldoc.NoNet()) | xmldoc.Huge()) | xmldoc.Recover()) | xmldoc.NoError()) | xmldoc.NoWarning())
+    if doc.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-notes", "Couldn't read the Evernote file")))
+    }
+    const root = doc.Root()
+    var n = root.Children() if !root.IsNull() else xmldoc.NoNode()
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() || n.Name() != "note" {
+            n = n.Next()
+            continue
+        }
+        const imported = NewImportedNote()
+        var content = ""
+        const resourceList = cells.NewList<xmldoc.Node>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { false })
+        var c = n.Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            const subject = c.Name()
+            if subject == "title" {
+                imported.SetTitle(cells.Strip(c.Content()))
+            }
+            if subject == "content" {
+                content = c.Content()
+            }
+            if subject == "created" {
+                imported.SetCreated(ImporterEnexTime(cells.Strip(c.Content())))
+            }
+            if subject == "updated" {
+                imported.SetModified(ImporterEnexTime(cells.Strip(c.Content())))
+            }
+            if subject == "tag" {
+                imported.Tags().Add(cells.Strip(c.Content()))
+            }
+            if subject == "resource" {
+                resourceList.Add(c)
+            }
+            c = c.Next()
+        }
+        const note = values.Must(store.Create("", folder))
+        const saved = cells.TextTable()
+        for r in resourceList.Items() {
+            var dataB64 = ""
+            var mime = ""
+            var fname = ""
+            var c2 = r.Children()
+            while !c2.IsNull() {
+                if c2.Kind() != xmldoc.ElementNode() {
+                    c2 = c2.Next()
+                    continue
+                }
+                if c2.Name() == "data" {
+                    dataB64 = c2.Content()
+                } else {
+                    if c2.Name() == "mime" {
+                        mime = cells.Strip(c2.Content())
+                    } else {
+                        if c2.Name() == "resource-attributes" {
+                            var a = c2.Children()
+                            while !a.IsNull() {
+                                if a.Kind() == xmldoc.ElementNode() && a.Name() == "file-name" {
+                                    fname = cells.Strip(a.Content())
+                                }
+                                a = a.Next()
+                            }
+                        }
+                    }
+                }
+                c2 = c2.Next()
+            }
+            if dataB64 == "" continue
+            const raw = values.DecodeBase64(values.Replaced(values.Replaced(values.Replaced(dataB64, "\n", ""), "\r", ""), " ", ""))
+            const hash = platform.ComputeForOctets(platform.ChecksumType.Md5, raw)
+            if fname == "" {
+                const ext = "jpg" if strings.EndsWith(mime, "jpeg") else (cells.Substring(mime, cells.IndexOf(mime, "/", 0) + 1, -1) if strings.Contains(mime, "/") else "bin")
+                fname = "resource-" + cells.Substring(hash, 0, 8) + "." + ext
+            }
+            const dir = AttachmentsDirFor(store.Dir(), note.Id())
+            discard values.MakePrivateDirectories(dir)
+            const target = AttachmentsUniquePath(dir, fname)
+            const done = values.WriteFile(target, raw) else fault { return .Err(fault) }
+            discard done
+            saved.Set(strings.Copy(hash), AttachmentsRelative(note.Id(), target))
+        }
+        const conv = NewHtmlConverter()
+        conv.Convert(content, false)
+        for img in conv.Images().Items() {
+            if !strings.StartsWith(img.Src(), "enex-hash:") continue
+            const hash = cells.Substring(img.Src(), 10, -1)
+            const rel = saved.Get(hash)
+            if rel.IsNone() {
+                img.Block().SetKind(BlockKind.Paragraph)
+                continue
+            }
+            img.Block().SetImage(cells.OrEmpty(rel))
+            if !AttachmentsIsImage(cells.OrEmpty(rel)) {
+                img.Block().SetKind(BlockKind.File)
+                img.Block().SetAlt(values.BaseName(cells.OrEmpty(rel)))
+            }
+        }
+        ClipperFetchImages(conv, store.Dir(), note.Id(), appcore.NoHttpSession(), streams.NoCancellable())
+        imported.SetBody(RichTextRender(conv.BlocksValue()))
+        if imported.Tags().Size() > 0 {
+            const tl = NewBlock(BlockKind.Paragraph)
+            const s = NewSpan(i18n.Fill1(i18n.TrIn("singularity-notes", "Tags: %s"), cells.Join(", ", imported.Tags().Copy())), false, false, "")
+            s.SetItalic(true)
+            tl.Add(s)
+            imported.SetBody(imported.Body() + ("\n" + RichTextRenderBlock(tl, 1)))
+        }
+        const pd = NewPageDoc()
+        pd.SetTitle(imported.Title())
+        pd.SetBody(imported.Body())
+        note.SetBody(pd.Serialize())
+        if imported.Created() > 0 {
+            note.SetCreated(imported.Created())
+        }
+        discard store.Save(note.Clone(), false)
+        if imported.Modified() > 0 {
+            note.SetModified(imported.Modified())
+            discard store.Save(note.Clone(), false)
+        }
+        list.Add(imported.Clone())
+        n = n.Next()
+    }
+    return .Ok(list)
+}
+
+fn ImporterXmlTextRuns(p xmldoc.Node, nsText String, odt bool) String {
+    const sb = cells.NewWriter()
+    var c = p.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.TextNode() {
+            sb.Append(RichTextEscape(cells.Or(c.Text(), "")))
+            c = c.Next()
+            continue
+        }
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if !odt && c.Name() == "r" {
+            var b = false
+            var i = false
+            var u = false
+            var s = false
+            var text = ""
+            var r = c.Children()
+            while !r.IsNull() {
+                if r.Kind() != xmldoc.ElementNode() {
+                    r = r.Next()
+                    continue
+                }
+                if r.Name() == "rPr" {
+                    var q = r.Children()
+                    while !q.IsNull() {
+                        if q.Kind() != xmldoc.ElementNode() {
+                            q = q.Next()
+                            continue
+                        }
+                        const val = q.NsProp("val", "http://schemas.openxmlformats.org/wordprocessingml/2006/main")
+                        const on = val.IsNone() || !cells.IsText(val, "false") && !cells.IsText(val, "0") && !cells.IsText(val, "none")
+                        if q.Name() == "b" {
+                            b = on
+                        } else {
+                            if q.Name() == "i" {
+                                i = on
+                            } else {
+                                if q.Name() == "u" {
+                                    u = on
+                                } else {
+                                    if q.Name() == "strike" {
+                                        s = on
+                                    }
+                                }
+                            }
+                        }
+                        q = q.Next()
+                    }
+                } else {
+                    if r.Name() == "t" {
+                        text += r.Content()
+                    } else {
+                        if r.Name() == "tab" {
+                            text += " "
+                        } else {
+                            if r.Name() == "br" {
+                                text += " "
+                            }
+                        }
+                    }
+                }
+                r = r.Next()
+            }
+            if text == "" {
+                c = c.Next()
+                continue
+            }
+            const span = NewSpan(text, b, i, "")
+            span.SetUnderline(u)
+            span.SetStrike(s)
+            const l = cells.Handles<Span>()
+            l.Add(span.Clone())
+            sb.Append(RichTextRenderInline(l))
+        } else {
+            if !odt && c.Name() == "hyperlink" {
+                sb.Append(ImporterXmlTextRuns(c, nsText, odt))
+            } else {
+                if odt && (c.Name() == "span" || c.Name() == "a") {
+                    sb.Append(ImporterXmlTextRuns(c, nsText, odt))
+                } else {
+                    if odt && c.Name() == "s" {
+                        sb.Append(" ")
+                    } else {
+                        if odt && (c.Name() == "tab" || c.Name() == "line-break") {
+                            sb.Append(" ")
+                        }
+                    }
+                }
+            }
+        }
+        c = c.Next()
+    }
+    return sb.Text()
+}
+
+fn ImporterDocxToMarkdown(data values.Octets, notesDir String, noteId String) Result<String, values.Fault> {
+    const got = NewZipReader(data) else fault { return .Err(fault) }
+    const zip = got.Clone()
+    const got2 = zip.ReadText("word/document.xml") else fault { return .Err(fault) }
+    const xml = cells.CopyOption(got2)
+    if xml.IsNone() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-notes", "This is not a Word document")))
+    }
+    const doc = xmldoc.Parse(cells.OrEmpty(xml), xmldoc.NoNet() | xmldoc.Huge())
+    if doc.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-notes", "This is not a Word document")))
+    }
+    const lines = cells.Texts()
+    var body = xmldoc.NoNode()
+    var n = doc.Root().Children()
+    while !n.IsNull() {
+        if n.Kind() == xmldoc.ElementNode() && n.Name() == "body" {
+            body = n
+        }
+        n = n.Next()
+    }
+    var p = body.Children() if !body.IsNull() else xmldoc.NoNode()
+    while !p.IsNull() {
+        if p.Kind() != xmldoc.ElementNode() {
+            p = p.Next()
+            continue
+        }
+        if p.Name() == "p" {
+            var style = ""
+            var list = false
+            var ilvl = 0
+            var c = p.Children()
+            while !c.IsNull() {
+                if c.Kind() != xmldoc.ElementNode() || c.Name() != "pPr" {
+                    c = c.Next()
+                    continue
+                }
+                var q = c.Children()
+                while !q.IsNull() {
+                    if q.Kind() != xmldoc.ElementNode() {
+                        q = q.Next()
+                        continue
+                    }
+                    if q.Name() == "pStyle" {
+                        style = cells.Or(q.NsProp("val", "http://schemas.openxmlformats.org/wordprocessingml/2006/main"), "")
+                    }
+                    if q.Name() == "numPr" {
+                        list = true
+                        var z = q.Children()
+                        while !z.IsNull() {
+                            if z.Kind() == xmldoc.ElementNode() && z.Name() == "ilvl" {
+                                ilvl = numeric.ParseInt(cells.Or(z.NsProp("val", "http://schemas.openxmlformats.org/wordprocessingml/2006/main"), "0"))
+                            }
+                            z = z.Next()
+                        }
+                    }
+                    q = q.Next()
+                }
+                c = c.Next()
+            }
+            const text = ImporterXmlTextRuns(p, "", false)
+            const s = values.Down(style)
+            if s == "title" {
+                lines.Add("## " + text)
+            } else {
+                if strings.StartsWith(s, "heading") {
+                    lines.Add(values.RepeatText(35, numeric.MinInt(6, numeric.ParseInt(cells.Substring(s, 7, -1)) + 1)) + " " + text)
+                } else {
+                    if list {
+                        lines.Add(values.RepeatText(32, ilvl * 4) + "- " + text)
+                    } else {
+                        if s == "quote" {
+                            lines.Add("> " + text)
+                        } else {
+                            lines.Add(strings.Copy(text))
+                        }
+                    }
+                }
+            }
+        } else {
+            if p.Name() == "tbl" {
+                const t = NewTableData()
+                var tr = p.Children()
+                while !tr.IsNull() {
+                    if tr.Kind() != xmldoc.ElementNode() || tr.Name() != "tr" {
+                        tr = tr.Next()
+                        continue
+                    }
+                    const row = cells.Texts()
+                    var tc = tr.Children()
+                    while !tc.IsNull() {
+                        if tc.Kind() == xmldoc.ElementNode() && tc.Name() == "tc" {
+                            row.Add(cells.Strip(tc.Content()))
+                        }
+                        tc = tc.Next()
+                    }
+                    t.Rows().Add(row.Clone())
+                    tr = tr.Next()
+                }
+                if t.Rows().Size() > 0 {
+                    lines.Add(RichTextRenderTable(t))
+                }
+            }
+        }
+        p = p.Next()
+    }
+    for name in zip.Names().Keys().Items() {
+        if !strings.StartsWith(name, "word/media/") continue
+        const got3 = zip.Read(name) else fault { return .Err(fault) }
+        const raw = got3.Clone()
+        if raw.IsNull() continue
+        const dir = AttachmentsDirFor(notesDir, noteId)
+        discard values.MakePrivateDirectories(dir)
+        const target = AttachmentsUniquePath(dir, values.BaseName(name))
+        const done = values.WriteFile(target, raw) else fault { return .Err(fault) }
+        discard done
+        lines.Add("![" + values.BaseName(name) + "](" + AttachmentsRelative(noteId, target) + ")")
+    }
+    return .Ok(cells.Join("\n", lines.Copy()))
+}
+
+fn ImporterOdtToMarkdown(data values.Octets, notesDir String, noteId String) Result<String, values.Fault> {
+    const got = NewZipReader(data) else fault { return .Err(fault) }
+    const zip = got.Clone()
+    const got2 = zip.ReadText("content.xml") else fault { return .Err(fault) }
+    const xml = cells.CopyOption(got2)
+    if xml.IsNone() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-notes", "This is not an OpenDocument text")))
+    }
+    const doc = xmldoc.Parse(cells.OrEmpty(xml), xmldoc.NoNet() | xmldoc.Huge())
+    if doc.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.TrIn("singularity-notes", "This is not an OpenDocument text")))
+    }
+    const lines = cells.Texts()
+    ImporterOdtWalk(doc.Root(), lines, 0, zip, notesDir, noteId)
+    return .Ok(cells.Join("\n", lines.Copy()))
+}
+
+fn ImporterOdtWalk(node xmldoc.Node, lines cells.List<String>, depth i32, zip ZipReader, notesDir String, noteId String) void {
+    var n = node.Children()
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        const subject = n.Name()
+        if subject == "h" {
+            const lvl = cells.Or(n.NsProp("outline-level", "urn:oasis:names:tc:opendocument:xmlns:text:1.0"), "1")
+            lines.Add(values.RepeatText(35, numeric.MinInt(6, numeric.ParseInt(lvl) + 1)) + " " + ImporterXmlTextRuns(n, "", true))
+        }
+        if subject == "p" {
+            if depth > 0 {
+                lines.Add(values.RepeatText(32, (depth - 1) * 4) + "- " + ImporterXmlTextRuns(n, "", true))
+            } else {
+                lines.Add(ImporterXmlTextRuns(n, "", true))
+            }
+            var f = n.Children()
+            while !f.IsNull() {
+                if f.Kind() != xmldoc.ElementNode() || f.Name() != "frame" {
+                    f = f.Next()
+                    continue
+                }
+                var im = f.Children()
+                while !im.IsNull() {
+                    if im.Kind() != xmldoc.ElementNode() || im.Name() != "image" {
+                        im = im.Next()
+                        continue
+                    }
+                    const href = im.NsProp("href", "http://www.w3.org/1999/xlink")
+                    if href.IsNone() {
+                        im = im.Next()
+                        continue
+                    }
+                    var failure Option<values.Fault> = .None
+                    var failureContinue = false
+                    while true {
+                        const got = zip.Read(cells.OrEmpty(href)) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const raw = got.Clone()
+                        if raw.IsNull() {
+                            failureContinue = true
+                            break
+                        }
+                        const dir = AttachmentsDirFor(notesDir, noteId)
+                        discard values.MakePrivateDirectories(dir)
+                        const target = AttachmentsUniquePath(dir, values.BaseName(cells.OrEmpty(href)))
+                        const done = values.WriteFile(target, raw) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done
+                        lines.Add("![" + values.BaseName(cells.OrEmpty(href)) + "](" + AttachmentsRelative(noteId, target) + ")")
+                        break
+                    }
+                    if failureContinue {
+                        im = im.Next()
+                        continue
+                    }
+                    im = im.Next()
+                }
+                f = f.Next()
+            }
+        }
+        if subject == "list" {
+            ImporterOdtWalk(n, lines, depth + 1, zip, notesDir, noteId)
+        }
+        if subject == "table" {
+            const t = NewTableData()
+            var tr = n.Children()
+            while !tr.IsNull() {
+                if tr.Kind() != xmldoc.ElementNode() || tr.Name() != "table-row" {
+                    tr = tr.Next()
+                    continue
+                }
+                const row = cells.Texts()
+                var tc = tr.Children()
+                while !tc.IsNull() {
+                    if tc.Kind() == xmldoc.ElementNode() && tc.Name() == "table-cell" {
+                        row.Add(cells.Strip(tc.Content()))
+                    }
+                    tc = tc.Next()
+                }
+                t.Rows().Add(row.Clone())
+                tr = tr.Next()
+            }
+            if t.Rows().Size() > 0 {
+                lines.Add(RichTextRenderTable(t))
+            }
+        }
+        if subject != "h" && subject != "p" && subject != "list" && subject != "table" {
+            ImporterOdtWalk(n, lines, depth, zip, notesDir, noteId)
+        }
+        n = n.Next()
+    }
+}

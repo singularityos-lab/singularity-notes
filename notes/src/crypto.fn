@@ -1,0 +1,56 @@
+package notes
+
+import sinty.values
+
+extern c fn cryptoData(buffer u64) *const u8 as notes_crypto_data
+extern c fn cryptoSize(buffer u64) u64 as notes_crypto_size
+extern c fn cryptoFree(buffer u64) void as notes_crypto_free
+extern c fn cryptoRandom(length u64) u64 as notes_crypto_random
+extern c fn cryptoDerive(password String, salt *const u8, saltLength u64, iterations u32) u64 as notes_crypto_derive
+extern c fn cryptoSeal(key *const u8, nonce *const u8, plain *const u8, length u64) u64 as notes_crypto_seal
+extern c fn cryptoOpen(key *const u8, nonce *const u8, cipher *const u8, length u64) u64 as notes_crypto_open
+
+fn cryptoKeyLength() i32 { 32 }
+
+fn cryptoNonceLength() i32 { 12 }
+
+fn takenBuffer(handle u64) values.Octets {
+    if handle == 0 return values.NoOctets()
+    // SAFETY: the buffer holds the counted bytes until it is freed below.
+    unsafe {
+        const found = values.OctetsOfRaw(cryptoData(handle), cryptoSize(handle))
+        cryptoFree(handle)
+        return found
+    }
+}
+
+fn octetPointer(data values.Octets) *const u8 { pointerCast<*const u8>(data.Data()) }
+
+/// Returns random bytes fit for keys.
+fn CryptoRandom(length i32) values.Octets { takenBuffer(cryptoRandom(values.UlongOfI32(length))) }
+
+/// Makes the key of a password.
+fn CryptoDerive(password String, salt values.Octets, iterations u32) values.Octets {
+    var handle u64 = 0
+    // SAFETY: the salt is read before the call returns.
+    unsafe { handle = cryptoDerive(password, octetPointer(salt), values.UlongOfI32(salt.Size()), iterations) }
+    takenBuffer(handle)
+}
+
+/// Encrypts bytes and signs them; nothing when a piece is missing.
+fn CryptoSeal(key values.Octets, nonce values.Octets, plain values.Octets) values.Octets {
+    if key.Size() != cryptoKeyLength() || nonce.Size() != cryptoNonceLength() return values.NoOctets()
+    var handle u64 = 0
+    // SAFETY: the key and the nonce have the lengths checked above and the bytes are read before the call returns.
+    unsafe { handle = cryptoSeal(octetPointer(key), octetPointer(nonce), octetPointer(plain), values.UlongOfI32(plain.Size())) }
+    takenBuffer(handle)
+}
+
+/// Decrypts bytes; nothing when the key is wrong or the bytes changed.
+fn CryptoOpen(key values.Octets, nonce values.Octets, cipher values.Octets) values.Octets {
+    if key.Size() != cryptoKeyLength() || nonce.Size() != cryptoNonceLength() return values.NoOctets()
+    var handle u64 = 0
+    // SAFETY: the key and the nonce have the lengths checked above and the bytes are read before the call returns.
+    unsafe { handle = cryptoOpen(octetPointer(key), octetPointer(nonce), octetPointer(cipher), values.UlongOfI32(cipher.Size())) }
+    takenBuffer(handle)
+}

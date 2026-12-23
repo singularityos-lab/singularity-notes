@@ -1,0 +1,86 @@
+package notescard
+
+import notes
+import sinty
+import sinty.i18n
+import sinty.jsondoc
+import sit
+import std.text
+
+fn maxRows() i32 { 6 }
+
+@threadlocal
+var styled Option<sit.CssProvider> = .None
+
+fn ensureStyle() void {
+    if styled.With(fn(held Option<sit.CssProvider>) bool { held.IsSome() }) return
+    const provider = sit.NewCssProvider()
+    provider.LoadFromString(notes.NoteRowStyle())
+    styled.Edit(fn(&held Option<sit.CssProvider>) void capture(provider) { held = .Some(provider) })
+    const display = sit.DisplayGetDefault() else { return }
+    sit.StyleContextAddProviderForDisplay(display, provider, sit.StyleProviderPriorityApplication())
+}
+
+fn warnCard(message String) void { sit.Warning("", "Notes card: " + message) }
+
+fn showNote(id String) void {
+    const bus = sinty.SessionBus() else {
+        warnCard("no session bus")
+        return
+    }
+    var given = sinty.NewVariantBuilder("av")
+    given.Add(sinty.VariantBoxed(sinty.VariantText(id)))
+    var platform = sinty.NewVariantBuilder("a{sv}")
+    const arguments = sinty.VariantTuple3(sinty.VariantText("show-note"), given.End(), platform.End())
+    bus.CallWith("dev.sinty.notes", "/dev/sinty/notes", "org.gtk.Actions", "Activate", arguments, 0, 10000, fn(reply Option<sinty.Variant>, problem String) void {
+        if reply.IsNone() { warnCard(problem) }
+    })
+}
+
+fn rowFor(node jsondoc.Node) notes.NoteRow {
+    if node.GetNodeType() != jsondoc.NodeType.Object return notes.NoNoteRow()
+    const fields = node.GetObject()
+    if !fields.HasMember("id") return notes.NoNoteRow()
+    const note = sinty.DefaultNoteStore().Lookup(fields.GetStringMember("id")) else { return notes.NoNoteRow() }
+    const body = note.Body()
+    if text.Contains(body, notes.LockedMarker()) {
+        return notes.NewNoteRow(note, true, i18n.TrIn("singularity-notes", "Protected Page"), i18n.TrIn("singularity-notes", "Unlock the section to read it"), 0, 0, false)
+    }
+    notes.NewNoteRow(note, true, notes.PageDocTitleOf(body), notes.PageDocSnippetOf(body), 0, 0, false)
+}
+
+fn addRow(list sit.ListBox, row notes.NoteRow) i32 {
+    if row.IsNull() return 0
+    list.Append(row.base())
+    1
+}
+
+/// Creates the card that lists the pages an intent answered with, or nothing when the answer cannot be read.
+fn NewAgentCard(intent String, args String, result String) Option<sit.WidgetRef> {
+    discard intent
+    discard args
+    const root = jsondoc.FromText(result) else { return .None }
+    if root.IsNull() return .None
+    ensureStyle()
+    const list = sit.NewListBox()
+    list.SetSelectionMode(sit.SelectionMode.None)
+    list.AddCssClass("boxed-list")
+    discard list.OnRowActivated(fn(row sit.ListBoxRow) void {
+        const shown = notes.NoteRowOf(.Some(row))
+        if !shown.IsNull() { showNote(shown.Note().Id()) }
+    })
+    var count = 0
+    if root.GetNodeType() == jsondoc.NodeType.Array {
+        for node in root.GetArray().GetElements().Items() {
+            if count == maxRows() break
+            count += addRow(list, rowFor(node))
+        }
+    } else {
+        count = addRow(list, rowFor(root))
+    }
+    if count > 0 return .Some(list.AsWidget())
+    const none = sit.NewLabel(i18n.TrIn("singularity-notes", "No pages"))
+    none.AddCssClass("dim-label")
+    none.SetXalign(0.0)
+    .Some(none.AsWidget())
+}

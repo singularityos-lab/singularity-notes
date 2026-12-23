@@ -1,0 +1,1375 @@
+package notes
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sinty.websocket
+import std.format
+import std.text as strings
+
+struct collabServerDocumentChanged {
+    doc String
+    text String
+}
+
+struct collabClientRemoteText {
+    text String
+    op TextOperation
+}
+
+struct opPartData {
+    kind i32
+    n i32
+    text String
+}
+
+struct OpPart implements cells.Handle<OpPart> {
+    cell cells.Cell<opPartData>
+
+    fn Clone(self) OpPart { OpPart { cell = self.cell.Clone() } }
+
+    fn Same(self, other OpPart) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) i32 { cells.Read(self.cell, fn(data opPartData) i32 { data.kind }) }
+
+    fn SetKind(self, value i32) void { self.cell.Edit(fn(&data opPartData) void capture(value) { data.kind = value }) }
+
+    fn N(self) i32 { cells.Read(self.cell, fn(data opPartData) i32 { data.n }) }
+
+    fn SetN(self, value i32) void { self.cell.Edit(fn(&data opPartData) void capture(value) { data.n = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data opPartData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data opPartData) void capture(value) { data.text = strings.Copy(value) }) }
+}
+
+fn NoOpPart() OpPart { OpPart { cell = cells.NullCell<opPartData>() } }
+
+fn opPartFields() opPartData {
+
+    opPartData {
+        kind = 0
+        n = 0
+        text = ""
+    }
+}
+
+fn freshOpPart() OpPart {
+
+    OpPart { cell = cells.NewCell(opPartFields()) }
+}
+
+fn NewOpPart(kind i32, n i32, text String) OpPart {
+    const made = freshOpPart()
+    made.SetKind(kind)
+    made.SetN(n)
+    made.SetText(strings.Copy(text))
+    made
+}
+
+fn OpPartRetain() i32 { 0 }
+
+fn OpPartInsert() i32 { 1 }
+
+fn OpPartDelete() i32 { 2 }
+
+struct textOperationData {
+    parts cells.List<OpPart>
+    baseLength i32
+    targetLength i32
+}
+
+struct TextOperation implements cells.Handle<TextOperation> {
+    cell cells.Cell<textOperationData>
+
+    fn Clone(self) TextOperation { TextOperation { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextOperation) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Parts(self) cells.List<OpPart> { cells.Read(self.cell, fn(data textOperationData) cells.List<OpPart> { data.parts.Clone() }) }
+
+    fn SetParts(self, value cells.List<OpPart>) void { self.cell.Edit(fn(&data textOperationData) void capture(value) { data.parts = value.Clone() }) }
+
+    fn BaseLength(self) i32 { cells.Read(self.cell, fn(data textOperationData) i32 { data.baseLength }) }
+
+    fn SetBaseLength(self, value i32) void { self.cell.Edit(fn(&data textOperationData) void capture(value) { data.baseLength = value }) }
+
+    fn TargetLength(self) i32 { cells.Read(self.cell, fn(data textOperationData) i32 { data.targetLength }) }
+
+    fn SetTargetLength(self, value i32) void { self.cell.Edit(fn(&data textOperationData) void capture(value) { data.targetLength = value }) }
+
+    fn Retain(self, n i32) TextOperation {
+        if n <= 0 return self.Clone()
+        self.SetBaseLength(self.BaseLength() + n)
+        self.SetTargetLength(self.TargetLength() + n)
+        if self.Parts().Size() > 0 && self.Parts().At(self.Parts().Size() - 1).Kind() == OpPartRetain() {
+            const held = self.Parts().At(self.Parts().Size() - 1)
+            held.SetN(held.N() + n)
+        } else {
+            self.Parts().Add(NewOpPart(OpPartRetain(), n, ""))
+        }
+        return self.Clone()
+    }
+
+    fn Insert(self, s String) TextOperation {
+        if s == "" return self.Clone()
+        const len = cells.CharCount(s)
+        self.SetTargetLength(self.TargetLength() + len)
+        const last = self.Parts().Size() - 1
+        if last >= 0 && self.Parts().At(last).Kind() == OpPartInsert() {
+            const held = self.Parts().At(last)
+            held.SetText(held.Text() + s)
+            const held2 = self.Parts().At(last)
+            held2.SetN(held2.N() + len)
+        } else {
+            if last >= 0 && self.Parts().At(last).Kind() == OpPartDelete() {
+                if last > 0 && self.Parts().At(last - 1).Kind() == OpPartInsert() {
+                    const held = self.Parts().At(last - 1)
+                    held.SetText(held.Text() + s)
+                    const held2 = self.Parts().At(last - 1)
+                    held2.SetN(held2.N() + len)
+                } else {
+                    self.Parts().Insert(last, NewOpPart(OpPartInsert(), len, s))
+                }
+            } else {
+                self.Parts().Add(NewOpPart(OpPartInsert(), len, s))
+            }
+        }
+        return self.Clone()
+    }
+
+    fn Delete(self, n i32) TextOperation {
+        if n <= 0 return self.Clone()
+        self.SetBaseLength(self.BaseLength() + n)
+        if self.Parts().Size() > 0 && self.Parts().At(self.Parts().Size() - 1).Kind() == OpPartDelete() {
+            const held = self.Parts().At(self.Parts().Size() - 1)
+            held.SetN(held.N() + n)
+        } else {
+            self.Parts().Add(NewOpPart(OpPartDelete(), n, ""))
+        }
+        return self.Clone()
+    }
+
+    fn IsNoop(self) bool {
+        return self.Parts().Size() == 0 || self.Parts().Size() == 1 && self.Parts().At(0).Kind() == OpPartRetain()
+    }
+
+    fn Apply(self, text String) Result<String, values.Fault> {
+        if cells.CharCount(text) != self.BaseLength() {
+            return .Err(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "the operation does not fit the text"))
+        }
+        const sb = cells.NewWriter()
+        var pos = 0
+        for p in self.Parts().Items() {
+            if p.Kind() == OpPartRetain() {
+                sb.Append(TextOperationSlice(text, pos, p.N()))
+                pos += p.N()
+            } else {
+                if p.Kind() == OpPartInsert() {
+                    sb.Append(p.Text())
+                } else {
+                    pos += p.N()
+                }
+            }
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn TransformPosition(self, pos i32) i32 {
+        var index = 0
+        var result = pos
+        for p in self.Parts().Items() {
+            if index > pos break
+            if p.Kind() == OpPartRetain() {
+                index += p.N()
+            } else {
+                if p.Kind() == OpPartInsert() {
+                    result += p.N()
+                } else {
+                    result -= numeric.MinInt(p.N(), pos - index)
+                    index += p.N()
+                }
+            }
+        }
+        return result
+    }
+
+    fn ToJson(self) jsondoc.Node {
+        const arr = jsondoc.NewArray()
+        for p in self.Parts().Items() {
+            if p.Kind() == OpPartRetain() {
+                arr.AddIntElement(i64.From(p.N()))
+            } else {
+                if p.Kind() == OpPartDelete() {
+                    arr.AddIntElement(i64.From(-p.N()))
+                } else {
+                    arr.AddStringElement(p.Text())
+                }
+            }
+        }
+        const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+        node.SetArray(arr)
+        return node
+    }
+}
+
+fn NoTextOperation() TextOperation { TextOperation { cell = cells.NullCell<textOperationData>() } }
+
+fn textOperationFields() textOperationData {
+
+    textOperationData {
+        parts = cells.Handles<OpPart>()
+        baseLength = 0
+        targetLength = 0
+    }
+}
+
+fn freshTextOperation() TextOperation {
+
+    TextOperation { cell = cells.NewCell(textOperationFields()) }
+}
+
+fn NewTextOperation() TextOperation {
+    const made = freshTextOperation()
+    made
+}
+
+fn TextOperationSlice(s String, fromChar i32, count i32) String {
+    const start = i64.From(cells.CharOffset(s, fromChar))
+    const end = i64.From(cells.CharOffset(s, fromChar + count))
+    return cells.Substring(s, values.IntOfI64(start), values.IntOfI64(end - start))
+}
+
+fn TextOperationDiff(oldText String, newText String) TextOperation {
+    const op = NewTextOperation()
+    const ol = cells.CharCount(oldText)
+    const nl = cells.CharCount(newText)
+    var prefix = 0
+    var oi = 0
+    var ni = 0
+    var oc u32 = 0
+    var nc u32 = 0
+    while prefix < ol && prefix < nl {
+        var so = oi
+        var sn = ni
+        discard cells.NextChar(oldText, &so, &oc)
+        discard cells.NextChar(newText, &sn, &nc)
+        if oc != nc break
+        oi = so
+        ni = sn
+        prefix += 1
+    }
+    var suffix = 0
+    const ro = cells.Substring(oldText, oi, -1)
+    const rn = cells.Substring(newText, ni, -1)
+    const rol = ol - prefix
+    const rnl = nl - prefix
+    while suffix < rol && suffix < rnl {
+        const a = TextOperationSlice(ro, rol - suffix - 1, 1)
+        const b = TextOperationSlice(rn, rnl - suffix - 1, 1)
+        if a != b break
+        suffix += 1
+    }
+    discard op.Retain(prefix)
+    discard op.Delete(rol - suffix)
+    discard op.Insert(TextOperationSlice(rn, 0, rnl - suffix))
+    discard op.Retain(suffix)
+    return op
+}
+
+fn TextOperationCopyParts(list cells.List<OpPart>) cells.List<OpPart> {
+    const outList = cells.Handles<OpPart>()
+    for p in list.Items() {
+        outList.Add(NewOpPart(p.Kind(), p.N(), p.Text()))
+    }
+    return outList
+}
+
+fn TextOperationCompose(a TextOperation, b TextOperation) Result<TextOperation, values.Fault> {
+    if a.TargetLength() != b.BaseLength() {
+        return .Err(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "the operations cannot be composed"))
+    }
+    const result = NewTextOperation()
+    const pa = TextOperationCopyParts(a.Parts())
+    const pb = TextOperationCopyParts(b.Parts())
+    var i = 0
+    var j = 0
+    var chosen OpPart = NoOpPart()
+    if i < pa.Size() {
+        const before = i
+        i += 1
+        chosen = pa.At(before)
+    } else {
+        chosen = NoOpPart()
+    }
+    var x = chosen.Clone()
+    var chosen2 OpPart = NoOpPart()
+    if j < pb.Size() {
+        const before2 = j
+        j += 1
+        chosen2 = pb.At(before2)
+    } else {
+        chosen2 = NoOpPart()
+    }
+    var y = chosen2.Clone()
+    while !x.IsNull() || !y.IsNull() {
+        if !x.IsNull() && x.Kind() == OpPartDelete() {
+            discard result.Delete(x.N())
+            var chosen3 OpPart = NoOpPart()
+            if i < pa.Size() {
+                const before3 = i
+                i += 1
+                chosen3 = pa.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            x = chosen3.Clone()
+            continue
+        }
+        if !y.IsNull() && y.Kind() == OpPartInsert() {
+            discard result.Insert(y.Text())
+            var chosen3 OpPart = NoOpPart()
+            if j < pb.Size() {
+                const before3 = j
+                j += 1
+                chosen3 = pb.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            y = chosen3.Clone()
+            continue
+        }
+        if x.IsNull() || y.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "the operations do not match"))
+        }
+        if x.Kind() == OpPartRetain() && y.Kind() == OpPartRetain() {
+            const m = numeric.MinInt(x.N(), y.N())
+            discard result.Retain(m)
+            x.SetN(x.N() - m)
+            y.SetN(y.N() - m)
+        } else {
+            if x.Kind() == OpPartInsert() && y.Kind() == OpPartDelete() {
+                const m = numeric.MinInt(x.N(), y.N())
+                x.SetText(TextOperationSlice(x.Text(), m, x.N() - m))
+                x.SetN(x.N() - m)
+                y.SetN(y.N() - m)
+            } else {
+                if x.Kind() == OpPartInsert() && y.Kind() == OpPartRetain() {
+                    const m = numeric.MinInt(x.N(), y.N())
+                    discard result.Insert(TextOperationSlice(x.Text(), 0, m))
+                    x.SetText(TextOperationSlice(x.Text(), m, x.N() - m))
+                    x.SetN(x.N() - m)
+                    y.SetN(y.N() - m)
+                } else {
+                    if x.Kind() == OpPartRetain() && y.Kind() == OpPartDelete() {
+                        const m = numeric.MinInt(x.N(), y.N())
+                        discard result.Delete(m)
+                        x.SetN(x.N() - m)
+                        y.SetN(y.N() - m)
+                    }
+                }
+            }
+        }
+        if x.N() == 0 {
+            var chosen3 OpPart = NoOpPart()
+            if i < pa.Size() {
+                const before3 = i
+                i += 1
+                chosen3 = pa.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            x = chosen3.Clone()
+        }
+        if y.N() == 0 {
+            var chosen3 OpPart = NoOpPart()
+            if j < pb.Size() {
+                const before3 = j
+                j += 1
+                chosen3 = pb.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            y = chosen3.Clone()
+        }
+    }
+    return .Ok(result)
+}
+
+fn TextOperationTransform(a TextOperation, b TextOperation, &aPrime TextOperation, &bPrime TextOperation) Result<bool, values.Fault> {
+    if a.BaseLength() != b.BaseLength() {
+        return .Err(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "the operations start from different texts"))
+    }
+    const ap = NewTextOperation()
+    const bp = NewTextOperation()
+    const pa = TextOperationCopyParts(a.Parts())
+    const pb = TextOperationCopyParts(b.Parts())
+    var i = 0
+    var j = 0
+    var chosen OpPart = NoOpPart()
+    if i < pa.Size() {
+        const before = i
+        i += 1
+        chosen = pa.At(before)
+    } else {
+        chosen = NoOpPart()
+    }
+    var x = chosen.Clone()
+    var chosen2 OpPart = NoOpPart()
+    if j < pb.Size() {
+        const before2 = j
+        j += 1
+        chosen2 = pb.At(before2)
+    } else {
+        chosen2 = NoOpPart()
+    }
+    var y = chosen2.Clone()
+    while !x.IsNull() || !y.IsNull() {
+        if !x.IsNull() && x.Kind() == OpPartInsert() {
+            discard ap.Insert(x.Text())
+            discard bp.Retain(x.N())
+            var chosen3 OpPart = NoOpPart()
+            if i < pa.Size() {
+                const before3 = i
+                i += 1
+                chosen3 = pa.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            x = chosen3.Clone()
+            continue
+        }
+        if !y.IsNull() && y.Kind() == OpPartInsert() {
+            discard ap.Retain(y.N())
+            discard bp.Insert(y.Text())
+            var chosen3 OpPart = NoOpPart()
+            if j < pb.Size() {
+                const before3 = j
+                j += 1
+                chosen3 = pb.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            y = chosen3.Clone()
+            continue
+        }
+        if x.IsNull() || y.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "the operations do not match"))
+        }
+        const m = numeric.MinInt(x.N(), y.N())
+        if x.Kind() == OpPartRetain() && y.Kind() == OpPartRetain() {
+            discard ap.Retain(m)
+            discard bp.Retain(m)
+        } else {
+            if x.Kind() == OpPartDelete() && y.Kind() == OpPartRetain() {
+                discard ap.Delete(m)
+            } else {
+                if x.Kind() == OpPartRetain() && y.Kind() == OpPartDelete() {
+                    discard bp.Delete(m)
+                }
+            }
+        }
+        x.SetN(x.N() - m)
+        y.SetN(y.N() - m)
+        if x.N() == 0 {
+            var chosen3 OpPart = NoOpPart()
+            if i < pa.Size() {
+                const before3 = i
+                i += 1
+                chosen3 = pa.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            x = chosen3.Clone()
+        }
+        if y.N() == 0 {
+            var chosen3 OpPart = NoOpPart()
+            if j < pb.Size() {
+                const before3 = j
+                j += 1
+                chosen3 = pb.At(before3)
+            } else {
+                chosen3 = NoOpPart()
+            }
+            y = chosen3.Clone()
+        }
+    }
+    aPrime = ap.Clone()
+    bPrime = bp.Clone()
+    .Ok(true)
+}
+
+fn TextOperationFromJson(node jsondoc.Node) Result<TextOperation, values.Fault> {
+    if node.GetNodeType() != jsondoc.NodeType.Array {
+        return .Err(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "not an operation"))
+    }
+    const op = NewTextOperation()
+    for e in node.GetArray().GetElements().Items() {
+        if e.GetValueKind() == jsondoc.ValueKind.Text {
+            discard op.Insert(cells.OrEmpty(e.GetString()))
+        } else {
+            const v = e.GetInt()
+            if v > 0 {
+                discard op.Retain(values.IntOfI64(v))
+            } else {
+                if v < 0 {
+                    discard op.Delete(values.IntOfI64(-v))
+                }
+            }
+        }
+    }
+    return .Ok(op)
+}
+
+struct collabPeerData {
+    id String
+    name String
+    color String
+    editor i32
+    line i32
+    column i32
+}
+
+struct CollabPeer implements cells.Handle<CollabPeer> {
+    cell cells.Cell<collabPeerData>
+
+    fn Clone(self) CollabPeer { CollabPeer { cell = self.cell.Clone() } }
+
+    fn Same(self, other CollabPeer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data collabPeerData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data collabPeerData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data collabPeerData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data collabPeerData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data collabPeerData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data collabPeerData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Editor(self) i32 { cells.Read(self.cell, fn(data collabPeerData) i32 { data.editor }) }
+
+    fn SetEditor(self, value i32) void { self.cell.Edit(fn(&data collabPeerData) void capture(value) { data.editor = value }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data collabPeerData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data collabPeerData) void capture(value) { data.line = value }) }
+
+    fn Column(self) i32 { cells.Read(self.cell, fn(data collabPeerData) i32 { data.column }) }
+
+    fn SetColumn(self, value i32) void { self.cell.Edit(fn(&data collabPeerData) void capture(value) { data.column = value }) }
+}
+
+fn NoCollabPeer() CollabPeer { CollabPeer { cell = cells.NullCell<collabPeerData>() } }
+
+fn collabPeerFields() collabPeerData {
+
+    collabPeerData {
+        id = ""
+        name = ""
+        color = "#1c71d8"
+        editor = 0
+        line = -1
+        column = 0
+    }
+}
+
+fn freshCollabPeer() CollabPeer {
+
+    CollabPeer { cell = cells.NewCell(collabPeerFields()) }
+}
+
+fn NewCollabPeer(id String) CollabPeer {
+    const made = freshCollabPeer()
+    made.SetIdValue(strings.Copy(id))
+    made
+}
+
+struct collabDocData {
+    text String
+    revision i32
+    history cells.List<TextOperation>
+    sockets cells.Map<String, websocket.Connection>
+    peers cells.Map<String, CollabPeer>
+    started bool
+}
+
+struct CollabDoc implements cells.Handle<CollabDoc> {
+    cell cells.Cell<collabDocData>
+
+    fn Clone(self) CollabDoc { CollabDoc { cell = self.cell.Clone() } }
+
+    fn Same(self, other CollabDoc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data collabDocData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data collabDocData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Revision(self) i32 { cells.Read(self.cell, fn(data collabDocData) i32 { data.revision }) }
+
+    fn SetRevision(self, value i32) void { self.cell.Edit(fn(&data collabDocData) void capture(value) { data.revision = value }) }
+
+    fn History(self) cells.List<TextOperation> { cells.Read(self.cell, fn(data collabDocData) cells.List<TextOperation> { data.history.Clone() }) }
+
+    fn SetHistory(self, value cells.List<TextOperation>) void { self.cell.Edit(fn(&data collabDocData) void capture(value) { data.history = value.Clone() }) }
+
+    fn Sockets(self) cells.Map<String, websocket.Connection> { cells.Read(self.cell, fn(data collabDocData) cells.Map<String, websocket.Connection> { data.sockets.Clone() }) }
+
+    fn SetSockets(self, value cells.Map<String, websocket.Connection>) void { self.cell.Edit(fn(&data collabDocData) void capture(value) { data.sockets = value.Clone() }) }
+
+    fn Peers(self) cells.Map<String, CollabPeer> { cells.Read(self.cell, fn(data collabDocData) cells.Map<String, CollabPeer> { data.peers.Clone() }) }
+
+    fn SetPeers(self, value cells.Map<String, CollabPeer>) void { self.cell.Edit(fn(&data collabDocData) void capture(value) { data.peers = value.Clone() }) }
+
+    fn Started(self) bool { cells.Read(self.cell, fn(data collabDocData) bool { data.started }) }
+
+    fn SetStarted(self, value bool) void { self.cell.Edit(fn(&data collabDocData) void capture(value) { data.started = value }) }
+}
+
+fn NoCollabDoc() CollabDoc { CollabDoc { cell = cells.NullCell<collabDocData>() } }
+
+fn collabDocFields() collabDocData {
+
+    collabDocData {
+        text = ""
+        revision = 0
+        history = cells.Handles<TextOperation>()
+        sockets = cells.TextMap<websocket.Connection>(fn(value websocket.Connection) websocket.Connection { value.Clone() })
+        peers = cells.TextMap<CollabPeer>(fn(value CollabPeer) CollabPeer { value.Clone() })
+        started = false
+    }
+}
+
+fn freshCollabDoc() CollabDoc {
+
+    CollabDoc { cell = cells.NewCell(collabDocFields()) }
+}
+
+fn NewCollabDoc() CollabDoc {
+    const made = freshCollabDoc()
+    made
+}
+
+struct collabServerData {
+    server websocket.Server
+    docs cells.Map<String, CollabDoc>
+    nextId i32
+    token String
+    port u32
+    documentChangedEvent cells.Signal<collabServerDocumentChanged>
+}
+
+struct weakCollabServer {
+    cell cells.Weak<collabServerData>
+
+    fn Get(self) CollabServer { CollabServer { cell = self.cell.Get() } }
+}
+
+struct CollabServer implements cells.Handle<CollabServer> {
+    cell cells.Cell<collabServerData>
+
+    fn Clone(self) CollabServer { CollabServer { cell = self.cell.Clone() } }
+
+    fn Weak(self) weakCollabServer { weakCollabServer { cell = self.cell.Weak() } }
+
+    fn Same(self, other CollabServer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Server(self) websocket.Server { cells.Read(self.cell, fn(data collabServerData) websocket.Server { data.server.Clone() }) }
+
+    fn SetServer(self, value websocket.Server) void { self.cell.Edit(fn(&data collabServerData) void capture(value) { data.server = value.Clone() }) }
+
+    fn Docs(self) cells.Map<String, CollabDoc> { cells.Read(self.cell, fn(data collabServerData) cells.Map<String, CollabDoc> { data.docs.Clone() }) }
+
+    fn SetDocs(self, value cells.Map<String, CollabDoc>) void { self.cell.Edit(fn(&data collabServerData) void capture(value) { data.docs = value.Clone() }) }
+
+    fn NextId(self) i32 { cells.Read(self.cell, fn(data collabServerData) i32 { data.nextId }) }
+
+    fn SetNextId(self, value i32) void { self.cell.Edit(fn(&data collabServerData) void capture(value) { data.nextId = value }) }
+
+    fn Token(self) String { cells.Read(self.cell, fn(data collabServerData) String { strings.Copy(data.token) }) }
+
+    fn SetToken(self, value String) void { self.cell.Edit(fn(&data collabServerData) void capture(value) { data.token = strings.Copy(value) }) }
+
+    fn Port(self) u32 { cells.Read(self.cell, fn(data collabServerData) u32 { data.port }) }
+
+    fn SetPort(self, value u32) void { self.cell.Edit(fn(&data collabServerData) void capture(value) { data.port = value }) }
+
+    fn OnDocumentChanged(self, $handler fn(String, String) void) u64 { cells.Read(self.cell, fn(data collabServerData) cells.Signal<collabServerDocumentChanged> { data.documentChangedEvent.Clone() }).Connect(fn(value collabServerDocumentChanged) void capture($handler) { handler(value.doc, value.text) }) }
+
+    fn EmitDocumentChanged(self, doc String, text String) void { cells.Read(self.cell, fn(data collabServerData) cells.Signal<collabServerDocumentChanged> { data.documentChangedEvent.Clone() }).Emit(collabServerDocumentChanged { doc = strings.Copy(doc) text = strings.Copy(text) }) }
+
+    fn ForgetDocumentChanged(self, id u64) void { cells.Read(self.cell, fn(data collabServerData) cells.Signal<collabServerDocumentChanged> { data.documentChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data collabServerData) cells.Signal<collabServerDocumentChanged> { data.documentChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Listen(self, want u32, lan bool) Result<bool, values.Fault> {
+        const wanted = u16.From(want) else { return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "Invalid port")) }
+        const started = (self.Server().Listen(wanted) if lan else self.Server().ListenLocal(wanted)) else fault { return .Err(fault) }
+        discard started
+        self.SetPort(values.UintOfI32(self.Server().Port()))
+        .Ok(true)
+    }
+
+    fn Stop(self) void {
+        for d in self.Docs().Values().Items() {
+            for s in d.Sockets().Values().Items() {
+                if s.State() == websocket.State.Open {
+                    s.Close(websocket.CloseGoingAway(), "")
+                }
+            }
+        }
+        self.Server().Disconnect()
+    }
+
+    fn TextOf(self, doc String) Option<String> {
+        const d = values.ValueOr<CollabDoc>(self.Docs().Get(doc), NoCollabDoc())
+        return .Some(d.Text()) if !d.IsNull() else .None
+    }
+
+    fn Send(self, ws websocket.Connection, o jsondoc.Object) void {
+        if ws.State() == websocket.State.Open {
+            ws.SendText(CollabServerEncode(o))
+        }
+    }
+
+    fn Broadcast(self, d CollabDoc, o jsondoc.Object, except Option<String>) void {
+        const table = d.Sockets()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !cells.IsText(except, key) {
+                self.Send(entry, o)
+            }
+        }
+    }
+
+    fn PeerJson(self, p CollabPeer) jsondoc.Object {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("id", p.IdValue())
+        o.SetStringMember("name", p.Name())
+        o.SetStringMember("color", p.Color())
+        o.SetIntMember("editor", i64.From(p.Editor()))
+        o.SetIntMember("line", i64.From(p.Line()))
+        o.SetIntMember("column", i64.From(p.Column()))
+        return o
+    }
+
+    fn OnSocket(self, ws websocket.Connection) void {
+        const before = self.NextId()
+        self.SetNextId(self.NextId() + 1)
+        const cid = "c" + format.I32(before)
+        const docId = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const owner = self.Clone()
+        const ws2 = ws.Clone()
+        const docId2 = docId.Clone()
+        const cid2 = strings.Copy(cid)
+        discard ws.OnMessage(fn(typeValue websocket.DataType, bytes values.Octets) void capture($owner, $ws2, $docId2, $cid2) {
+            if typeValue != websocket.DataType.Text return
+            const text = values.ValidText(values.TextFrom(bytes, 0))
+            var o = jsondoc.NoObject()
+            var failure Option<values.Fault> = .None
+            while true {
+                const parser = jsondoc.NewParser()
+                const got = parser.LoadFromData(text) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                o = parser.GetRoot().GetObject()
+                break
+            }
+            match failure {
+                Some(e): {
+                    return
+                }
+                None: {}
+            }
+            const kind = o.GetStringMember("type") if o.HasMember("type") else ""
+            if kind == "hello" {
+                if !o.HasMember("token") || !strings.Equal(o.GetStringMember("token"), owner.Token()) {
+                    const err = jsondoc.NewObject()
+                    err.SetStringMember("type", "refused")
+                    owner.Send(ws2, err)
+                    ws2.Close(websocket.ClosePolicyViolation(), "")
+                    return
+                }
+                docId2.Set(.Some(o.GetStringMember("doc")))
+                var d = values.ValueOr<CollabDoc>(owner.Docs().Get(cells.OrEmpty(docId2.Get())), NoCollabDoc())
+                if d.IsNull() {
+                    d = NewCollabDoc()
+                    owner.Docs().Set(cells.OrEmpty(docId2.Get()), d.Clone())
+                }
+                if !d.Started() && o.HasMember("text") {
+                    d.SetText(o.GetStringMember("text"))
+                    d.SetStarted(true)
+                }
+                const peer = NewCollabPeer(cid2)
+                peer.SetName(o.GetStringMember("name") if o.HasMember("name") else strings.Copy(cid2))
+                peer.SetColor(o.GetStringMember("color") if o.HasMember("color") else "#1c71d8")
+                d.Peers().Set(strings.Copy(cid2), peer.Clone())
+                d.Sockets().Set(strings.Copy(cid2), ws2.Clone())
+                const welcome = jsondoc.NewObject()
+                welcome.SetStringMember("type", "doc")
+                welcome.SetStringMember("id", cid2)
+                welcome.SetStringMember("text", d.Text())
+                welcome.SetIntMember("rev", i64.From(d.Revision()))
+                const arr = jsondoc.NewArray()
+                for p in d.Peers().Values().Items() {
+                    if !strings.Equal(p.IdValue(), cid2) {
+                        arr.AddObjectElement(owner.PeerJson(p))
+                    }
+                }
+                welcome.SetArrayMember("peers", arr)
+                owner.Send(ws2, welcome)
+                const joined = jsondoc.NewObject()
+                joined.SetStringMember("type", "join")
+                joined.SetObjectMember("peer", owner.PeerJson(peer))
+                owner.Broadcast(d, joined, .Some(strings.Copy(cid2)))
+                return
+            }
+            if docId2.Get().IsNone() return
+            const d = values.ValueOr<CollabDoc>(owner.Docs().Get(cells.OrEmpty(docId2.Get())), NoCollabDoc())
+            if kind == "op" {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const rev = values.IntOfI64(o.GetIntMember("rev"))
+                    const got = TextOperationFromJson(o.GetMember("op")) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    var op = got.Clone()
+                    if rev < 0 || rev > d.Revision() {
+                        failure2 = .Some(values.NewFault("Singularity.Apps.Notes.CollabError.INVALID", "bad revision"))
+                        break
+                    }
+                    var k = rev
+                    while k < d.History().Size() {
+                        var a2 = NoTextOperation()
+                        var b2 = NoTextOperation()
+                        const done = TextOperationTransform(op, d.History().At(k), &a2, &b2) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done
+                        op = a2.Clone()
+                        k += 1
+                    }
+                    if !failure2.IsNone() break
+                    const got2 = op.Apply(d.Text()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    d.SetText(strings.Copy(got2))
+                    d.History().Add(op.Clone())
+                    d.SetRevision(d.Revision() + 1)
+                    const ack = jsondoc.NewObject()
+                    ack.SetStringMember("type", "ack")
+                    ack.SetIntMember("rev", i64.From(d.Revision()))
+                    owner.Send(ws2, ack)
+                    const outMsg = jsondoc.NewObject()
+                    outMsg.SetStringMember("type", "op")
+                    outMsg.SetStringMember("from", cid2)
+                    outMsg.SetIntMember("rev", i64.From(d.Revision()))
+                    outMsg.SetMember("op", op.ToJson())
+                    owner.Broadcast(d, outMsg, .Some(strings.Copy(cid2)))
+                    owner.EmitDocumentChanged(cells.OrEmpty(docId2.Get()), d.Text())
+                    break
+                }
+                match failure2 {
+                    Some(e): {
+                        const err = jsondoc.NewObject()
+                        err.SetStringMember("type", "resync")
+                        err.SetStringMember("text", d.Text())
+                        err.SetIntMember("rev", i64.From(d.Revision()))
+                        owner.Send(ws2, err)
+                    }
+                    None: {}
+                }
+                return
+            }
+            if kind == "cursor" {
+                const p = values.ValueOr<CollabPeer>(d.Peers().Get(cid2), NoCollabPeer())
+                if p.IsNull() return
+                p.SetEditor(values.IntOfI64(o.GetIntMember("editor")))
+                p.SetLine(values.IntOfI64(o.GetIntMember("line")))
+                p.SetColumn(values.IntOfI64(o.GetIntMember("column")))
+                const c = jsondoc.NewObject()
+                c.SetStringMember("type", "cursor")
+                c.SetObjectMember("peer", owner.PeerJson(p))
+                owner.Broadcast(d, c, .Some(strings.Copy(cid2)))
+            }
+        })
+        const docId3 = docId.Clone()
+        const owner2 = self.Clone()
+        const cid3 = strings.Copy(cid)
+        discard ws.OnClosed(fn() void capture($docId3, $owner2, $cid3) {
+            if docId3.Get().IsNone() return
+            const d = values.ValueOr<CollabDoc>(owner2.Docs().Get(cells.OrEmpty(docId3.Get())), NoCollabDoc())
+            if d.IsNull() return
+            discard d.Sockets().Unset(cid3)
+            discard d.Peers().Unset(cid3)
+            const left = jsondoc.NewObject()
+            left.SetStringMember("type", "leave")
+            left.SetStringMember("id", cid3)
+            owner2.Broadcast(d, left, .None)
+        })
+    }
+}
+
+fn NoCollabServer() CollabServer { CollabServer { cell = cells.NullCell<collabServerData>() } }
+
+fn collabServerFields() collabServerData {
+
+    collabServerData {
+        server = websocket.NoServer()
+        docs = cells.TextMap<CollabDoc>(fn(value CollabDoc) CollabDoc { value.Clone() })
+        nextId = 1
+        token = ""
+        port = 0
+        documentChangedEvent = cells.NewSignal<collabServerDocumentChanged>()
+    }
+}
+
+fn freshCollabServer() CollabServer {
+
+    CollabServer { cell = cells.NewCell(collabServerFields()) }
+}
+
+fn NewCollabServer(token Option<String>) CollabServer {
+    const made = freshCollabServer()
+    made.SetToken(cells.Or(token, cells.Substring(values.Replaced(values.NewUuid(), "-", ""), 0, 20)))
+    const server = websocket.NewServer()
+    server.SetServerHeader("SingularityNotesLive")
+    made.SetServer(server)
+    const owner = made.Weak()
+    server.AddHandler("/live", "", cells.Texts(), fn(ws websocket.Connection, request websocket.Request) void capture($owner) {
+        discard request
+        const mine = owner.Get()
+        if !mine.IsNull() { mine.OnSocket(ws) }
+    })
+    made
+}
+
+fn CollabServerEncode(o jsondoc.Object) String {
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    return jsondoc.ToString(node, false)
+}
+
+struct collabClientData {
+    peers cells.Map<String, CollabPeer>
+    ws websocket.Connection
+    revision i32
+    outstanding TextOperation
+    buffer TextOperation
+    doc String
+    name String
+    color String
+    myId String
+    connected bool
+    text String
+    readyEvent cells.Signal<String>
+    remoteTextEvent cells.Signal<collabClientRemoteText>
+    peersChangedEvent cells.Signal<bool>
+    closedEvent cells.Signal<String>
+}
+
+struct CollabClient implements cells.Handle<CollabClient> {
+    cell cells.Cell<collabClientData>
+
+    fn Clone(self) CollabClient { CollabClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other CollabClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Peers(self) cells.Map<String, CollabPeer> { cells.Read(self.cell, fn(data collabClientData) cells.Map<String, CollabPeer> { data.peers.Clone() }) }
+
+    fn SetPeers(self, value cells.Map<String, CollabPeer>) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.peers = value.Clone() }) }
+
+    fn Ws(self) websocket.Connection { cells.Read(self.cell, fn(data collabClientData) websocket.Connection { data.ws.Clone() }) }
+
+    fn SetWs(self, value websocket.Connection) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.ws = value.Clone() }) }
+
+    fn Revision(self) i32 { cells.Read(self.cell, fn(data collabClientData) i32 { data.revision }) }
+
+    fn SetRevision(self, value i32) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.revision = value }) }
+
+    fn Outstanding(self) TextOperation { cells.Read(self.cell, fn(data collabClientData) TextOperation { data.outstanding.Clone() }) }
+
+    fn SetOutstanding(self, value TextOperation) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.outstanding = value.Clone() }) }
+
+    fn Buffer(self) TextOperation { cells.Read(self.cell, fn(data collabClientData) TextOperation { data.buffer.Clone() }) }
+
+    fn SetBuffer(self, value TextOperation) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.buffer = value.Clone() }) }
+
+    fn Doc(self) String { cells.Read(self.cell, fn(data collabClientData) String { strings.Copy(data.doc) }) }
+
+    fn SetDoc(self, value String) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.doc = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data collabClientData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data collabClientData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn MyId(self) String { cells.Read(self.cell, fn(data collabClientData) String { strings.Copy(data.myId) }) }
+
+    fn SetMyId(self, value String) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.myId = strings.Copy(value) }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data collabClientData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.connected = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data collabClientData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data collabClientData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn OnReady(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.readyEvent.Clone() }).Connect($handler) }
+
+    fn EmitReady(self, text String) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.readyEvent.Clone() }).Emit(text) }
+
+    fn ForgetReady(self, id u64) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.readyEvent.Clone() }).Disconnect(id) }
+
+    fn OnRemoteText(self, $handler fn(String, TextOperation) void) u64 { cells.Read(self.cell, fn(data collabClientData) cells.Signal<collabClientRemoteText> { data.remoteTextEvent.Clone() }).Connect(fn(value collabClientRemoteText) void capture($handler) { handler(value.text, value.op) }) }
+
+    fn EmitRemoteText(self, text String, op TextOperation) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<collabClientRemoteText> { data.remoteTextEvent.Clone() }).Emit(collabClientRemoteText { text = strings.Copy(text) op = op.Clone() }) }
+
+    fn ForgetRemoteText(self, id u64) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<collabClientRemoteText> { data.remoteTextEvent.Clone() }).Disconnect(id) }
+
+    fn OnPeersChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data collabClientData) cells.Signal<bool> { data.peersChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPeersChanged(self) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<bool> { data.peersChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPeersChanged(self, id u64) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<bool> { data.peersChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnClosed(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.closedEvent.Clone() }).Connect($handler) }
+
+    fn EmitClosed(self, reason String) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.closedEvent.Clone() }).Emit(reason) }
+
+    fn ForgetClosed(self, id u64) void { cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.closedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.readyEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data collabClientData) cells.Signal<collabClientRemoteText> { data.remoteTextEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data collabClientData) cells.Signal<bool> { data.peersChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data collabClientData) cells.Signal<String> { data.closedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn ConnectTo(self, url String, token String, initialText Option<String>) Result<bool, values.Fault> {
+        const opened = websocket.NewClient(url).Connect(streams.NoCancellable()) else fault { return .Err(fault) }
+        self.SetWs(opened)
+        self.Ws().SetMaxIncomingPayloadSize(values.UlongOfI32(64 * 1024 * 1024))
+        const owner = self.Clone()
+        discard self.Ws().OnMessage(fn(value1 websocket.DataType, value2 values.Octets) void capture($owner) { owner.received(value1, value2) })
+        const owner2 = self.Clone()
+        discard self.Ws().OnClosed(fn() void capture($owner2) {
+            owner2.SetConnected(false)
+            owner2.EmitClosed(i18n.TrIn("singularity-notes", "The live session ended"))
+        })
+        const hello = jsondoc.NewObject()
+        hello.SetStringMember("type", "hello")
+        hello.SetStringMember("doc", self.Doc())
+        hello.SetStringMember("token", token)
+        hello.SetStringMember("name", self.Name())
+        hello.SetStringMember("color", self.Color())
+        if !initialText.IsNone() {
+            hello.SetStringMember("text", cells.OrEmpty(initialText))
+        }
+        self.Send(hello)
+        .Ok(true)
+    }
+
+    fn DisconnectLive(self) void {
+        if !self.Ws().IsNull() && self.Ws().State() == websocket.State.Open {
+            self.Ws().Close(websocket.CloseNormal(), "")
+        }
+        self.SetWs(websocket.NoConnection())
+        self.SetConnected(false)
+    }
+
+    fn Send(self, o jsondoc.Object) void {
+        if self.Ws().IsNull() || self.Ws().State() != websocket.State.Open return
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(o)
+        self.Ws().SendText(jsondoc.ToString(node, false))
+    }
+
+    fn SendOp(self, op TextOperation) void {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("type", "op")
+        o.SetIntMember("rev", i64.From(self.Revision()))
+        o.SetMember("op", op.ToJson())
+        self.Send(o)
+    }
+
+    fn LocalChange(self, newText String) void {
+        if !self.Connected() || newText == self.Text() return
+        const op = TextOperationDiff(self.Text(), newText)
+        self.SetText(strings.Copy(newText))
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.Outstanding().IsNull() {
+                self.SetOutstanding(op.Clone())
+                self.SendOp(op)
+            } else {
+                if self.Buffer().IsNull() {
+                    self.SetBuffer(op.Clone())
+                } else {
+                    const got = TextOperationCompose(self.Buffer(), op) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    self.SetBuffer(got.Clone())
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("notes live: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn SendCursor(self, editor i32, line i32, column i32) void {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("type", "cursor")
+        o.SetIntMember("editor", i64.From(editor))
+        o.SetIntMember("line", i64.From(line))
+        o.SetIntMember("column", i64.From(column))
+        self.Send(o)
+    }
+
+    fn PeerFrom(self, o jsondoc.Object) CollabPeer {
+        const id = o.GetStringMember("id")
+        const found = values.ValueOr<CollabPeer>(self.Peers().Get(id), NoCollabPeer())
+        const p = found.Clone() if !found.IsNull() else NewCollabPeer(id)
+        p.SetName(o.GetStringMember("name"))
+        p.SetColor(o.GetStringMember("color"))
+        p.SetEditor(values.IntOfI64(o.GetIntMember("editor")))
+        p.SetLine(values.IntOfI64(o.GetIntMember("line")))
+        p.SetColumn(values.IntOfI64(o.GetIntMember("column")))
+        self.Peers().Set(strings.Copy(id), p.Clone())
+        return p
+    }
+
+    fn received(self, kind websocket.DataType, bytes values.Octets) void {
+        if kind != websocket.DataType.Text return
+        var o = jsondoc.NoObject()
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromData(values.ValidText(values.TextFrom(bytes, 0))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            o = parser.GetRoot().GetObject()
+            break
+        }
+        match failure {
+            Some(e): {
+                return
+            }
+            None: {}
+        }
+        const kind = o.GetStringMember("type")
+        var failure2 Option<values.Fault> = .None
+        while true {
+            if kind == "doc" {
+                self.SetMyId(o.GetStringMember("id"))
+                self.SetText(o.GetStringMember("text"))
+                self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
+                self.Peers().Clear()
+                for e in o.GetArrayMember("peers").GetElements().Items() {
+                    discard self.PeerFrom(e.GetObject())
+                }
+                self.SetConnected(true)
+                self.EmitReady(self.Text())
+                self.EmitPeersChanged()
+            }
+            if kind == "refused" {
+                self.EmitClosed(i18n.TrIn("singularity-notes", "The live session link is not valid"))
+            }
+            if kind == "ack" {
+                self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
+                self.SetOutstanding(self.Buffer())
+                self.SetBuffer(NoTextOperation())
+                if !self.Outstanding().IsNull() {
+                    self.SendOp(self.Outstanding())
+                }
+            }
+            if kind == "op" {
+                const got = TextOperationFromJson(o.GetMember("op")) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                var op = got.Clone()
+                self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
+                if !self.Outstanding().IsNull() {
+                    var a2 = NoTextOperation()
+                    var b2 = NoTextOperation()
+                    const done = TextOperationTransform(self.Outstanding(), op, &a2, &b2) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    self.SetOutstanding(a2.Clone())
+                    op = b2.Clone()
+                    if !self.Buffer().IsNull() {
+                        var c2 = NoTextOperation()
+                        var d2 = NoTextOperation()
+                        const done2 = TextOperationTransform(self.Buffer(), op, &c2, &d2) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done2
+                        self.SetBuffer(c2.Clone())
+                        op = d2.Clone()
+                    }
+                }
+                const got2 = op.Apply(self.Text()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                self.SetText(strings.Copy(got2))
+                self.EmitRemoteText(self.Text(), op)
+            }
+            if kind == "resync" {
+                self.SetText(o.GetStringMember("text"))
+                self.SetRevision(values.IntOfI64(o.GetIntMember("rev")))
+                self.SetOutstanding(NoTextOperation())
+                self.SetBuffer(NoTextOperation())
+                self.EmitRemoteText(self.Text(), NewTextOperation())
+            }
+            if kind == "join" || kind == "cursor" {
+                discard self.PeerFrom(o.GetObjectMember("peer"))
+                self.EmitPeersChanged()
+            }
+            if kind == "leave" {
+                discard self.Peers().Unset(o.GetStringMember("id"))
+                self.EmitPeersChanged()
+            }
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.Warn("notes live: " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoCollabClient() CollabClient { CollabClient { cell = cells.NullCell<collabClientData>() } }
+
+fn collabClientFields() collabClientData {
+
+    collabClientData {
+        peers = cells.TextMap<CollabPeer>(fn(value CollabPeer) CollabPeer { value.Clone() })
+        ws = websocket.NoConnection()
+        revision = 0
+        outstanding = NoTextOperation()
+        buffer = NoTextOperation()
+        doc = ""
+        name = ""
+        color = ""
+        myId = ""
+        connected = false
+        text = ""
+        readyEvent = cells.NewSignal<String>()
+        remoteTextEvent = cells.NewSignal<collabClientRemoteText>()
+        peersChangedEvent = cells.NewSignal<bool>()
+        closedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshCollabClient() CollabClient {
+
+    CollabClient { cell = cells.NewCell(collabClientFields()) }
+}
+
+fn NewCollabClient(doc String, name String, color String) CollabClient {
+    const made = freshCollabClient()
+    made.SetDoc(strings.Copy(doc))
+    made.SetName(strings.Copy(name))
+    made.SetColor(strings.Copy(color))
+    made
+}
+
+fn CollabClientRandomColor() String {
+    const colors = cells.TextsOf(["#e01b24", "#2ec27e", "#9141ac", "#ff7800", "#1c71d8", "#c64600", "#26a269", "#813d9c"])
+    return colors.At(values.RandomBetween(0, colors.Size()))
+}
+
+fn CollabClientParseLink(link String, &url String, &doc String, &token String) bool {
+    url = ""
+    doc = ""
+    token = ""
+    var l = cells.Strip(link)
+    if strings.StartsWith(l, "notes-live://") {
+        l = "ws://" + cells.Substring(l, 13, -1)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.ParseUri(l) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const uri = got.Clone()
+        const q = uri.GetQuery()
+        if q.IsNone() return false
+        const p = appcore.ParseUriParams(cells.OrEmpty(q)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        doc = cells.Or(p.Get("doc"), "")
+        token = cells.Or(p.Get("token"), "")
+        const scheme = "wss" if uri.GetScheme() == "wss" else "ws"
+        url = scheme + "://" + cells.OrEmpty(uri.GetHost()) + ":" + format.I32(uri.GetPort() if uri.GetPort() > 0 else 7780) + "/live"
+        return strings.Copy(doc) != "" && strings.Copy(token) != ""
+    }
+    match failure {
+        Some(e): {
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn CollabClientMakeLink(host String, port u32, doc String, token String) String {
+    return "notes-live://" + host + ":" + format.U32(port) + "/?doc=" + platform.UriEscape(doc, "", false) + "&token=" + token
+}

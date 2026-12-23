@@ -1,0 +1,320 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct recordingObjectData {
+    block Block
+    media Option<sit.MediaFile>
+    timeLabel Option<sit.Label>
+    playButton Option<sit.Button>
+    seek Option<sit.Scale>
+    transcriptLabel Option<sit.Label>
+    tick u32
+    info RecordingInfo
+}
+
+struct RecordingObject implements cells.Handle<RecordingObject> {
+    base NoteObject
+    cell cells.Cell<recordingObjectData>
+
+    fn Clone(self) RecordingObject { RecordingObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordingObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Block(self) Block { cells.Read(self.cell, fn(data recordingObjectData) Block { data.block.Clone() }) }
+
+    fn SetBlock(self, value Block) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.block = value.Clone() }) }
+
+    fn Media(self) Option<sit.MediaFile> { cells.Read(self.cell, fn(data recordingObjectData) Option<sit.MediaFile> { data.media }) }
+
+    fn SetMedia(self, value Option<sit.MediaFile>) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.media = value }) }
+
+    fn TimeLabel(self) sit.Label { cells.Read(self.cell, fn(data recordingObjectData) sit.Label { values.Must(data.timeLabel) }) }
+
+    fn SetTimeLabel(self, value sit.Label) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.timeLabel = .Some(value) }) }
+
+    fn PlayButton(self) sit.Button { cells.Read(self.cell, fn(data recordingObjectData) sit.Button { values.Must(data.playButton) }) }
+
+    fn SetPlayButton(self, value sit.Button) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.playButton = .Some(value) }) }
+
+    fn Seek(self) sit.Scale { cells.Read(self.cell, fn(data recordingObjectData) sit.Scale { values.Must(data.seek) }) }
+
+    fn SetSeek(self, value sit.Scale) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.seek = .Some(value) }) }
+
+    fn TranscriptLabel(self) sit.Label { cells.Read(self.cell, fn(data recordingObjectData) sit.Label { values.Must(data.transcriptLabel) }) }
+
+    fn SetTranscriptLabel(self, value sit.Label) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.transcriptLabel = .Some(value) }) }
+
+    fn Tick(self) u32 { cells.Read(self.cell, fn(data recordingObjectData) u32 { data.tick }) }
+
+    fn SetTick(self, value u32) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.tick = value }) }
+
+    fn Info(self) RecordingInfo { cells.Read(self.cell, fn(data recordingObjectData) RecordingInfo { data.info.Clone() }) }
+
+    fn SetInfo(self, value RecordingInfo) void { self.cell.Edit(fn(&data recordingObjectData) void capture(value) { data.info = value.Clone() }) }
+
+    fn UpdateTranscript(self) void {
+        const has = !self.Info().Transcript().IsNone() && !cells.IsText(self.Info().Transcript(), "")
+        self.TranscriptLabel().SetVisible(has)
+        if has {
+            self.TranscriptLabel().SetLabel(cells.OrEmpty(self.Info().Transcript()))
+        }
+    }
+
+    fn EnsureMedia(self) void {
+        if !self.Media().IsNone() return
+        self.SetMedia(.Some(sit.NewMediaFileForFilename(self.base.Resolve(self.Block().Image()))))
+        const owner2 = self.Clone()
+        discard values.Must(self.Media()).OnNotifyPlaying(fn() void capture($owner2) {
+            owner2.PlayButton().SetIconName("media-playback-pause-symbolic" if values.Must(owner2.Media()).GetPlaying() else "media-playback-start-symbolic")
+            owner2.PlayButton().SetTooltipText(i18n.TrIn("singularity-notes", "Pause") if values.Must(owner2.Media()).GetPlaying() else i18n.TrIn("singularity-notes", "Play"))
+            if values.Must(owner2.Media()).GetPlaying() && owner2.Tick() == 0 {
+                const owner = owner2.Clone()
+                owner2.SetTick(sit.AddTimeout(0, 250, fn() bool capture($owner) { owner.OnTick() }))
+            }
+            if !values.Must(owner2.Media()).GetPlaying() && !owner2.base.Editor().IsNull() {
+                owner2.base.Editor().HighlightLines(cells.Ints())
+            }
+        })
+    }
+
+    fn TogglePlay(self) void {
+        self.EnsureMedia()
+        if values.Must(self.Media()).GetPlaying() {
+            values.Must(self.Media()).Pause()
+        } else {
+            values.Must(self.Media()).Play()
+        }
+    }
+
+    fn PlayFrom(self, seconds f64) void {
+        self.EnsureMedia()
+        values.Must(self.Media()).Play()
+        const owner = self.Clone()
+        discard sit.AddTimeout(0, 150, fn() bool capture($owner, seconds) {
+            values.Must(owner.Media()).Seek(values.LongOfF64(seconds * 1000000.0))
+            return false
+        })
+    }
+
+    fn TimeForText(self, text String) f64 {
+        return self.Info().TimeOf(text)
+    }
+
+    fn OnTick(self) bool {
+        if self.Media().IsNone() || !values.Must(self.Media()).GetPlaying() {
+            self.SetTick(0)
+            return false
+        }
+        const t = values.RealOfI64(values.Must(self.Media()).GetTimestamp()) / 1000000.0
+        self.TimeLabel().SetLabel(RecordingObjectFormatTime(t))
+        if values.Must(self.Media()).GetDuration() > 0 {
+            self.Seek().SetValue(values.RealOfI64(values.Must(self.Media()).GetTimestamp()) / values.RealOfI64(values.Must(self.Media()).GetDuration()))
+        }
+        if !self.base.Editor().IsNull() && self.Info().Marks().Size() > 0 {
+            const textsValue = self.Info().TextsUntil(t, 6.0)
+            const lines = cells.Ints()
+            var l = 0
+            while l < self.base.Editor().LineCount() {
+                const lt = self.base.Editor().LineText(l)
+                if lt != "" && textsValue.Contains(lt) {
+                    lines.Add(l)
+                }
+                l += 1
+            }
+            self.base.Editor().HighlightLines(lines)
+        }
+        return true
+    }
+
+    fn Transcribe(self) void {
+        self.base.EmitStatus(i18n.TrIn("singularity-notes", "Transcribing the recording…"))
+        const path = self.base.Resolve(self.Block().Image())
+        const lang = values.NewTextVar(cells.Split(values.LanguageNames().At(0), "_", 0).At(0))
+        if lang.Get() == "C" {
+            lang.Set("")
+        }
+        const path2 = strings.Copy(path)
+        const lang2 = lang.Clone()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($path2, $lang2, $owner) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const outcome = TranscriptionTranscribe(path2, lang2.Get(), streams.NoCancellable())
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const text = strings.Copy(got)
+                owner.Info().SetTranscript(.Some(strings.Copy(text)))
+                owner.Info().Save()
+                owner.UpdateTranscript()
+                owner.base.EmitStatus(i18n.TrIn("singularity-notes", "Transcript ready") if text != "" else i18n.TrIn("singularity-notes", "No speech was recognized"))
+                owner.base.EmitChanged()
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.base.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "Transcription is not available: %s"), e.Message))
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ToBlock(self) Block {
+        const b = NewBlock(BlockKind.Recording)
+        b.SetAlt(self.Block().Alt())
+        b.SetImage(self.Block().Image())
+        b.SetAnchor(self.Block().Anchor())
+        return b
+    }
+
+    fn SearchText(self) String {
+        return cells.Strip(self.Block().Alt() + " " + cells.Or(self.Info().Transcript(), ""))
+    }
+}
+
+fn NoRecordingObject() RecordingObject { RecordingObject { base = NoNoteObject() cell = cells.NullCell<recordingObjectData>() } }
+
+fn recordingObjectFields() recordingObjectData {
+
+    recordingObjectData {
+        block = NoBlock()
+        media = .None
+        timeLabel = .None
+        playButton = .None
+        seek = .None
+        transcriptLabel = .None
+        tick = 0
+        info = NoRecordingInfo()
+    }
+}
+
+fn freshRecordingObject() RecordingObject {
+    const cell0 = cells.NewCell(recordingObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    RecordingObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .RecordingObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewRecordingObject(block Block) RecordingObject {
+    const made = freshRecordingObject()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetEditor(NoteObjectBuilding())
+    made.base.base().AddCssClass("notes-object")
+    made.base.base().SetMarginTop(4)
+    made.base.base().SetMarginBottom(4)
+    made.SetBlock(block.Clone())
+    made.base.base().AddCssClass("notes-recording")
+    const path = made.base.Resolve(block.Image())
+    made.SetInfo(RecordingInfoLoad(path))
+    const isVideo = strings.EndsWith(path, ".webm") || strings.EndsWith(path, ".mp4") || strings.EndsWith(path, ".mkv")
+    const row = sit.NewBox(sit.Orientation.Horizontal, 8)
+    const icon = sit.NewImageFromIconName("camera-web-symbolic" if isVideo else "audio-x-generic-symbolic")
+    icon.SetPixelSize(20)
+    row.Append(icon)
+    made.SetPlayButton(sit.NewButtonFromIconName("media-playback-start-symbolic"))
+    made.PlayButton().AddCssClass("flat")
+    made.PlayButton().AddCssClass("circular")
+    made.PlayButton().SetTooltipText(i18n.TrIn("singularity-notes", "Play"))
+    const owner = made.Clone()
+    discard made.PlayButton().OnClicked(fn() void capture($owner) {
+        owner.TogglePlay()
+    })
+    row.Append(made.PlayButton())
+    const name = sit.NewLabel(block.Alt() if block.Alt() != "" else values.BaseName(path))
+    name.SetEllipsize(sit.EllipsizeMode.End)
+    name.SetXalign(0)
+    name.AddCssClass("notes-file-name")
+    name.SetWidthChars(16)
+    name.SetMaxWidthChars(40)
+    row.Append(name)
+    made.SetSeek(sit.NewScaleWithRange(sit.Orientation.Horizontal, 0.0, 1.0, 0.01))
+    made.Seek().SetDrawValue(false)
+    made.Seek().SetHexpand(true)
+    made.Seek().SetSizeRequest(160, -1)
+    const owner2 = made.Clone()
+    discard made.Seek().OnChangeValue(fn(scroll sit.ScrollType, valueValue f64) bool capture($owner2) {
+        if !owner2.Media().IsNone() && values.Must(owner2.Media()).GetDuration() > 0 {
+            values.Must(owner2.Media()).Seek(values.LongOfF64(valueValue * values.RealOfI64(values.Must(owner2.Media()).GetDuration())))
+        }
+        return false
+    })
+    row.Append(made.Seek())
+    made.SetTimeLabel(sit.NewLabel("0:00"))
+    made.TimeLabel().AddCssClass("numeric")
+    made.TimeLabel().AddCssClass("dim-label")
+    row.Append(made.TimeLabel())
+    made.base.base().Append(row)
+    if isVideo {
+        const video = sit.NewVideo()
+        video.SetSizeRequest(320, 180)
+        video.SetAutoplay(false)
+        made.EnsureMedia()
+        video.SetMediaStream(values.Must(made.Media()))
+        video.SetHalign(sit.Align.Start)
+        made.base.base().Append(video)
+    }
+    made.SetTranscriptLabel(sit.NewLabel(""))
+    made.TranscriptLabel().SetWrap(true)
+    made.TranscriptLabel().SetXalign(0)
+    made.TranscriptLabel().SetSelectable(true)
+    made.TranscriptLabel().AddCssClass("notes-transcript")
+    made.TranscriptLabel().SetVisible(false)
+    made.base.base().Append(made.TranscriptLabel())
+    made.UpdateTranscript()
+    const owner6 = made.Clone()
+    const path3 = strings.Copy(path)
+    MenusOnSecondary(row.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner6, $path3) {
+        const owner3 = owner6.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Transcribe"), "audio-input-microphone-symbolic", fn() void capture($owner3) {
+            owner3.Transcribe()
+        })
+        if !owner6.Info().Transcript().IsNone() && !cells.IsText(owner6.Info().Transcript(), "") && !owner6.base.Editor().IsNull() {
+            const owner4 = owner6.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Insert Transcript in Page"), "insert-text-symbolic", fn() void capture($owner4) {
+                owner4.base.Editor().InsertTextAfterObject(owner4.base, cells.OrEmpty(owner4.Info().Transcript()))
+            })
+        }
+        const path2 = strings.Copy(path3)
+        const owner4 = owner6.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Open"), "document-open-symbolic", fn() void capture($path2, $owner4) {
+            ImageObjectOpenExternal(path2, owner4.base.Window())
+        })
+        m.AddSeparator()
+        const owner5 = owner6.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Remove Recording"), "edit-delete-symbolic", fn() void capture($owner5) {
+            owner5.base.EmitRemoveRequested()
+        })
+    }))
+    const owner7 = made.Clone()
+    discard made.base.base().OnDestroy(fn() void capture($owner7) {
+        if owner7.Tick() != 0 {
+            discard sit.RemoveSource(owner7.Tick())
+        }
+        owner7.SetTick(0)
+        if !owner7.Media().IsNone() {
+            values.Must(owner7.Media()).Pause()
+        }
+    })
+    made
+}
+
+fn RecordingObjectFormatTime(s f64) String {
+    const total = values.IntOfF64(s)
+    if total >= 3600 return format.I32(total / 3600) + ":" + values.PadZero(format.I32(total / 60 % 60), 2) + ":" + values.PadZero(format.I32(total % 60), 2)
+    return format.I32(total / 60) + ":" + values.PadZero(format.I32(total % 60), 2)
+}

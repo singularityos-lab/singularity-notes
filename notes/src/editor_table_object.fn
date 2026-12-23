@@ -1,0 +1,510 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import sinty.collections as col
+import std.format
+import std.text as strings
+
+struct tableObjectData {
+    data TableData
+    anchorId String
+    grid Option<sit.Grid>
+    cells cells.List<cells.List<sit.Entry>>
+    rebuilding bool
+    focusRow i32
+    focusCol i32
+}
+
+struct TableObject implements cells.Handle<TableObject> {
+    base NoteObject
+    cell cells.Cell<tableObjectData>
+
+    fn Clone(self) TableObject { TableObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other TableObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) TableData { cells.Read(self.cell, fn(data tableObjectData) TableData { data.data.Clone() }) }
+
+    fn SetData(self, value TableData) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.data = value.Clone() }) }
+
+    fn AnchorId(self) String { cells.Read(self.cell, fn(data tableObjectData) String { strings.Copy(data.anchorId) }) }
+
+    fn SetAnchorId(self, value String) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.anchorId = strings.Copy(value) }) }
+
+    fn Grid(self) sit.Grid { cells.Read(self.cell, fn(data tableObjectData) sit.Grid { values.Must(data.grid) }) }
+
+    fn SetGrid(self, value sit.Grid) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.grid = .Some(value) }) }
+
+    fn Cells(self) cells.List<cells.List<sit.Entry>> { cells.Read(self.cell, fn(data tableObjectData) cells.List<cells.List<sit.Entry>> { data.cells.Clone() }) }
+
+    fn SetCells(self, value cells.List<cells.List<sit.Entry>>) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.cells = value.Clone() }) }
+
+    fn Rebuilding(self) bool { cells.Read(self.cell, fn(data tableObjectData) bool { data.rebuilding }) }
+
+    fn SetRebuilding(self, value bool) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.rebuilding = value }) }
+
+    fn FocusRow(self) i32 { cells.Read(self.cell, fn(data tableObjectData) i32 { data.focusRow }) }
+
+    fn SetFocusRow(self, value i32) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.focusRow = value }) }
+
+    fn FocusCol(self) i32 { cells.Read(self.cell, fn(data tableObjectData) i32 { data.focusCol }) }
+
+    fn SetFocusCol(self, value i32) void { self.cell.Edit(fn(&data tableObjectData) void capture(value) { data.focusCol = value }) }
+
+    fn Rebuild(self) void {
+        self.SetRebuilding(true)
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Grid().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Grid().Remove(values.Must(child))
+        }
+        self.Cells().Clear()
+        self.Data().Normalize()
+        const cols = self.Data().Columns()
+        const colWidth = numeric.MaxInt(80, (self.base.AvailableWidth() - 8) / numeric.MaxInt(1, cols))
+        var r = 0
+        while r < self.Data().Rows().Size() {
+            const rowCells = cells.NewList<sit.Entry>(fn(value sit.Entry) sit.Entry { value }, fn(left sit.Entry, right sit.Entry) bool { false })
+            for c in range(0, cols, 1) {
+                const e = sit.NewEntry()
+                e.SetHasFrame(false)
+                e.SetText(self.Data().Cell(r, c))
+                e.AddCssClass("notes-cell")
+                if r == 0 {
+                    e.AddCssClass("notes-cell-header")
+                }
+                e.SetSizeRequest(colWidth, -1)
+                const align = self.Data().Aligns().At(c)
+                e.EditableSetAlignment(0.5 if align == "center" else (1.0 if align == "right" else 0.0))
+                self.ApplyShade(e, self.Data().Shade(r, c))
+                const rr = r
+                const cc = c
+                const owner = self.Clone()
+                discard e.OnChanged(fn() void capture($owner, rr, cc, e) {
+                    if owner.Rebuilding() return
+                    owner.Data().Rows().At(rr).Set(cc, e.GetText())
+                    owner.base.EmitChanged()
+                })
+                const focus = sit.NewEventControllerFocus()
+                const owner2 = self.Clone()
+                discard focus.OnEnter(fn() void capture($owner2, rr, cc) {
+                    owner2.SetFocusRow(rr)
+                    owner2.SetFocusCol(cc)
+                })
+                e.AddController(focus)
+                const keys = sit.NewEventControllerKey()
+                const owner3 = self.Clone()
+                discard keys.OnKeyPressed(fn(kv u32, code u32, stateValue u32) bool capture($owner3, rr, cc) {
+                    owner3.OnCellKey(rr, cc, kv, stateValue)
+                })
+                e.AddController(keys)
+                const owner4 = self.Clone()
+                MenusOnSecondary(e.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner4, rr, cc) {
+                    owner4.BuildMenu(m, rr, cc)
+                }))
+                self.Grid().Attach(e, c, r, 1, 1)
+                rowCells.Add(e)
+            }
+            self.Cells().Add(rowCells.Clone())
+            r += 1
+        }
+        self.SetRebuilding(false)
+    }
+
+    fn ApplyShade(self, e sit.Entry, color String) void {
+        for i in range(0, TableObjectShades().Size(), 1) {
+            if TableObjectShades().At(i) == color {
+                e.AddCssClass("notes-shade-" + format.I32(i))
+            } else {
+                e.RemoveCssClass("notes-shade-" + format.I32(i))
+            }
+        }
+    }
+
+    fn SetAvailableWidth(self, w i32) void {
+        const old = self.base.AvailableWidth()
+        self.base.ownApplyAvailableWidth(w)
+        if old != self.base.AvailableWidth() {
+            const cols = numeric.MaxInt(1, self.Data().Columns())
+            const colWidth = numeric.MaxInt(80, (self.base.AvailableWidth() - 8) / cols)
+            for row in self.Cells().Items() {
+                for e in row.Items() {
+                    e.SetSizeRequest(colWidth, -1)
+                }
+            }
+        }
+    }
+
+    fn FocusCell(self, r i32, c i32) void {
+        if r < 0 || r >= self.Cells().Size() return
+        if c < 0 || c >= self.Cells().At(r).Size() return
+        discard self.Cells().At(r).At(c).GrabFocus()
+    }
+
+    fn OnCellKey(self, r i32, c i32, keyval u32, stateValue u32) bool {
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        if keyval == sit.KeyTab() || keyval == sit.KeyISO_Left_Tab() {
+            const cols = self.Data().Columns()
+            const idx = r * cols + c + (-1 if shift else 1)
+            if idx < 0 return true
+            if idx >= self.Data().Rows().Size() * cols {
+                self.InsertRow(self.Data().Rows().Size())
+                self.FocusCell(self.Data().Rows().Size() - 1, 0)
+                return true
+            }
+            self.FocusCell(idx / cols, idx % cols)
+            return true
+        }
+        if keyval == sit.KeyDown() || (keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter()) && !shift {
+            if r + 1 < self.Data().Rows().Size() {
+                self.FocusCell(r + 1, c)
+            } else {
+                if keyval != sit.KeyDown() {
+                    self.InsertRow(self.Data().Rows().Size())
+                    self.FocusCell(self.Data().Rows().Size() - 1, c)
+                } else {
+                    if !self.base.Editor().IsNull() {
+                        self.base.Editor().FocusAfterObject(self.base)
+                    }
+                }
+            }
+            return true
+        }
+        if keyval == sit.KeyUp() {
+            if r > 0 {
+                self.FocusCell(r - 1, c)
+            } else {
+                if !self.base.Editor().IsNull() {
+                    self.base.Editor().FocusBeforeObject(self.base)
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    fn InsertRow(self, at i32) void {
+        const row = cells.Texts()
+        var i = 0
+        while i < self.Data().Columns() {
+            row.Add("")
+            i += 1
+        }
+        self.Data().Rows().Insert(numeric.ClampInt(at, 0, self.Data().Rows().Size()), row.Clone())
+        self.ShiftShading(at, true, true)
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn InsertColumn(self, at i32) void {
+        for r in self.Data().Rows().Items() {
+            r.Insert(numeric.ClampInt(at, 0, r.Size()), "")
+        }
+        self.Data().Aligns().Insert(numeric.ClampInt(at, 0, self.Data().Aligns().Size()), "")
+        self.ShiftShading(at, false, true)
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn DeleteRow(self, r i32) void {
+        if self.Data().Rows().Size() <= 1 {
+            self.base.EmitRemoveRequested()
+            return
+        }
+        discard self.Data().Rows().RemoveAt(r)
+        self.ShiftShading(r, true, false)
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn DeleteColumn(self, c i32) void {
+        if self.Data().Columns() <= 1 {
+            self.base.EmitRemoveRequested()
+            return
+        }
+        for r in self.Data().Rows().Items() {
+            if c < r.Size() {
+                discard r.RemoveAt(c)
+            }
+        }
+        if c < self.Data().Aligns().Size() {
+            discard self.Data().Aligns().RemoveAt(c)
+        }
+        self.ShiftShading(c, false, false)
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn ShiftShading(self, at i32, rows bool, insert bool) void {
+        const fresh = cells.TextTable()
+        const table = self.Data().Shading()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const p = cells.Split(key, ":", 0)
+            var r = numeric.ParseInt(p.At(0))
+            var c = numeric.ParseInt(p.At(1))
+            var v = r if rows else c
+            if insert && v >= at {
+                v += 1
+            } else {
+                if !insert && v == at {
+                    continue
+                } else {
+                    if !insert && v > at {
+                        v -= 1
+                    }
+                }
+            }
+            if rows {
+                r = v
+            } else {
+                c = v
+            }
+            fresh.Set(format.I32(r) + ":" + format.I32(c), strings.Copy(entry))
+        }
+        self.Data().SetShading(fresh.Clone())
+    }
+
+    fn BuildMenu(self, m sinty.ContextMenu, r i32, c i32) void {
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Insert Row Above"), "", fn() void capture($owner, r) {
+            owner.InsertRow(r)
+        })
+        const owner2 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Insert Row Below"), "", fn() void capture($owner2, r) {
+            owner2.InsertRow(r + 1)
+        })
+        const owner3 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Insert Column Left"), "", fn() void capture($owner3, c) {
+            owner3.InsertColumn(c)
+        })
+        const owner4 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Insert Column Right"), "", fn() void capture($owner4, c) {
+            owner4.InsertColumn(c + 1)
+        })
+        m.AddSeparator()
+        const owner5 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Sort Ascending"), "view-sort-ascending-symbolic", fn() void capture($owner5, c) {
+            owner5.Sort(c, false)
+        })
+        const owner6 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Sort Descending"), "view-sort-descending-symbolic", fn() void capture($owner6, c) {
+            owner6.Sort(c, true)
+        })
+        const align = m.AddSubmenu(i18n.TrIn("singularity-notes", "Align Column"), "format-justify-left-symbolic")
+        const owner7 = self.Clone()
+        align.AddItem(i18n.TrIn("singularity-notes", "Left"), "format-justify-left-symbolic", fn() void capture($owner7, c) {
+            owner7.SetAlign(c, "left")
+        })
+        const owner8 = self.Clone()
+        align.AddItem(i18n.TrIn("singularity-notes", "Center"), "format-justify-center-symbolic", fn() void capture($owner8, c) {
+            owner8.SetAlign(c, "center")
+        })
+        const owner9 = self.Clone()
+        align.AddItem(i18n.TrIn("singularity-notes", "Right"), "format-justify-right-symbolic", fn() void capture($owner9, c) {
+            owner9.SetAlign(c, "right")
+        })
+        const shade = m.AddSubmenu(i18n.TrIn("singularity-notes", "Shading"), "color-select-symbolic")
+        const names = cells.TextsOf([i18n.TrIn("singularity-notes", "Yellow"), i18n.TrIn("singularity-notes", "Green"), i18n.TrIn("singularity-notes", "Blue"), i18n.TrIn("singularity-notes", "Red"), i18n.TrIn("singularity-notes", "Purple"), i18n.TrIn("singularity-notes", "Grey"), i18n.TrIn("singularity-notes", "Orange")])
+        for i in range(0, TableObjectShades().Size(), 1) {
+            const color = TableObjectShades().At(i)
+            const owner10 = self.Clone()
+            const color2 = strings.Copy(color)
+            shade.AddItem(names.At(i), "", fn() void capture($owner10, r, c, $color2) {
+                owner10.SetShade(r, c, color2)
+            })
+        }
+        const owner10 = self.Clone()
+        shade.AddItem(i18n.TrIn("singularity-notes", "Shade the Whole Row"), "", fn() void capture($owner10, r, c) {
+            const color = owner10.Data().Shade(r, c) if owner10.Data().Shade(r, c) != "" else TableObjectShades().At(0)
+            var k = 0
+            while k < owner10.Data().Columns() {
+                owner10.Data().SetShade(r, k, color)
+                k += 1
+            }
+            owner10.Rebuild()
+            owner10.base.EmitChanged()
+        })
+        const owner11 = self.Clone()
+        shade.AddItem(i18n.TrIn("singularity-notes", "No Shading"), "", fn() void capture($owner11, r, c) {
+            owner11.SetShade(r, c, "")
+        })
+        m.AddSeparator()
+        const owner12 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Copy as Spreadsheet Data"), "edit-copy-symbolic", fn() void capture($owner12) {
+            owner12.base.base().GetClipboard().SetText(owner12.Data().ToCsv())
+            owner12.base.EmitStatus(i18n.TrIn("singularity-notes", "Table copied"))
+        })
+        const owner13 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Open in Spreadsheet"), "x-office-spreadsheet-symbolic", fn() void capture($owner13) {
+            owner13.OpenInSpreadsheet()
+        })
+        m.AddSeparator()
+        const owner14 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Delete Row"), "", fn() void capture($owner14, r) {
+            owner14.DeleteRow(r)
+        })
+        const owner15 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Delete Column"), "", fn() void capture($owner15, c) {
+            owner15.DeleteColumn(c)
+        })
+        const owner16 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Delete Table"), "edit-delete-symbolic", fn() void capture($owner16) {
+            owner16.base.EmitRemoveRequested()
+        })
+    }
+
+    fn SetShade(self, r i32, c i32, color String) void {
+        self.Data().SetShade(r, c, color)
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn SetAlign(self, c i32, a String) void {
+        self.Data().Normalize()
+        self.Data().Aligns().Set(c, strings.Copy(a))
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn Sort(self, c i32, descending bool) void {
+        const header = self.Data().Rows().Size() > 1
+        self.Data().SortBy(c, descending, header)
+        self.Rebuild()
+        self.base.EmitChanged()
+    }
+
+    fn OpenInSpreadsheet(self) void {
+        if self.base.Editor().IsNull() || self.base.Editor().NoteId() == "" return
+        const dir = values.JoinPath([self.base.NotesDir(), "attachments", self.base.Editor().NoteId()])
+        const path = values.JoinPath([strings.Copy(dir), "table-" + cells.Substring(values.NewUuid(), 0, 8) + ".csv"])
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakePrivateDirectories(dir)
+            const done = values.WriteFile(path, values.OctetsOfText(self.Data().ToCsv())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't export the table"))
+                return
+            }
+            None: {}
+        }
+        var app Option<gio.AppInfo> = .None
+        const programs = gio.AppInfoGetAllForType("text/csv")
+        for at in range(0, programs.Len(), 1) {
+            const id = programs.At(at, fn(info gio.AppInfo) String { info.GetId() }) else { continue }
+            if id == "dev.sinty.spreadsheet.desktop" || id == "dev.sinty.Spreadsheet.desktop" { app = programs.At(at, fn(info gio.AppInfo) gio.AppInfo { info.Clone() }) }
+        }
+        if app.IsNone() { app = gio.AppInfoGetDefaultForType("text/csv", false) }
+        var failure2 Option<String> = .None
+        match app {
+            Some(info): {
+                var uris = col.NewVec<String>()
+                uris.Push(platform.FileForPath(path).GetUri())
+                match info.LaunchUris(uris, gio.NewAppLaunchContext()) {
+                    Ok(_): {}
+                    Err(problem): { failure2 = .Some(problem.Message) }
+                }
+            }
+            None: { ImageObjectOpenExternal(path, self.base.Window()) }
+        }
+        match failure2 {
+            Some(e): {
+                self.base.EmitStatus(i18n.TrIn("singularity-notes", "No spreadsheet app is available"))
+            }
+            None: {}
+        }
+    }
+
+    fn ToBlock(self) Block {
+        const b = NewBlock(BlockKind.Table)
+        b.SetTable(self.Data().Copy())
+        b.SetAnchor(self.AnchorId())
+        return b
+    }
+
+    fn SearchText(self) String {
+        const sb = cells.NewWriter()
+        for r in self.Data().Rows().Items() {
+            sb.Append(cells.Join(" ", r.Copy()) + "\n")
+        }
+        return sb.Text()
+    }
+}
+
+fn NoTableObject() TableObject { TableObject { base = NoNoteObject() cell = cells.NullCell<tableObjectData>() } }
+
+fn tableObjectFields() tableObjectData {
+
+    tableObjectData {
+        data = NoTableData()
+        anchorId = ""
+        grid = .None
+        cells = cells.Handles<cells.List<sit.Entry>>()
+        rebuilding = false
+        focusRow = 0
+        focusCol = 0
+    }
+}
+
+fn freshTableObject() TableObject {
+    const cell0 = cells.NewCell(tableObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    TableObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .TableObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewTableObject(data TableData) TableObject {
+    const made = freshTableObject()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetEditor(NoteObjectBuilding())
+    made.base.base().AddCssClass("notes-object")
+    made.base.base().SetMarginTop(4)
+    made.base.base().SetMarginBottom(4)
+    made.SetData(data.Clone())
+    data.Normalize()
+    made.base.base().AddCssClass("notes-table-object")
+    made.SetGrid(sit.NewGrid())
+    made.Grid().AddCssClass("notes-table")
+    made.Grid().SetColumnHomogeneous(false)
+    made.base.base().Append(made.Grid())
+    made.base.base().SetHalign(sit.Align.Start)
+    made.Rebuild()
+    made
+}
+
+@threadlocal
+var tableObjectShadesKept cells.List<String> = cells.TextsOf(["#fff3bf", "#d3f9d8", "#d0ebff", "#ffe3e3", "#f3d9fa", "#e9ecef", "#ffd8a8"])
+
+fn TableObjectShades() cells.List<String> { tableObjectShadesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn TableObjectEmpty(rows i32, cols i32) TableData {
+    const t = NewTableData()
+    for r in range(0, rows, 1) {
+        const row = cells.Texts()
+        for c in range(0, cols, 1) {
+            row.Add("")
+        }
+        t.Rows().Add(row.Clone())
+    }
+    t.Normalize()
+    return t
+}

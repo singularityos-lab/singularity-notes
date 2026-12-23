@@ -1,0 +1,1125 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.text as strings
+
+struct menuHookData {
+    open Opener
+}
+
+struct MenuHook implements cells.Handle<MenuHook> {
+    cell cells.Cell<menuHookData>
+
+    fn Clone(self) MenuHook { MenuHook { cell = self.cell.Clone() } }
+
+    fn Same(self, other MenuHook) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Open(self) Opener { cells.Read(self.cell, fn(data menuHookData) Opener { data.open.Clone() }) }
+
+    fn SetOpen(self, value Opener) void { self.cell.Edit(fn(&data menuHookData) void capture(value) { data.open = value.Clone() }) }
+}
+
+fn NoMenuHook() MenuHook { MenuHook { cell = cells.NullCell<menuHookData>() } }
+
+fn menuHookFields() menuHookData {
+
+    menuHookData {
+        open = NoOpener()
+    }
+}
+
+fn freshMenuHook() MenuHook {
+
+    MenuHook { cell = cells.NewCell(menuHookFields()) }
+}
+
+fn NewMenuHook(open Opener) MenuHook {
+    const made = freshMenuHook()
+    made.SetOpen(open.Clone())
+    made
+}
+
+struct buildData {
+    run fn(sinty.ContextMenu) void
+}
+
+struct Build implements cells.Handle<Build> {
+    cell cells.Cell<buildData>
+
+    fn Clone(self) Build { Build { cell = self.cell.Clone() } }
+
+    fn Same(self, other Build) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data buildData) void capture(menu) { runBuild(data.run, menu) }) }
+}
+
+fn NoBuild() Build { Build { cell = cells.NullCell<buildData>() } }
+
+fn NewBuild($run fn(sinty.ContextMenu) void) Build { Build { cell = cells.NewCell<buildData>(buildData { run = run }) } }
+
+fn runBuild(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
+
+struct openerData {
+    run fn(sit.WidgetRef, f64, f64) void
+}
+
+struct Opener implements cells.Handle<Opener> {
+    cell cells.Cell<openerData>
+
+    fn Clone(self) Opener { Opener { cell = self.cell.Clone() } }
+
+    fn Same(self, other Opener) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, w sit.WidgetRef, x f64, y f64) void { self.cell.With(fn(data openerData) void capture(w, x, y) { runOpener(data.run, w, x, y) }) }
+}
+
+fn NoOpener() Opener { Opener { cell = cells.NullCell<openerData>() } }
+
+fn NewOpener($run fn(sit.WidgetRef, f64, f64) void) Opener { Opener { cell = cells.NewCell<openerData>(openerData { run = run }) } }
+
+fn runOpener(call fn(sit.WidgetRef, f64, f64) void, w sit.WidgetRef, x f64, y f64) void { call(w, x, y) }
+
+struct menusData {
+    made bool
+}
+
+struct Menus implements cells.Handle<Menus> {
+    cell cells.Cell<menusData>
+
+    fn Clone(self) Menus { Menus { cell = self.cell.Clone() } }
+
+    fn Same(self, other Menus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMenus() Menus { Menus { cell = cells.NullCell<menusData>() } }
+
+fn menusFields() menusData {
+
+    menusData {
+        made = true
+    }
+}
+
+fn freshMenus() Menus {
+
+    Menus { cell = cells.NewCell(menusFields()) }
+}
+
+fn NewMenus() Menus {
+    const made = freshMenus()
+    made
+}
+
+struct menuHook {
+    widget sit.WidgetId
+    open Opener
+}
+
+@threadlocal
+var menuHooks cells.List<menuHook> = cells.NewList<menuHook>(fn(value menuHook) menuHook { menuHook { widget = value.widget open = value.open.Clone() } }, fn(left menuHook, right menuHook) bool { sameWidget(left.widget, right.widget) })
+
+fn heldMenuHooks() cells.List<menuHook> { menuHooks.With(fn(value cells.List<menuHook>) cells.List<menuHook> { value.Clone() }) }
+
+fn MenusRegister(w sit.WidgetRef, open Opener) void {
+    forgetMenuHook(w.Id())
+    heldMenuHooks().Add(menuHook { widget = w.Id() open = open.Clone() })
+    const id = w.Id()
+    discard w.OnDestroy(fn() void capture(id) { forgetMenuHook(id) })
+}
+
+fn forgetMenuHook(id sit.WidgetId) void {
+    const hooks = heldMenuHooks()
+    for at in range(hooks.Size() - 1, -1, -1) {
+        if sameWidget(hooks.At(at).widget, id) { discard hooks.RemoveAt(at) }
+    }
+}
+
+fn menuHookOf(id sit.WidgetId) Opener {
+    for hook in heldMenuHooks().Items() {
+        if sameWidget(hook.widget, id) return hook.open.Clone()
+    }
+    NoOpener()
+}
+
+fn MenusOpenAt(viewValue sit.WidgetRef, x f64, y f64) bool {
+    var at = viewValue.Pick(x, y, sit.PickFlagsDefault())
+    while true {
+        const w = at else { return false }
+        if sameWidget(w.Id(), viewValue.Id()) return false
+        const hook = menuHookOf(w.Id())
+        if !hook.IsNull() {
+            match viewValue.ComputePoint(w, x, y) {
+                Some(place): {
+                    hook.Call(w, place[0], place[1])
+                    return true
+                }
+                None: {}
+            }
+        }
+        at = w.GetParent()
+    }
+    false
+}
+
+fn textViewAbove(widget sit.WidgetRef) Option<sit.WidgetRef> {
+    if widget.AsTextView().IsSome() return .None
+    var at = widget.GetParent()
+    while true {
+        const parent = at else { return .None }
+        if parent.AsTextView().IsSome() return .Some(parent)
+        at = parent.GetParent()
+    }
+    .None
+}
+
+fn MenusPopup(parent sit.WidgetRef, x f64, y f64, build Build) void {
+    var host = parent
+    var hx = x
+    var hy = y
+    match textViewAbove(parent) {
+        Some(above): {
+            match parent.ComputePoint(above, x, y) {
+                Some(place): {
+                    host = above
+                    hx = place[0]
+                    hy = place[1]
+                }
+                None: {}
+            }
+        }
+        None: {}
+    }
+    const menu = sinty.NewContextMenu(host)
+    build.Call(menu)
+    const rect = sit.Rectangle { X = values.IntOfF64(hx) Y = values.IntOfF64(hy) Width = 1 Height = 1 }
+    menu.Popover.SetPointingTo(.Some(rect))
+    discard menu.Popover.OnClosed(fn() void capture(menu) {
+        discard sit.AddIdle(200, fn() bool capture(menu) {
+            if !menu.Popover.GetParent().IsNone() {
+                menu.Popover.Unparent()
+            }
+            return false
+        })
+    })
+    menu.Popup()
+}
+
+fn MenusOnSecondary(w sit.WidgetRef, build Build) void {
+    const click = sit.NewGestureClick()
+    click.SetButton(3)
+    const build2 = build.Clone()
+    discard click.OnPressed(fn(n i32, x f64, y f64) void capture(click, w, $build2) {
+        discard click.SetState(sit.EventSequenceState.Claimed)
+        MenusPopup(w, x, y, build2)
+    })
+    w.AddController(click)
+    const build3 = build.Clone()
+    MenusRegister(w, NewOpener(fn(target sit.WidgetRef, x f64, y f64) void capture($build3) {
+        MenusPopup(target, x, y, build3)
+    }))
+}
+
+fn MenusRouteSecondary(viewValue sit.WidgetRef) void {
+    const click = sit.NewGestureClick()
+    click.SetButton(3)
+    click.SetPropagationPhase(sit.PropagationPhase.Capture)
+    discard click.OnPressed(fn(n i32, x f64, y f64) void capture(viewValue, click) {
+        if MenusOpenAt(viewValue, x, y) {
+            discard click.SetState(sit.EventSequenceState.Claimed)
+        }
+    })
+    viewValue.AddController(click)
+}
+
+struct noteObjectData {
+    editor weakRichEditor
+    availableWidth i32
+    changedEvent cells.Signal<bool>
+    statusEvent cells.Signal<String>
+    removeRequestedEvent cells.Signal<bool>
+}
+
+enum noteObjectSort {
+    Plain
+    RuleObject(cells.Cell<ruleObjectData>)
+    ImageObject(cells.Cell<imageObjectData>)
+    EquationObject(equationObjectCells)
+    FileObject(cells.Cell<fileObjectData>)
+    TableObject(cells.Cell<tableObjectData>)
+    InkObject(cells.Cell<inkObjectData>)
+    RecordingObject(cells.Cell<recordingObjectData>)
+}
+
+struct equationObjectCells {
+    cell0 cells.Cell<imageObjectData>
+    cell1 cells.Cell<equationObjectData>
+
+    fn Clone(self) equationObjectCells { equationObjectCells { cell0 = self.cell0.Clone() cell1 = self.cell1.Clone() } }
+}
+
+methods noteObjectSort {
+    fn Clone(self) noteObjectSort {
+        match self {
+            Plain: .Plain
+            RuleObject(held): .RuleObject(held.Clone())
+            ImageObject(held): .ImageObject(held.Clone())
+            EquationObject(held): .EquationObject(held.Clone())
+            FileObject(held): .FileObject(held.Clone())
+            TableObject(held): .TableObject(held.Clone())
+            InkObject(held): .InkObject(held.Clone())
+            RecordingObject(held): .RecordingObject(held.Clone())
+        }
+    }
+
+    fn asRuleObject(self, node NoteObject) RuleObject {
+        match self {
+            RuleObject(held): RuleObject { base = node.Clone() cell = held.Clone() }
+            _: NoRuleObject()
+        }
+    }
+
+    fn isRuleObject(self) bool {
+        match self {
+            RuleObject(_held): true
+            _: false
+        }
+    }
+
+    fn asImageObject(self, node NoteObject) ImageObject {
+        match self {
+            ImageObject(held): ImageObject { base = node.Clone() cell = held.Clone() }
+            EquationObject(held): ImageObject { base = node.Clone() cell = held.cell0.Clone() }
+            _: NoImageObject()
+        }
+    }
+
+    fn isImageObject(self) bool {
+        match self {
+            ImageObject(_held): true
+            EquationObject(_held): true
+            _: false
+        }
+    }
+
+    fn asEquationObject(self, node NoteObject) EquationObject {
+        match self {
+            EquationObject(held): EquationObject { base = ImageObject { base = node.Clone() cell = held.cell0.Clone() } cell = held.cell1.Clone() }
+            _: NoEquationObject()
+        }
+    }
+
+    fn isEquationObject(self) bool {
+        match self {
+            EquationObject(_held): true
+            _: false
+        }
+    }
+
+    fn asFileObject(self, node NoteObject) FileObject {
+        match self {
+            FileObject(held): FileObject { base = node.Clone() cell = held.Clone() }
+            _: NoFileObject()
+        }
+    }
+
+    fn isFileObject(self) bool {
+        match self {
+            FileObject(_held): true
+            _: false
+        }
+    }
+
+    fn asTableObject(self, node NoteObject) TableObject {
+        match self {
+            TableObject(held): TableObject { base = node.Clone() cell = held.Clone() }
+            _: NoTableObject()
+        }
+    }
+
+    fn isTableObject(self) bool {
+        match self {
+            TableObject(_held): true
+            _: false
+        }
+    }
+
+    fn asInkObject(self, node NoteObject) InkObject {
+        match self {
+            InkObject(held): InkObject { base = node.Clone() cell = held.Clone() }
+            _: NoInkObject()
+        }
+    }
+
+    fn isInkObject(self) bool {
+        match self {
+            InkObject(_held): true
+            _: false
+        }
+    }
+
+    fn asRecordingObject(self, node NoteObject) RecordingObject {
+        match self {
+            RecordingObject(held): RecordingObject { base = node.Clone() cell = held.Clone() }
+            _: NoRecordingObject()
+        }
+    }
+
+    fn isRecordingObject(self) bool {
+        match self {
+            RecordingObject(_held): true
+            _: false
+        }
+    }
+}
+
+struct NoteObject implements cells.Handle<NoteObject> {
+    native Option<sit.Box>
+    cell cells.Cell<noteObjectData>
+    sort noteObjectSort
+
+    fn Clone(self) NoteObject { NoteObject { native = self.native cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other NoteObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Editor(self) RichEditor { cells.Read(self.cell, fn(data noteObjectData) RichEditor { data.editor.Get() }) }
+
+    fn SetEditor(self, value RichEditor) void { self.cell.Edit(fn(&data noteObjectData) void capture(value) { data.editor = value.Weak() }) }
+
+    fn AvailableWidth(self) i32 { cells.Read(self.cell, fn(data noteObjectData) i32 { data.availableWidth }) }
+
+    fn SetAvailableWidth(self, value i32) void { self.cell.Edit(fn(&data noteObjectData) void capture(value) { data.availableWidth = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, message String) void { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(message) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn OnRemoveRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.removeRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitRemoveRequested(self) void { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.removeRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetRemoveRequested(self, id u64) void { cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.removeRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data noteObjectData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data noteObjectData) cells.Signal<bool> { data.removeRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn ToBlock(self) Block {
+        if self.IsRecordingObject() return self.AsRecordingObject().ToBlock()
+        if self.IsInkObject() return self.AsInkObject().ToBlock()
+        if self.IsTableObject() return self.AsTableObject().ToBlock()
+        if self.IsFileObject() return self.AsFileObject().ToBlock()
+        if self.IsEquationObject() return self.AsEquationObject().ToBlock()
+        if self.IsImageObject() return self.AsImageObject().ownToBlock()
+        if self.IsRuleObject() return self.AsRuleObject().ToBlock()
+        panic("abstract")
+    }
+
+    fn ApplyAvailableWidth(self, w i32) void {
+        if self.IsInkObject() {
+            self.AsInkObject().SetAvailableWidth(w)
+            return
+        }
+        if self.IsTableObject() {
+            self.AsTableObject().SetAvailableWidth(w)
+            return
+        }
+        if self.IsEquationObject() {
+            self.AsImageObject().SetAvailableWidth(w)
+            return
+        }
+        if self.IsImageObject() {
+            self.AsImageObject().SetAvailableWidth(w)
+            return
+        }
+        if self.IsRuleObject() {
+            self.AsRuleObject().SetAvailableWidth(w)
+            return
+        }
+        self.ownApplyAvailableWidth(w)
+    }
+
+    fn ownApplyAvailableWidth(self, w i32) void {
+        self.SetAvailableWidth(numeric.MaxInt(120, w))
+    }
+
+    fn SearchText(self) String {
+        if self.IsRecordingObject() return self.AsRecordingObject().SearchText()
+        if self.IsTableObject() return self.AsTableObject().SearchText()
+        if self.IsFileObject() return self.AsFileObject().SearchText()
+        if self.IsEquationObject() return self.AsImageObject().SearchText()
+        if self.IsImageObject() return self.AsImageObject().SearchText()
+        self.ownSearchText()
+    }
+
+    fn ownSearchText(self) String {
+        return ""
+    }
+
+    fn NotesDir(self) String {
+        return self.Editor().NotesDir() if !self.Editor().IsNull() else ""
+    }
+
+    fn Resolve(self, path String) String {
+        if strings.StartsWith(path, "/") return strings.Copy(path)
+        if strings.StartsWith(path, "file://") return cells.Or(platform.FileForUri(path).GetPath(), path)
+        return values.JoinPath([self.NotesDir(), cells.Or(platform.UriUnescape(path, ""), path)])
+    }
+
+    fn Window(self) Option<sit.Window> {
+        return windowOf(self.base())
+    }
+
+    fn AsRuleObject(self) RuleObject { self.sort.asRuleObject(self) }
+
+    fn IsRuleObject(self) bool { self.sort.isRuleObject() }
+
+    fn AsImageObject(self) ImageObject { self.sort.asImageObject(self) }
+
+    fn IsImageObject(self) bool { self.sort.isImageObject() }
+
+    fn AsEquationObject(self) EquationObject { self.sort.asEquationObject(self) }
+
+    fn IsEquationObject(self) bool { self.sort.isEquationObject() }
+
+    fn AsFileObject(self) FileObject { self.sort.asFileObject(self) }
+
+    fn IsFileObject(self) bool { self.sort.isFileObject() }
+
+    fn AsTableObject(self) TableObject { self.sort.asTableObject(self) }
+
+    fn IsTableObject(self) bool { self.sort.isTableObject() }
+
+    fn AsInkObject(self) InkObject { self.sort.asInkObject(self) }
+
+    fn IsInkObject(self) bool { self.sort.isInkObject() }
+
+    fn AsRecordingObject(self) RecordingObject { self.sort.asRecordingObject(self) }
+
+    fn IsRecordingObject(self) bool { self.sort.isRecordingObject() }
+}
+
+fn NoNoteObject() NoteObject { NoteObject { native = .None cell = cells.NullCell<noteObjectData>() sort = .Plain } }
+
+fn noteObjectFields() noteObjectData {
+
+    noteObjectData {
+        editor = NoRichEditor().Weak()
+        availableWidth = 600
+        changedEvent = cells.NewSignal<bool>()
+        statusEvent = cells.NewSignal<String>()
+        removeRequestedEvent = cells.NewSignal<bool>()
+    }
+}
+
+@threadlocal
+var noteObjectBuildingKept RichEditor = NoRichEditor()
+
+fn NoteObjectBuilding() RichEditor { noteObjectBuildingKept.With(fn(value RichEditor) RichEditor { value.Clone() }) }
+
+fn SetNoteObjectBuilding(fresh RichEditor) void {
+    noteObjectBuildingKept.Edit(fn(&value RichEditor) void capture(fresh) { value = fresh.Clone() })
+}
+
+struct ruleObjectData {
+    made bool
+}
+
+struct RuleObject implements cells.Handle<RuleObject> {
+    base NoteObject
+    cell cells.Cell<ruleObjectData>
+
+    fn Clone(self) RuleObject { RuleObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other RuleObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SetAvailableWidth(self, w i32) void {
+        self.base.ownApplyAvailableWidth(w)
+        self.base.base().SetSizeRequest(self.base.AvailableWidth(), -1)
+    }
+
+    fn ToBlock(self) Block {
+        return NewBlock(BlockKind.Rule)
+    }
+}
+
+fn NoRuleObject() RuleObject { RuleObject { base = NoNoteObject() cell = cells.NullCell<ruleObjectData>() } }
+
+fn ruleObjectFields() ruleObjectData {
+
+    ruleObjectData {
+        made = true
+    }
+}
+
+fn freshRuleObject() RuleObject {
+    const cell0 = cells.NewCell(ruleObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    RuleObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .RuleObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewRuleObject() RuleObject {
+    const made = freshRuleObject()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetEditor(NoteObjectBuilding())
+    made.base.base().AddCssClass("notes-object")
+    made.base.base().SetMarginTop(4)
+    made.base.base().SetMarginBottom(4)
+    const sep = sit.NewSeparator(sit.Orientation.Horizontal)
+    sep.SetMarginTop(8)
+    sep.SetMarginBottom(8)
+    made.base.base().Append(sep)
+    const owner2 = made.Clone()
+    MenusOnSecondary(made.base.base().AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner2) {
+        const owner = owner2.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Remove Line"), "edit-delete-symbolic", fn() void capture($owner) {
+            owner.base.EmitRemoveRequested()
+        })
+    }))
+    made
+}
+
+struct imageObjectData {
+    block Block
+    picture Option<sit.Picture>
+    overlay Option<sit.Overlay>
+    naturalW i32
+    naturalH i32
+    dragStartW i32
+    ocrText String
+}
+
+struct ImageObject implements cells.Handle<ImageObject> {
+    base NoteObject
+    cell cells.Cell<imageObjectData>
+
+    fn Clone(self) ImageObject { ImageObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ImageObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Block(self) Block { cells.Read(self.cell, fn(data imageObjectData) Block { data.block.Clone() }) }
+
+    fn SetBlock(self, value Block) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.block = value.Clone() }) }
+
+    fn Picture(self) sit.Picture { cells.Read(self.cell, fn(data imageObjectData) sit.Picture { values.Must(data.picture) }) }
+
+    fn SetPicture(self, value sit.Picture) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.picture = .Some(value) }) }
+
+    fn Overlay(self) sit.Overlay { cells.Read(self.cell, fn(data imageObjectData) sit.Overlay { values.Must(data.overlay) }) }
+
+    fn SetOverlay(self, value sit.Overlay) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.overlay = .Some(value) }) }
+
+    fn NaturalW(self) i32 { cells.Read(self.cell, fn(data imageObjectData) i32 { data.naturalW }) }
+
+    fn SetNaturalW(self, value i32) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.naturalW = value }) }
+
+    fn NaturalH(self) i32 { cells.Read(self.cell, fn(data imageObjectData) i32 { data.naturalH }) }
+
+    fn SetNaturalH(self, value i32) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.naturalH = value }) }
+
+    fn DragStartW(self) i32 { cells.Read(self.cell, fn(data imageObjectData) i32 { data.dragStartW }) }
+
+    fn SetDragStartW(self, value i32) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.dragStartW = value }) }
+
+    fn OcrText(self) String { cells.Read(self.cell, fn(data imageObjectData) String { strings.Copy(data.ocrText) }) }
+
+    fn SetOcrText(self, value String) void { self.cell.Edit(fn(&data imageObjectData) void capture(value) { data.ocrText = strings.Copy(value) }) }
+
+    fn LoadFile(self) void {
+        const file = self.base.Resolve(self.Block().Image())
+        if values.FileExists(file) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = appcore.ReadTexture(file) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const texture = got
+                self.Picture().SetPaintable(texture)
+                self.SetNaturalW(texture.GetWidth())
+                self.SetNaturalH(texture.GetHeight())
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.Picture().SetFilename(file)
+                    const p = values.Must(self.Picture().GetPaintable())
+                    self.SetNaturalW(p.GetIntrinsicWidth() if !p.IsNull() else 0)
+                    self.SetNaturalH(p.GetIntrinsicHeight() if !p.IsNull() else 0)
+                }
+                None: {}
+            }
+        }
+        const cached = OcrIndexCachedText(file)
+        if !cached.IsNone() {
+            self.SetOcrText(cells.OrEmpty(cached))
+        }
+        self.ApplySize()
+    }
+
+    fn CurrentWidth(self) i32 {
+        if self.Block().Width() > 0 return numeric.MinInt(self.Block().Width(), self.base.AvailableWidth())
+        var w = self.NaturalW() if self.NaturalW() > 0 else 360
+        if self.Block().Kind() == BlockKind.Equation {
+            w = self.NaturalW() / 2 if self.NaturalW() > 0 else 200
+        }
+        return numeric.MinInt(w, numeric.MinInt(self.base.AvailableWidth(), 640))
+    }
+
+    fn ApplySize(self) void {
+        const w = self.CurrentWidth()
+        const h = values.IntOfF64(f64.From(self.NaturalH()) * f64.From(w) / f64.From(self.NaturalW())) if self.NaturalW() > 0 else 60
+        self.Picture().SetSizeRequest(w, h)
+        self.Overlay().SetSizeRequest(w, h)
+        self.Overlay().SetHalign(sit.Align.Start)
+    }
+
+    fn SetAvailableWidth(self, w i32) void {
+        self.base.ownApplyAvailableWidth(w)
+        self.ApplySize()
+    }
+
+    fn ToBlock(self) Block {
+        if self.base.IsEquationObject() return self.base.AsEquationObject().ToBlock()
+        self.ownToBlock()
+    }
+
+    fn ownToBlock(self) Block {
+        const b = RichTextImageBlock(self.Block().Alt(), self.Block().Image(), self.Block().Width())
+        b.SetAnchor(self.Block().Anchor())
+        return b
+    }
+
+    fn SearchText(self) String {
+        return self.OcrText()
+    }
+
+    fn BuildMenu(self, m sinty.ContextMenu) void {
+        if self.base.IsEquationObject() {
+            self.base.AsEquationObject().BuildMenu(m)
+            return
+        }
+        self.ownBuildMenu(m)
+    }
+
+    fn ownBuildMenu(self, m sinty.ContextMenu) void {
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Copy Text from Picture"), "edit-copy-symbolic", fn() void capture($owner) {
+            owner.Recognize(false)
+        })
+        const owner2 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Insert Text from Picture"), "insert-text-symbolic", fn() void capture($owner2) {
+            owner2.Recognize(true)
+        })
+        m.AddSeparator()
+        const owner3 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Rotate Left"), "object-rotate-left-symbolic", fn() void capture($owner3) {
+            owner3.Rotate(false)
+        })
+        const owner4 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Rotate Right"), "object-rotate-right-symbolic", fn() void capture($owner4) {
+            owner4.Rotate(true)
+        })
+        if self.Block().Width() > 0 {
+            const owner5 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Original Size"), "zoom-original-symbolic", fn() void capture($owner5) {
+                owner5.Block().SetWidth(0)
+                owner5.ApplySize()
+                owner5.base.EmitChanged()
+            })
+        }
+        const owner5 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Alt Text…"), "document-edit-symbolic", fn() void capture($owner5) {
+            owner5.EditAlt()
+        })
+        m.AddSeparator()
+        const owner6 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Open"), "document-open-symbolic", fn() void capture($owner6) {
+            ImageObjectOpenExternal(owner6.base.Resolve(owner6.Block().Image()), owner6.base.Window())
+        })
+        const owner7 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Remove Picture"), "edit-delete-symbolic", fn() void capture($owner7) {
+            owner7.base.EmitRemoveRequested()
+        })
+    }
+
+    fn Recognize(self, insert bool) void {
+        const file = self.base.Resolve(self.Block().Image())
+        self.base.EmitStatus(i18n.TrIn("singularity-notes", "Reading the text in the picture…"))
+        const file2 = strings.Copy(file)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($file2, $owner, insert) {
+            const outcome = OcrIndexGetDefault().Recognize(file2)
+            const text = cells.CopyOption(outcome)
+            if text.IsNone() {
+                owner.base.EmitStatus(OcrIndexGetDefault().LastError())
+                return
+            }
+            owner.SetOcrText(cells.OrEmpty(text))
+            if cells.Strip(cells.OrEmpty(text)) == "" {
+                owner.base.EmitStatus(i18n.TrIn("singularity-notes", "No text was found in the picture"))
+                return
+            }
+            if insert && !owner.base.Editor().IsNull() {
+                owner.base.Editor().InsertTextAfterObject(owner.base, cells.Strip(cells.OrEmpty(text)))
+            } else {
+                owner.base.base().GetClipboard().SetText(cells.Strip(cells.OrEmpty(text)))
+                owner.base.EmitStatus(i18n.TrIn("singularity-notes", "Text copied"))
+            }
+        })
+    }
+
+    fn Rotate(self, clockwise bool) void {
+        const file = self.base.Resolve(self.Block().Image())
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = drawing.OpenPicture(file) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const pix = got.Clone()
+            const rotated = quarterTurned(pix, clockwise)
+            const dir = values.DirectoryName(file)
+            const name = values.BaseName(file)
+            const dot = values.LastIndexOf(name, ".", 0)
+            var stem = cells.Substring(name, 0, dot) if dot > 0 else strings.Copy(name)
+            if strings.Contains(stem, "-r") {
+                stem = cells.Substring(stem, 0, values.LastIndexOf(stem, "-r", 0))
+            }
+            const target = values.JoinPath([strings.Copy(dir), stem + "-r" + cells.Substring(values.NewUuid(), 0, 6) + ".png"])
+            if !rotated.WritePng(target) {
+                failure = .Some(values.NewFault("GdkPixbuf.PixbufError.FAILED", "Failed to write " + target))
+                break
+            }
+            self.Block().SetImage(values.JoinPath([values.DirectoryName(self.Block().Image()), values.BaseName(target)]))
+            if self.Block().Width() > 0 && self.NaturalW() > 0 {
+                self.Block().SetWidth(values.IntOfF64(f64.From(self.Block().Width()) * f64.From(self.NaturalH()) / f64.From(self.NaturalW())))
+            }
+            self.LoadFile()
+            self.base.EmitChanged()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.EmitStatus(i18n.TrIn("singularity-notes", "The picture could not be rotated"))
+            }
+            None: {}
+        }
+    }
+
+    fn EditAlt(self) void {
+        const app = runningApplication()
+        const dialog = sinty.NewApplicationConfirmDialog(app, i18n.TrIn("singularity-notes", "Alt Text"), "insert-image", i18n.TrIn("singularity-notes", "Describe the picture for people who cannot see it."), i18n.TrIn("singularity-notes", "Save"), sinty.ConfirmActionStyle.Suggested)
+        setTransientFor(dialog.Dialog.Window, self.base.Window())
+        const entry = sit.NewEntry()
+        entry.SetText(self.Block().Alt())
+        dialog.CustomArea().Append(entry)
+        discard entry.OnActivate(fn() void capture(dialog) {
+            discard sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+        })
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, entry, dialog) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                owner.Block().SetAlt(cells.Strip(entry.GetText()))
+                owner.Picture().SetAlternativeText(owner.Block().Alt())
+                owner.base.EmitChanged()
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+}
+
+fn quarterTurned(picture drawing.Picture, clockwise bool) drawing.Picture {
+    const w = picture.Width()
+    const h = picture.Height()
+    const turned = drawing.NewPicture(h, w)
+    const source = picture.Load()
+    const target = turned.Load()
+    for y in range(0, h, 1) {
+        for x in range(0, w, 1) {
+            const value = source.At(x, y)
+            if clockwise { target.Set(h - 1 - y, x, value) } else { target.Set(y, w - 1 - x, value) }
+        }
+    }
+    turned.Store(target)
+    turned
+}
+
+fn NoImageObject() ImageObject { ImageObject { base = NoNoteObject() cell = cells.NullCell<imageObjectData>() } }
+
+fn imageObjectFields() imageObjectData {
+
+    imageObjectData {
+        block = NoBlock()
+        picture = .None
+        overlay = .None
+        naturalW = 0
+        naturalH = 0
+        dragStartW = 0
+        ocrText = ""
+    }
+}
+
+fn freshImageObject() ImageObject {
+    const cell0 = cells.NewCell(imageObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ImageObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .ImageObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewImageObject(block Block) ImageObject {
+    const made = freshImageObject()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetEditor(NoteObjectBuilding())
+    made.base.base().AddCssClass("notes-object")
+    made.base.base().SetMarginTop(4)
+    made.base.base().SetMarginBottom(4)
+    made.SetBlock(block.Clone())
+    made.base.base().AddCssClass("notes-image-object")
+    made.SetOverlay(sit.NewOverlay())
+    made.SetPicture(sit.NewPicture())
+    made.Picture().SetCanShrink(true)
+    made.Picture().SetContentFit(sit.ContentFit.Contain)
+    made.Picture().AddCssClass("notes-image")
+    made.Picture().SetAlternativeText(block.Alt())
+    made.Overlay().SetChild(made.Picture())
+    const handle = sit.NewBox(sit.Orientation.Horizontal, 0)
+    handle.AddCssClass("notes-resize-handle")
+    handle.SetSizeRequest(14, 14)
+    handle.SetHalign(sit.Align.End)
+    handle.SetValign(sit.Align.End)
+    handle.SetCursorFromName("se-resize")
+    handle.SetTooltipText(i18n.TrIn("singularity-notes", "Drag to resize"))
+    const drag = sit.NewGestureDrag()
+    const owner = made.Clone()
+    discard drag.OnDragBegin(fn(valueValue f64, valueValue2 f64) void capture($owner) {
+        owner.SetDragStartW(owner.CurrentWidth())
+    })
+    const block2 = block.Clone()
+    const owner2 = made.Clone()
+    discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($block2, $owner2) {
+        block2.SetWidth(values.IntOfF64(numeric.Clamp(f64.From(owner2.DragStartW()) + dx, 48.0, f64.From(owner2.base.AvailableWidth()))))
+        owner2.ApplySize()
+    })
+    const owner3 = made.Clone()
+    discard drag.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner3) {
+        owner3.base.EmitChanged()
+    })
+    handle.AddController(drag)
+    made.Overlay().AddOverlay(handle)
+    made.base.base().Append(made.Overlay())
+    made.LoadFile()
+    const owner4 = made.Clone()
+    MenusOnSecondary(made.Picture().AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($owner4) {
+        owner4.BuildMenu(m)
+    }))
+    made
+}
+
+fn ImageObjectOpenExternal(path String, parent Option<sit.Window>) void {
+    launchFile(path, parent)
+}
+
+struct fileObjectData {
+    block Block
+    nameLabel Option<sit.Label>
+}
+
+struct FileObject implements cells.Handle<FileObject> {
+    base NoteObject
+    cell cells.Cell<fileObjectData>
+
+    fn Clone(self) FileObject { FileObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other FileObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Block(self) Block { cells.Read(self.cell, fn(data fileObjectData) Block { data.block.Clone() }) }
+
+    fn SetBlock(self, value Block) void { self.cell.Edit(fn(&data fileObjectData) void capture(value) { data.block = value.Clone() }) }
+
+    fn NameLabel(self) sit.Label { cells.Read(self.cell, fn(data fileObjectData) sit.Label { values.Must(data.nameLabel) }) }
+
+    fn SetNameLabel(self, value sit.Label) void { self.cell.Edit(fn(&data fileObjectData) void capture(value) { data.nameLabel = .Some(value) }) }
+
+    fn SaveCopy(self, path String) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetInitialName(values.BaseName(path))
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        fibers.Start(fn() void capture(dialog, $owner, $path2) {
+            const target = appcore.ChooseSave(owner.base.Window(), dialog) else { return }
+            discard platform.CopyFile(platform.FileForPath(path2), target, 1)
+        })
+    }
+
+    fn ToBlock(self) Block {
+        const b = NewBlock(self.Block().Kind())
+        b.SetAlt(self.Block().Alt())
+        b.SetImage(self.Block().Image())
+        b.SetAnchor(self.Block().Anchor())
+        return b
+    }
+
+    fn SearchText(self) String {
+        return self.Block().Alt()
+    }
+}
+
+fn NoFileObject() FileObject { FileObject { base = NoNoteObject() cell = cells.NullCell<fileObjectData>() } }
+
+fn fileObjectFields() fileObjectData {
+
+    fileObjectData {
+        block = NoBlock()
+        nameLabel = .None
+    }
+}
+
+fn freshFileObject() FileObject {
+    const cell0 = cells.NewCell(fileObjectFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    FileObject { base = NoteObject { native = .Some(base) cell = cells.NewCell(noteObjectFields()) sort = .FileObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewFileObject(block Block) FileObject {
+    const made = freshFileObject()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetEditor(NoteObjectBuilding())
+    made.base.base().AddCssClass("notes-object")
+    made.base.base().SetMarginTop(4)
+    made.base.base().SetMarginBottom(4)
+    made.SetBlock(block.Clone())
+    made.base.base().AddCssClass("notes-file-object")
+    const row = sit.NewBox(sit.Orientation.Horizontal, 10)
+    row.AddCssClass("notes-file")
+    const path = made.base.Resolve(block.Image())
+    const typeValue = platform.GuessContentType(path, values.NoOctets())
+    const icon = sit.NewImageFromGicon(gio.ContentTypeGetIcon(typeValue))
+    icon.SetPixelSize(32)
+    row.Append(icon)
+    const labels = sit.NewBox(sit.Orientation.Vertical, 0)
+    labels.SetValign(sit.Align.Center)
+    made.SetNameLabel(sit.NewLabel(block.Alt() if block.Alt() != "" else values.BaseName(path)))
+    made.NameLabel().SetXalign(0)
+    made.NameLabel().SetEllipsize(sit.EllipsizeMode.Middle)
+    made.NameLabel().AddCssClass("notes-file-name")
+    labels.Append(made.NameLabel())
+    var detail = sit.ContentTypeGetDescription(typeValue)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.QueryInfo(platform.FileForPath(path), true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const info = got.Clone()
+        detail = detail + ", " + gio.FormatSize(values.UlongOfI64(info.GetSize()))
+        break
+    }
+    match failure {
+        Some(e): {
+            detail = i18n.TrIn("singularity-notes", "File not found")
+        }
+        None: {}
+    }
+    const sub = sit.NewLabel(detail)
+    sub.SetXalign(0)
+    sub.AddCssClass("dim-label")
+    sub.AddCssClass("caption")
+    labels.Append(sub)
+    row.Append(labels)
+    const click = sit.NewGestureClick()
+    const path2 = strings.Copy(path)
+    const owner = made.Clone()
+    discard click.OnPressed(fn(n i32, valueValue f64, valueValue2 f64) void capture($path2, $owner) {
+        if n == 2 {
+            ImageObjectOpenExternal(path2, owner.base.Window())
+        }
+    })
+    row.AddController(click)
+    row.SetTooltipText(i18n.TrIn("singularity-notes", "Double-click to open"))
+    made.base.base().Append(row)
+    made.base.base().SetHalign(sit.Align.Start)
+    const path6 = strings.Copy(path)
+    const owner5 = made.Clone()
+    MenusOnSecondary(row.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($path6, $owner5) {
+        const path3 = strings.Copy(path6)
+        const owner2 = owner5.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Open"), "document-open-symbolic", fn() void capture($path3, $owner2) {
+            ImageObjectOpenExternal(path3, owner2.base.Window())
+        })
+        const owner3 = owner5.Clone()
+        const path4 = strings.Copy(path6)
+        m.AddItem(i18n.TrIn("singularity-notes", "Save a Copy…"), "document-save-as-symbolic", fn() void capture($owner3, $path4) {
+            owner3.SaveCopy(path4)
+        })
+        if (AttachmentsIsPdf(path6) || AttachmentsIsDocument(path6)) && !owner5.base.Editor().IsNull() {
+            const owner4 = owner5.Clone()
+            const path5 = strings.Copy(path6)
+            m.AddItem(i18n.TrIn("singularity-notes", "Insert as Printout"), "document-print-symbolic", fn() void capture($owner4, $path5) {
+                owner4.base.Editor().InsertPrintoutAfter(owner4.base, path5)
+            })
+        }
+        m.AddSeparator()
+        const owner4 = owner5.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Remove Attachment"), "edit-delete-symbolic", fn() void capture($owner4) {
+            owner4.base.EmitRemoveRequested()
+        })
+    }))
+    made
+}

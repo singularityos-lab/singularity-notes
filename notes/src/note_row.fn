@@ -1,0 +1,209 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct noteRowData {
+    expander Option<sit.Button>
+    note Option<sinty.Note>
+    level i32
+    toggleChildrenEvent cells.Signal<bool>
+}
+
+struct NoteRow implements cells.Handle<NoteRow> {
+    native Option<sit.ListBoxRow>
+    cell cells.Cell<noteRowData>
+
+    fn Clone(self) NoteRow { NoteRow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other NoteRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.ListBoxRow { values.Must(self.native) }
+
+    fn Expander(self) Option<sit.Button> { cells.Read(self.cell, fn(data noteRowData) Option<sit.Button> { data.expander }) }
+
+    fn SetExpander(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.expander = value }) }
+
+    fn Note(self) sinty.Note { cells.Read(self.cell, fn(data noteRowData) sinty.Note { values.Must(data.note) }) }
+
+    fn SetNote(self, value sinty.Note) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.note = .Some(value) }) }
+
+    fn Level(self) i32 { cells.Read(self.cell, fn(data noteRowData) i32 { data.level }) }
+
+    fn SetLevel(self, value i32) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.level = value }) }
+
+    fn OnToggleChildren(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data noteRowData) cells.Signal<bool> { data.toggleChildrenEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitToggleChildren(self) void { cells.Read(self.cell, fn(data noteRowData) cells.Signal<bool> { data.toggleChildrenEvent.Clone() }).Emit(true) }
+
+    fn ForgetToggleChildren(self, id u64) void { cells.Read(self.cell, fn(data noteRowData) cells.Signal<bool> { data.toggleChildrenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data noteRowData) cells.Signal<bool> { data.toggleChildrenEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoNoteRow() NoteRow { NoteRow { native = .None cell = cells.NullCell<noteRowData>() } }
+
+fn noteRowFields() noteRowData {
+
+    noteRowData {
+        expander = .None
+        note = .None
+        level = 0
+        toggleChildrenEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshNoteRow() NoteRow {
+    const base = sit.NewListBoxRow()
+    NoteRow { native = .Some(base) cell = cells.NewCell(noteRowFields()) }
+}
+
+fn NewNoteRow(note sinty.Note, showFolder bool, title String, snippet String, level i32, children i32, collapsed bool) NoteRow {
+    const made = freshNoteRow()
+    rememberNoteRow(made)
+    made.SetNote(note)
+    made.SetLevel(level)
+    made.base().AddCssClass("notes-row")
+    if level > 0 {
+        made.base().AddCssClass("notes-subpage")
+    }
+    const outer = sit.NewBox(sit.Orientation.Horizontal, 4)
+    outer.SetMarginStart(level * 22)
+    if children > 0 {
+        made.SetExpander(.Some(sit.NewButtonFromIconName("pan-end-symbolic" if collapsed else "pan-down-symbolic")))
+        values.Must(made.Expander()).AddCssClass("flat")
+        values.Must(made.Expander()).AddCssClass("notes-expander")
+        values.Must(made.Expander()).SetValign(sit.Align.Start)
+        values.Must(made.Expander()).SetTooltipText(i18n.TrIn("singularity-notes", "Show Subpages") if collapsed else i18n.TrIn("singularity-notes", "Hide Subpages"))
+        const owner = made.Clone()
+        discard values.Must(made.Expander()).OnClicked(fn() void capture($owner) {
+            owner.EmitToggleChildren()
+        })
+        outer.Append(values.Must(made.Expander()))
+    } else {
+        const gap = sit.NewBox(sit.Orientation.Horizontal, 0)
+        gap.SetSizeRequest(24, -1)
+        outer.Append(gap)
+    }
+    const box = sit.NewBox(sit.Orientation.Vertical, 2)
+    box.SetHexpand(true)
+    const top = sit.NewBox(sit.Orientation.Horizontal, 6)
+    const titleLabel = sit.NewLabel(strings.Copy(title) if title != "" else i18n.TrIn("singularity-notes", "Untitled Page"))
+    titleLabel.SetXalign(0)
+    titleLabel.SetHexpand(true)
+    titleLabel.SetEllipsize(sit.EllipsizeMode.End)
+    titleLabel.AddCssClass("notes-row-title")
+    top.Append(titleLabel)
+    if note.Pinned() {
+        const pin = sit.NewImageFromIconName("view-pin-symbolic")
+        pin.SetPixelSize(14)
+        pin.AddCssClass("notes-pin")
+        pin.SetTooltipText(i18n.TrIn("singularity-notes", "Pinned"))
+        top.Append(pin)
+    }
+    box.Append(top)
+    const meta = sit.NewBox(sit.Orientation.Horizontal, 6)
+    const whenValue = sit.NewLabel(NotesFormatWhen(note.Modified()))
+    whenValue.AddCssClass("notes-row-date")
+    meta.Append(whenValue)
+    var snip = strings.Copy(snippet)
+    if snip == "" && showFolder && note.Folder() != "" {
+        snip = note.Folder()
+    }
+    const sub = sit.NewLabel(strings.Copy(snip) if snip != "" else i18n.TrIn("singularity-notes", "No additional text"))
+    sub.SetXalign(0)
+    sub.SetHexpand(true)
+    sub.SetEllipsize(sit.EllipsizeMode.End)
+    sub.AddCssClass("notes-row-snippet")
+    meta.Append(sub)
+    box.Append(meta)
+    if showFolder && note.Folder() != "" && snippet != "" {
+        const folder = sit.NewLabel(values.Replaced(note.Folder(), "/", " › "))
+        folder.SetXalign(0)
+        folder.SetEllipsize(sit.EllipsizeMode.End)
+        folder.AddCssClass("notes-row-folder")
+        box.Append(folder)
+    }
+    outer.Append(box)
+    made.base().SetChild(sinty.WrapListRow(outer))
+    made
+}
+
+fn NoteRowStyle() String { "\n.notes-row-title {\n    font-weight: 600;\n}\n\n.notes-subpage .notes-row-title {\n    font-weight: 500;\n}\n\n.notes-row-date {\n    font-size: 12px;\n    font-weight: 600;\n    opacity: 0.75;\n}\n\n.notes-row-snippet,\n.notes-row-folder {\n    font-size: 12px;\n    opacity: 0.6;\n}\n" }
+
+struct notesFormatData {
+    made bool
+}
+
+struct NotesFormat implements cells.Handle<NotesFormat> {
+    cell cells.Cell<notesFormatData>
+
+    fn Clone(self) NotesFormat { NotesFormat { cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesFormat) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoNotesFormat() NotesFormat { NotesFormat { cell = cells.NullCell<notesFormatData>() } }
+
+fn notesFormatFields() notesFormatData {
+
+    notesFormatData {
+        made = true
+    }
+}
+
+fn freshNotesFormat() NotesFormat {
+
+    NotesFormat { cell = cells.NewCell(notesFormatFields()) }
+}
+
+fn NewNotesFormat() NotesFormat {
+    const made = freshNotesFormat()
+    made
+}
+
+fn NotesFormatWhen(unixTime i64) String {
+    if unixTime <= 0 return ""
+    const t = platform.DateTimeFromUnixLocal(unixTime)
+    const now = platform.DateTimeNowLocal()
+    if t.GetYear() == now.GetYear() && t.GetDayOfYear() == now.GetDayOfYear() return t.Format("%H:%M")
+    const yesterday = now.AddDays(-1)
+    if t.GetYear() == yesterday.GetYear() && t.GetDayOfYear() == yesterday.GetDayOfYear() return i18n.TrIn("singularity-notes", "Yesterday")
+    if now.Difference(t) < i64.From(6) * 86400000000 return t.Format("%A")
+    return t.Format("%x")
+}
+
+@threadlocal
+var noteRows cells.List<NoteRow> = cells.Handles<NoteRow>()
+
+fn shownNoteRows() cells.List<NoteRow> { noteRows.With(fn(value cells.List<NoteRow>) cells.List<NoteRow> { value.Clone() }) }
+
+/// The page behind a row of the list, or a null one.
+fn NoteRowOf(row Option<sit.ListBoxRow>) NoteRow {
+    const wanted = row else { return NoNoteRow() }
+    for shown in shownNoteRows().Items() {
+        if sameWidget(shown.base().Id(), wanted.Id()) return shown
+    }
+    NoNoteRow()
+}
+
+fn rememberNoteRow(row NoteRow) void {
+    shownNoteRows().Add(row.Clone())
+    const gone = row.Clone()
+    discard row.base().OnDestroy(fn() void capture($gone) { discard shownNoteRows().Remove(gone) })
+}

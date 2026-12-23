@@ -1,0 +1,851 @@
+package notes
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct exportPageData {
+    id String
+    title String
+    created i64
+    body String
+}
+
+struct ExportPage implements cells.Handle<ExportPage> {
+    cell cells.Cell<exportPageData>
+
+    fn Clone(self) ExportPage { ExportPage { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data exportPageData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data exportPageData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data exportPageData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data exportPageData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data exportPageData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data exportPageData) void capture(value) { data.created = value }) }
+
+    fn Body(self) String { cells.Read(self.cell, fn(data exportPageData) String { strings.Copy(data.body) }) }
+
+    fn SetBody(self, value String) void { self.cell.Edit(fn(&data exportPageData) void capture(value) { data.body = strings.Copy(value) }) }
+
+    fn Doc(self) PageDoc {
+        return PageDocParse(self.Body())
+    }
+
+    fn Blocks(self) cells.List<Block> {
+        const d = self.Doc()
+        const list = cells.Handles<Block>()
+        list.AddAll(RichTextParse(d.FlowMarkdown()))
+        if d.Meta().Ink() != "" {
+            list.Add(RichTextImageBlock(i18n.TrIn("singularity-notes", "Drawing"), d.Meta().Ink(), 0))
+        }
+        return list
+    }
+
+    fn DisplayTitle(self) String {
+        return self.Title() if self.Title() != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+    }
+}
+
+fn NoExportPage() ExportPage { ExportPage { cell = cells.NullCell<exportPageData>() } }
+
+fn exportPageFields() exportPageData {
+
+    exportPageData {
+        id = ""
+        title = ""
+        created = 0
+        body = ""
+    }
+}
+
+fn freshExportPage() ExportPage {
+
+    ExportPage { cell = cells.NewCell(exportPageFields()) }
+}
+
+fn NewExportPage(id String, title String, created i64, body String) ExportPage {
+    const made = freshExportPage()
+    made.SetIdValue(strings.Copy(id))
+    made.SetTitle(strings.Copy(title))
+    made.SetCreated(created)
+    made.SetBody(strings.Copy(body))
+    made
+}
+
+struct inlineData {
+    made bool
+}
+
+struct Inline implements cells.Handle<Inline> {
+    cell cells.Cell<inlineData>
+
+    fn Clone(self) Inline { Inline { cell = self.cell.Clone() } }
+
+    fn Same(self, other Inline) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoInline() Inline { Inline { cell = cells.NullCell<inlineData>() } }
+
+fn inlineFields() inlineData {
+
+    inlineData {
+        made = true
+    }
+}
+
+fn freshInline() Inline {
+
+    Inline { cell = cells.NewCell(inlineFields()) }
+}
+
+fn NewInline() Inline {
+    const made = freshInline()
+    made
+}
+
+fn InlinePango(spans cells.List<Span>, linkColor Option<String>) String {
+    const sb = cells.NewWriter()
+    for s in spans.Items() {
+        if s.Text() == "" continue
+        const t = cells.EscapeMarkup(s.Text())
+        var attrs = ""
+        if s.Color() != "" {
+            attrs += " foreground=\"" + s.Color() + "\""
+        }
+        if s.Highlight() != "" {
+            attrs += " background=\"" + ("#ffe066" if s.Highlight() == "yellow" else s.Highlight()) + "\""
+        }
+        if s.Font() != "" {
+            attrs += " font_family=\"" + cells.EscapeMarkup(s.Font()) + "\""
+        }
+        if s.Size() > 0 {
+            attrs += " size=\"" + format.I32(s.Size() * 768) + "\""
+        }
+        if s.Href() != "" {
+            attrs += " foreground=\"" + cells.OrEmpty(linkColor) + "\" underline=\"single\""
+        }
+        if s.Underline() && s.Href() == "" {
+            attrs += " underline=\"single\""
+        }
+        if s.Strike() {
+            attrs += " strikethrough=\"true\""
+        }
+        if s.Bold() {
+            attrs += " weight=\"bold\""
+        }
+        if s.Italic() {
+            attrs += " style=\"italic\""
+        }
+        if s.Code() {
+            attrs += " font_family=\"Monospace\" background=\"#eeeeee\""
+        }
+        if attrs != "" {
+            sb.Append("<span" + attrs + ">" + t + "</span>")
+        } else {
+            sb.Append(t)
+        }
+    }
+    return sb.Text()
+}
+
+fn InlineTagLabels(tags cells.List<String>) String {
+    const sb = cells.NewWriter()
+    for t in tags.Items() {
+        sb.Append("[" + TagCatalogGetDefault().Lookup(t).Label() + "] ")
+    }
+    return sb.Text()
+}
+
+enum UnitKind {
+    Line
+    Image
+    Ink
+    Row
+    Rule
+    Break
+    Space
+}
+
+methods UnitKind {
+    fn Value(self) i32 {
+        match self {
+            Line: 0
+            Image: 1
+            Ink: 2
+            Row: 3
+            Rule: 4
+            Break: 5
+            Space: 6
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn UnitKindOf(value i32) UnitKind {
+    if value == 1 return UnitKind.Image
+    if value == 2 return UnitKind.Ink
+    if value == 3 return UnitKind.Row
+    if value == 4 return UnitKind.Rule
+    if value == 5 return UnitKind.Break
+    if value == 6 return UnitKind.Space
+    UnitKind.Line
+}
+
+struct unitData {
+    kind UnitKind
+    height f64
+    indent f64
+    layout drawing.TextLayout
+    lineIndex i32
+    lineY f64
+    prefix drawing.TextLayout
+    prefixKind String
+    prefixChecked bool
+    image String
+    imageW f64
+    imageH f64
+    ink InkDoc
+    cells cells.List<drawing.TextLayout>
+    colX cells.List<f64>
+    colW cells.List<f64>
+    shades cells.List<String>
+    header bool
+    quote bool
+    code bool
+}
+
+struct Unit implements cells.Handle<Unit> {
+    cell cells.Cell<unitData>
+
+    fn Clone(self) Unit { Unit { cell = self.cell.Clone() } }
+
+    fn Same(self, other Unit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) UnitKind { cells.Read(self.cell, fn(data unitData) UnitKind { data.kind }) }
+
+    fn SetKind(self, value UnitKind) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.kind = value }) }
+
+    fn Height(self) f64 { cells.Read(self.cell, fn(data unitData) f64 { data.height }) }
+
+    fn SetHeight(self, value f64) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.height = value }) }
+
+    fn Indent(self) f64 { cells.Read(self.cell, fn(data unitData) f64 { data.indent }) }
+
+    fn SetIndent(self, value f64) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.indent = value }) }
+
+    fn Layout(self) drawing.TextLayout { cells.Read(self.cell, fn(data unitData) drawing.TextLayout { data.layout.Clone() }) }
+
+    fn SetLayout(self, value drawing.TextLayout) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.layout = value.Clone() }) }
+
+    fn LineIndex(self) i32 { cells.Read(self.cell, fn(data unitData) i32 { data.lineIndex }) }
+
+    fn SetLineIndex(self, value i32) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.lineIndex = value }) }
+
+    fn LineY(self) f64 { cells.Read(self.cell, fn(data unitData) f64 { data.lineY }) }
+
+    fn SetLineY(self, value f64) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.lineY = value }) }
+
+    fn Prefix(self) drawing.TextLayout { cells.Read(self.cell, fn(data unitData) drawing.TextLayout { data.prefix.Clone() }) }
+
+    fn SetPrefix(self, value drawing.TextLayout) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.prefix = value.Clone() }) }
+
+    fn PrefixKind(self) String { cells.Read(self.cell, fn(data unitData) String { strings.Copy(data.prefixKind) }) }
+
+    fn SetPrefixKind(self, value String) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.prefixKind = strings.Copy(value) }) }
+
+    fn PrefixChecked(self) bool { cells.Read(self.cell, fn(data unitData) bool { data.prefixChecked }) }
+
+    fn SetPrefixChecked(self, value bool) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.prefixChecked = value }) }
+
+    fn Image(self) String { cells.Read(self.cell, fn(data unitData) String { strings.Copy(data.image) }) }
+
+    fn SetImage(self, value String) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.image = strings.Copy(value) }) }
+
+    fn ImageW(self) f64 { cells.Read(self.cell, fn(data unitData) f64 { data.imageW }) }
+
+    fn SetImageW(self, value f64) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.imageW = value }) }
+
+    fn ImageH(self) f64 { cells.Read(self.cell, fn(data unitData) f64 { data.imageH }) }
+
+    fn SetImageH(self, value f64) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.imageH = value }) }
+
+    fn Ink(self) InkDoc { cells.Read(self.cell, fn(data unitData) InkDoc { data.ink.Clone() }) }
+
+    fn SetInk(self, value InkDoc) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.ink = value.Clone() }) }
+
+    fn Cells(self) cells.List<drawing.TextLayout> { cells.Read(self.cell, fn(data unitData) cells.List<drawing.TextLayout> { data.cells.Clone() }) }
+
+    fn SetCells(self, value cells.List<drawing.TextLayout>) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.cells = value.Clone() }) }
+
+    fn ColX(self) cells.List<f64> { cells.Read(self.cell, fn(data unitData) cells.List<f64> { data.colX.Clone() }) }
+
+    fn SetColX(self, value cells.List<f64>) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.colX = value.Clone() }) }
+
+    fn ColW(self) cells.List<f64> { cells.Read(self.cell, fn(data unitData) cells.List<f64> { data.colW.Clone() }) }
+
+    fn SetColW(self, value cells.List<f64>) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.colW = value.Clone() }) }
+
+    fn Shades(self) cells.List<String> { cells.Read(self.cell, fn(data unitData) cells.List<String> { data.shades.Clone() }) }
+
+    fn SetShades(self, value cells.List<String>) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.shades = value.Clone() }) }
+
+    fn Header(self) bool { cells.Read(self.cell, fn(data unitData) bool { data.header }) }
+
+    fn SetHeader(self, value bool) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.header = value }) }
+
+    fn Quote(self) bool { cells.Read(self.cell, fn(data unitData) bool { data.quote }) }
+
+    fn SetQuote(self, value bool) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.quote = value }) }
+
+    fn Code(self) bool { cells.Read(self.cell, fn(data unitData) bool { data.code }) }
+
+    fn SetCode(self, value bool) void { self.cell.Edit(fn(&data unitData) void capture(value) { data.code = value }) }
+}
+
+fn NoUnit() Unit { Unit { cell = cells.NullCell<unitData>() } }
+
+fn unitFields() unitData {
+
+    unitData {
+        kind = UnitKind.Line
+        height = 0.0
+        indent = 0.0
+        layout = drawing.NoTextLayout()
+        lineIndex = 0
+        lineY = 0.0
+        prefix = drawing.NoTextLayout()
+        prefixKind = ""
+        prefixChecked = false
+        image = ""
+        imageW = 0.0
+        imageH = 0.0
+        ink = NoInkDoc()
+        cells = cells.NullList<drawing.TextLayout>()
+        colX = cells.NullList<f64>()
+        colW = cells.NullList<f64>()
+        shades = cells.NullList<String>()
+        header = false
+        quote = false
+        code = false
+    }
+}
+
+fn freshUnit() Unit {
+
+    Unit { cell = cells.NewCell(unitFields()) }
+}
+
+fn NewUnit() Unit {
+    const made = freshUnit()
+    made
+}
+
+struct noteRendererData {
+    pages cells.List<ExportPage>
+    units cells.List<Unit>
+    pageStarts cells.List<i32>
+    unitY cells.List<f64>
+    contentW f64
+    contentH f64
+    marginLeft f64
+    marginTop f64
+    notesDir String
+    fontSize f64
+}
+
+struct NoteRenderer implements cells.Handle<NoteRenderer> {
+    cell cells.Cell<noteRendererData>
+
+    fn Clone(self) NoteRenderer { NoteRenderer { cell = self.cell.Clone() } }
+
+    fn Same(self, other NoteRenderer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pages(self) cells.List<ExportPage> { cells.Read(self.cell, fn(data noteRendererData) cells.List<ExportPage> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.List<ExportPage>) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn Units(self) cells.List<Unit> { cells.Read(self.cell, fn(data noteRendererData) cells.List<Unit> { data.units.Clone() }) }
+
+    fn SetUnits(self, value cells.List<Unit>) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.units = value.Clone() }) }
+
+    fn PageStarts(self) cells.List<i32> { cells.Read(self.cell, fn(data noteRendererData) cells.List<i32> { data.pageStarts.Clone() }) }
+
+    fn SetPageStarts(self, value cells.List<i32>) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.pageStarts = value.Clone() }) }
+
+    fn UnitY(self) cells.List<f64> { cells.Read(self.cell, fn(data noteRendererData) cells.List<f64> { data.unitY.Clone() }) }
+
+    fn SetUnitY(self, value cells.List<f64>) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.unitY = value.Clone() }) }
+
+    fn ContentW(self) f64 { cells.Read(self.cell, fn(data noteRendererData) f64 { data.contentW }) }
+
+    fn SetContentW(self, value f64) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.contentW = value }) }
+
+    fn ContentH(self) f64 { cells.Read(self.cell, fn(data noteRendererData) f64 { data.contentH }) }
+
+    fn SetContentH(self, value f64) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.contentH = value }) }
+
+    fn MarginLeft(self) f64 { cells.Read(self.cell, fn(data noteRendererData) f64 { data.marginLeft }) }
+
+    fn SetMarginLeft(self, value f64) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.marginLeft = value }) }
+
+    fn MarginTop(self) f64 { cells.Read(self.cell, fn(data noteRendererData) f64 { data.marginTop }) }
+
+    fn SetMarginTop(self, value f64) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.marginTop = value }) }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data noteRendererData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn FontSize(self) f64 { cells.Read(self.cell, fn(data noteRendererData) f64 { data.fontSize }) }
+
+    fn SetFontSize(self, value f64) void { self.cell.Edit(fn(&data noteRendererData) void capture(value) { data.fontSize = value }) }
+
+    fn Layout(self, markupValue String, width f64, font String) drawing.TextLayout {
+        const l = drawing.NewTextLayout(drawing.NewPicture(1, 1).Canvas())
+        const spec = drawing.ParseFontSpec(font)
+        spec.SetAbsoluteSize(f64.From(spec.Size()))
+        l.SetFont(spec)
+        l.SetWidth(values.IntOfF64(width * f64.From(1024)))
+        l.SetWrap(sit.WrapMode.WordChar)
+        l.SetMarkup(markupValue)
+        return l
+    }
+
+    fn BaseFont(self, scale f64, extra String) String {
+        return "Sans " + extra + StrokeNum(self.FontSize() * scale)
+    }
+
+    fn AddText(self, markupValue String, indent f64, font String, prefixKind String, prefixText String, checked bool, quote bool, code bool) void {
+        const width = self.ContentW() - indent - f64.From(18 if prefixKind != "" else 0) - f64.From(12 if quote else 0)
+        const l = self.Layout(strings.Copy(markupValue) if markupValue != "" else " ", width, font)
+        var prefix = drawing.NoTextLayout()
+        if prefixKind == "text" {
+            prefix = self.Layout(cells.EscapeMarkup(prefixText), 40.0, font)
+        }
+        for index in range(0, l.LineCount(), 1) {
+            const place = l.LineAt(index) else { break }
+            const u = NewUnit()
+            u.SetKind(UnitKind.Line)
+            u.SetLayout(l.Clone())
+            u.SetLineIndex(index)
+            u.SetLineY(pangoPoints(place.Y))
+            u.SetHeight(pangoPoints(place.Height))
+            u.SetIndent(indent + f64.From(18 if prefixKind != "" else 0) + f64.From(12 if quote else 0))
+            u.SetQuote(quote)
+            u.SetCode(code)
+            if index == 0 {
+                u.SetPrefix(prefix.Clone())
+                u.SetPrefixKind(strings.Copy(prefixKind))
+                u.SetPrefixChecked(checked)
+            }
+            self.Units().Add(u.Clone())
+        }
+    }
+
+    fn Space(self, h f64) void {
+        const u = NewUnit()
+        u.SetKind(UnitKind.Space)
+        u.SetHeight(h)
+        self.Units().Add(u.Clone())
+    }
+
+    fn Resolve(self, path String) String {
+        if strings.StartsWith(path, "/") return strings.Copy(path)
+        return values.JoinPath([self.NotesDir(), cells.Or(platform.UriUnescape(path, ""), path)])
+    }
+
+    fn AddImage(self, b Block) void {
+        const file = self.Resolve(b.Image())
+        if strings.StartsWith(values.BaseName(file), "ink-") && strings.EndsWith(file, ".svg") {
+            const doc = InkDocLoad(file)
+            var w = 0
+            var h = 0
+            doc.Extent(&w, &h)
+            if w <= 0 || h <= 0 return
+            const scale = numeric.Min(1.0, self.ContentW() / f64.From(w + 8))
+            const u = NewUnit()
+            u.SetKind(UnitKind.Ink)
+            u.SetInk(doc.Clone())
+            u.SetImageW(f64.From(w) * scale)
+            u.SetImageH(f64.From(h) * scale)
+            u.SetHeight(u.ImageH() + 6.0)
+            self.Units().Add(u.Clone())
+            return
+        }
+        var iw = 0
+        var ih = 0
+        pictureFileSize(file, &iw, &ih)
+        if iw <= 0 {
+            self.AddText("<i>" + cells.EscapeMarkup(b.Alt() if b.Alt() != "" else values.BaseName(file)) + "</i>", 0.0, self.BaseFont(1.0, ""), "", "", false, false, false)
+            return
+        }
+        var w = f64.From(b.Width()) * 0.75 if b.Width() > 0 else f64.From(iw) * 0.75
+        if b.Kind() == BlockKind.Equation {
+            w = f64.From(iw) * 0.375
+        }
+        w = numeric.Min(w, self.ContentW())
+        var h = f64.From(ih) * w / f64.From(iw)
+        if h > self.ContentH() * 0.9 {
+            h = self.ContentH() * 0.9
+            w = f64.From(iw) * h / f64.From(ih)
+        }
+        const u = NewUnit()
+        u.SetKind(UnitKind.Image)
+        u.SetImage(strings.Copy(file))
+        u.SetImageW(w)
+        u.SetImageH(h)
+        u.SetHeight(h + 6.0)
+        self.Units().Add(u.Clone())
+    }
+
+    fn AddTable(self, t TableData) void {
+        t.Normalize()
+        const cols = t.Columns()
+        const cw = self.ContentW() / f64.From(cols)
+        var r = 0
+        while r < t.Rows().Size() {
+            const u = NewUnit()
+            u.SetKind(UnitKind.Row)
+            u.SetCells(cells.NewList<drawing.TextLayout>(fn(value drawing.TextLayout) drawing.TextLayout { value.Clone() }, fn(left drawing.TextLayout, right drawing.TextLayout) bool { false }))
+            u.SetColX(values.RealsFilled(cols, 0.0))
+            u.SetColW(values.RealsFilled(cols, 0.0))
+            u.SetShades(cells.Texts())
+            u.SetHeader(r == 0)
+            var h = 0.0
+            for c in range(0, cols, 1) {
+                u.ColX().Set(c, f64.From(c) * cw)
+                u.ColW().Set(c, cw)
+                var text = cells.EscapeMarkup(t.Cell(r, c))
+                if r == 0 {
+                    text = "<b>" + text + "</b>"
+                }
+                const l = self.Layout(text, cw - 8.0, self.BaseFont(0.95, ""))
+                const a = t.Aligns().At(c)
+                l.SetAlignment(sit.LayoutAlignment.Center if a == "center" else (sit.LayoutAlignment.Right if a == "right" else sit.LayoutAlignment.Left))
+                var lw = 0
+                var lh = 0
+                const size = l.PixelSize()
+                lw = size.Width
+                lh = size.Height
+                h = numeric.Max(h, f64.From(lh + 8))
+                u.Cells().Add(l.Clone())
+                u.Shades().Add(t.Shade(r, c))
+            }
+            u.SetHeight(h)
+            self.Units().Add(u.Clone())
+            r += 1
+        }
+        self.Space(6.0)
+    }
+
+    fn Build(self, width f64, height f64) void {
+        self.Units().Clear()
+        self.SetContentW(width)
+        self.SetContentH(height)
+        var first = true
+        for p in self.Pages().Items() {
+            if !first {
+                const br = NewUnit()
+                br.SetKind(UnitKind.Break)
+                br.SetHeight(0.0)
+                self.Units().Add(br.Clone())
+            }
+            first = false
+            self.AddText("<b>" + cells.EscapeMarkup(p.DisplayTitle()) + "</b>", 0.0, self.BaseFont(1.9, ""), "", "", false, false, false)
+            if p.Created() > 0 {
+                self.AddText("<span foreground=\"#77767b\">" + cells.EscapeMarkup(platform.DateTimeFromUnixLocal(p.Created()).Format("%A %e %B %Y, %H:%M")) + "</span>", 0.0, self.BaseFont(0.85, ""), "", "", false, false, false)
+            }
+            const rule = NewUnit()
+            rule.SetKind(UnitKind.Rule)
+            rule.SetHeight(14.0)
+            self.Units().Add(rule.Clone())
+            const blocks = p.Blocks()
+            const numbers = RichTextNumbering(blocks)
+            for i in range(0, blocks.Size(), 1) {
+                const b = blocks.At(i)
+                const indent = f64.From(b.Indent() * 20)
+                const tags = "<span foreground=\"#9141ac\" weight=\"bold\">" + cells.EscapeMarkup(InlineTagLabels(b.Tags())) + "</span>" if b.Tags().Size() > 0 else ""
+                const subject = b.Kind()
+                if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+                    self.AddImage(b)
+                }
+                if subject == BlockKind.Table {
+                    self.AddTable(b.Table())
+                }
+                if subject == BlockKind.Rule {
+                    const u = NewUnit()
+                    u.SetKind(UnitKind.Rule)
+                    u.SetHeight(14.0)
+                    self.Units().Add(u.Clone())
+                }
+                if subject == BlockKind.File {
+                    self.AddText("<span foreground=\"#1c71d8\">" + cells.EscapeMarkup(i18n.Fill1(i18n.TrIn("singularity-notes", "Attachment: %s"), b.Alt())) + "</span>", 0.0, self.BaseFont(1.0, ""), "", "", false, false, false)
+                }
+                if subject == BlockKind.Recording {
+                    self.AddText("<span foreground=\"#1c71d8\">" + cells.EscapeMarkup(b.Alt()) + "</span>", 0.0, self.BaseFont(1.0, ""), "", "", false, false, false)
+                    const info = RecordingInfoLoad(self.Resolve(b.Image()))
+                    if !info.Transcript().IsNone() && !cells.IsText(info.Transcript(), "") {
+                        self.AddText("<i>" + cells.EscapeMarkup(cells.OrEmpty(info.Transcript())) + "</i>", 12.0, self.BaseFont(0.95, ""), "", "", false, false, false)
+                    }
+                }
+                if subject == BlockKind.Code {
+                    self.AddText(cells.EscapeMarkup(b.Raw()), 8.0, "Monospace " + StrokeNum(self.FontSize() * 0.9), "", "", false, false, true)
+                }
+                if subject == BlockKind.Quote {
+                    self.AddText(tags + InlinePango(b.Spans(), .Some("#1c71d8")), 0.0, self.BaseFont(1.0, "Italic "), "", "", false, true, false)
+                }
+                if subject == BlockKind.Check {
+                    self.AddText(tags + ("<s>" + InlinePango(b.Spans(), .Some("#1c71d8")) + "</s>" if b.Checked() else InlinePango(b.Spans(), .Some("#1c71d8"))), indent, self.BaseFont(1.0, ""), "check", "", b.Checked(), false, false)
+                }
+                if subject == BlockKind.Bullet {
+                    self.AddText(tags + InlinePango(b.Spans(), .Some("#1c71d8")), indent, self.BaseFont(1.0, ""), "text", "•", false, false, false)
+                }
+                if subject == BlockKind.Numbered {
+                    self.AddText(tags + InlinePango(b.Spans(), .Some("#1c71d8")), indent, self.BaseFont(1.0, ""), "text", RichTextNumberLabel(numbers.At(i), b.Indent()), false, false, false)
+                }
+                if subject != BlockKind.Image && subject != BlockKind.Ink && subject != BlockKind.Equation && subject != BlockKind.Table && subject != BlockKind.Rule && subject != BlockKind.File && subject != BlockKind.Recording && subject != BlockKind.Code && subject != BlockKind.Quote && subject != BlockKind.Check && subject != BlockKind.Bullet && subject != BlockKind.Numbered {
+                    const level = b.Kind().HeadingLevel()
+                    if level > 0 {
+                        const scales = cells.RealsOf([1.0, 1.6, 1.4, 1.2, 1.1, 1.0, 1.0])
+                        self.Space(6.0 if level <= 2 else 3.0)
+                        self.AddText("<b>" + (tags + InlinePango(b.Spans(), .Some("#1c71d8"))) + "</b>", 0.0, self.BaseFont(scales.At(level), ""), "", "", false, false, false)
+                    } else {
+                        self.AddText(tags + InlinePango(b.Spans(), .Some("#1c71d8")), indent, self.BaseFont(1.0, ""), "", "", false, false, false)
+                    }
+                }
+                self.Space(3.0)
+            }
+        }
+    }
+
+    fn Paginate(self, pageW f64, pageH f64, ml f64, mt f64, mr f64, mb f64) i32 {
+        self.SetMarginLeft(ml)
+        self.SetMarginTop(mt)
+        self.Build(pageW - ml - mr, pageH - mt - mb)
+        self.PageStarts().Clear()
+        self.UnitY().Clear()
+        var y = 0.0
+        self.PageStarts().Add(0)
+        for i in range(0, self.Units().Size(), 1) {
+            const u = self.Units().At(i)
+            if u.Kind() == UnitKind.Break {
+                if y > 0.0 {
+                    self.PageStarts().Add(i)
+                    y = 0.0
+                }
+                self.UnitY().Add(0.0)
+                continue
+            }
+            if y > 0.0 && y + u.Height() > self.ContentH() {
+                self.PageStarts().Add(i)
+                y = 0.0
+                if u.Kind() == UnitKind.Space {
+                    self.UnitY().Add(0.0)
+                    continue
+                }
+            }
+            self.UnitY().Add(y)
+            y += u.Height()
+        }
+        return self.PageStarts().Size()
+    }
+
+    fn RenderPage(self, cr sit.Canvas, index i32) void {
+        if index < 0 || index >= self.PageStarts().Size() return
+        const start = self.PageStarts().At(index)
+        const end = self.PageStarts().At(index + 1) if index + 1 < self.PageStarts().Size() else self.Units().Size()
+        cr.Save()
+        cr.Translate(self.MarginLeft(), self.MarginTop())
+        for i in range(start, end, 1) {
+            self.DrawUnit(cr, self.Units().At(i), self.UnitY().At(i))
+        }
+        cr.Restore()
+    }
+
+    fn DrawUnit(self, cr sit.Canvas, u Unit, y f64) void {
+        const subject = u.Kind()
+        if subject == UnitKind.Line {
+            const place = u.Layout().LineAt(u.LineIndex()) else { return }
+            const baseline = pangoPoints(place.Baseline - place.Y)
+            if u.Code() {
+                cr.SetSourceRgb(0.95, 0.95, 0.95)
+                cr.Rectangle(u.Indent() - 4.0, y, self.ContentW() - u.Indent() + 4.0, u.Height())
+                cr.Fill()
+            }
+            if u.Quote() {
+                cr.SetSourceRgb(0.7, 0.7, 0.72)
+                cr.Rectangle(u.Indent() - 10.0, y, 3.0, u.Height())
+                cr.Fill()
+            }
+            cr.SetSourceRgb(0.1, 0.1, 0.12)
+            if u.PrefixKind() == "text" && !u.Prefix().IsNull() {
+                cr.MoveTo(u.Indent() - 16.0, y)
+                u.Prefix().Show(cr)
+            } else {
+                if u.PrefixKind() == "check" {
+                    const s = 9.0
+                    const bx = u.Indent() - 16.0
+                    const by = y + (u.Height() - s) / 2.0
+                    cr.SetLineWidth(1.0)
+                    cr.Rectangle(bx, by, s, s)
+                    cr.Stroke()
+                    if u.PrefixChecked() {
+                        cr.MoveTo(bx + 2.0, by + 4.5)
+                        cr.LineTo(bx + 4.0, by + 7.0)
+                        cr.LineTo(bx + 7.5, by + 2.0)
+                        cr.Stroke()
+                    }
+                }
+            }
+            cr.SetSourceRgb(0.1, 0.1, 0.12)
+            cr.MoveTo(u.Indent(), y + baseline)
+            u.Layout().ShowLine(cr, u.LineIndex())
+        }
+        if subject == UnitKind.Image {
+            while true {
+                const pix = drawing.OpenPictureFitting(u.Image(), values.IntOfF64(u.ImageW() * 3.0), values.IntOfF64(u.ImageH() * 3.0)) else fault {
+                    discard fault
+                    break
+                }
+                cr.Save()
+                cr.Translate(0.0, y + 3.0)
+                cr.Scale(u.ImageW() / f64.From(pix.Width()), u.ImageH() / f64.From(pix.Height()))
+                cr.SetSourceSurface(pix.Surface(), 0.0, 0.0)
+                cr.Paint()
+                cr.Restore()
+                break
+            }
+        }
+        if subject == UnitKind.Ink {
+            var w = 0
+            var h = 0
+            u.Ink().Extent(&w, &h)
+            cr.Save()
+            cr.Translate(0.0, y + 3.0)
+            const sc = u.ImageW() / f64.From(w) if w > 0 else 1.0
+            cr.Scale(sc, sc)
+            for s in u.Ink().Strokes().Items() {
+                s.Draw(cr)
+            }
+            cr.Restore()
+        }
+        if subject == UnitKind.Row {
+            for c in range(0, u.Cells().Size(), 1) {
+                const shade = u.Shades().At(c)
+                if shade != "" || u.Header() {
+                    const colValue = parsedColor(strings.Copy(shade) if shade != "" else "#f1f1f3")
+                    cr.SetSourceRgb(colValue.Red, colValue.Green, colValue.Blue)
+                    cr.Rectangle(u.ColX().At(c), y, u.ColW().At(c), u.Height())
+                    cr.Fill()
+                }
+                cr.SetSourceRgb(0.7, 0.7, 0.72)
+                cr.SetLineWidth(0.6)
+                cr.Rectangle(u.ColX().At(c), y, u.ColW().At(c), u.Height())
+                cr.Stroke()
+                cr.SetSourceRgb(0.1, 0.1, 0.12)
+                cr.MoveTo(u.ColX().At(c) + 4.0, y + 4.0)
+                u.Cells().At(c).Show(cr)
+            }
+        }
+        if subject == UnitKind.Rule {
+            cr.SetSourceRgb(0.8, 0.8, 0.82)
+            cr.Rectangle(0.0, y + u.Height() / 2.0, self.ContentW(), 0.8)
+            cr.Fill()
+        }
+    }
+
+    fn WritePng(self, path String, scale f64, pageW f64, pageH f64) Result<cells.List<String>, values.Fault> {
+        const n = self.Paginate(pageW, pageH, 40.0, 40.0, 40.0, 40.0)
+        const files = cells.Texts()
+        const stem = cells.Substring(path, 0, cells.Length(path) - 4) if strings.EndsWith(path, ".png") else strings.Copy(path)
+        for i in range(0, n, 1) {
+            const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, values.IntOfF64(pageW * scale), values.IntOfF64(pageH * scale))
+            const cr = surface.Canvas()
+            cr.SetSourceRgb(1.0, 1.0, 1.0)
+            cr.Paint()
+            cr.Scale(scale, scale)
+            self.RenderPage(cr, i)
+            const target = stem + ".png" if n == 1 else stem + "-" + format.I32(i + 1) + ".png"
+            if drawing.StatusOf(surface.WritePng(target)) != 0 {
+                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-notes", "Couldn't write the picture")))
+            }
+            files.Add(strings.Copy(target))
+        }
+        return .Ok(files)
+    }
+
+    fn WritePdf(self, path String, pageW f64, pageH f64) Result<bool, values.Fault> {
+        const n = self.Paginate(pageW, pageH, 56.0, 56.0, 56.0, 56.0)
+        const surface = drawing.NewPdfPicture(path, pageW, pageH)
+        const cr = surface.Canvas()
+        for i in range(0, n, 1) {
+            self.RenderPage(cr, i)
+            cr.ShowPage()
+        }
+        surface.Surface().Finish()
+        if surface.Surface().Status() != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", surface.Surface().Status().NickName()))
+        }
+        .Ok(true)
+    }
+}
+
+fn NoNoteRenderer() NoteRenderer { NoteRenderer { cell = cells.NullCell<noteRendererData>() } }
+
+fn noteRendererFields() noteRendererData {
+
+    noteRendererData {
+        pages = cells.Handles<ExportPage>()
+        units = cells.Handles<Unit>()
+        pageStarts = cells.Ints()
+        unitY = cells.Reals()
+        contentW = 0.0
+        contentH = 0.0
+        marginLeft = 0.0
+        marginTop = 0.0
+        notesDir = ""
+        fontSize = 11.0
+    }
+}
+
+fn freshNoteRenderer() NoteRenderer {
+
+    NoteRenderer { cell = cells.NewCell(noteRendererFields()) }
+}
+
+fn pangoPoints(units i64) f64 { f64.From(units) / 1024.0 }
+
+fn NewNoteRenderer(notesDir String) NoteRenderer {
+    const made = freshNoteRenderer()
+    made.SetNotesDir(strings.Copy(notesDir))
+    made
+}

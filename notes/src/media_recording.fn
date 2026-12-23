@@ -1,0 +1,520 @@
+package notes
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.media
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import sit.gio
+import std.text as strings
+
+struct recorderStopped {
+    path String
+    ok bool
+}
+
+struct recordingMarkData {
+    time f64
+    text String
+}
+
+struct RecordingMark implements cells.Handle<RecordingMark> {
+    cell cells.Cell<recordingMarkData>
+
+    fn Clone(self) RecordingMark { RecordingMark { cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordingMark) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Time(self) f64 { cells.Read(self.cell, fn(data recordingMarkData) f64 { data.time }) }
+
+    fn SetTime(self, value f64) void { self.cell.Edit(fn(&data recordingMarkData) void capture(value) { data.time = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data recordingMarkData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data recordingMarkData) void capture(value) { data.text = strings.Copy(value) }) }
+}
+
+fn NoRecordingMark() RecordingMark { RecordingMark { cell = cells.NullCell<recordingMarkData>() } }
+
+fn recordingMarkFields() recordingMarkData {
+
+    recordingMarkData {
+        time = 0.0
+        text = ""
+    }
+}
+
+fn freshRecordingMark() RecordingMark {
+
+    RecordingMark { cell = cells.NewCell(recordingMarkFields()) }
+}
+
+fn NewRecordingMark(time f64, text String) RecordingMark {
+    const made = freshRecordingMark()
+    made.SetTime(time)
+    made.SetText(strings.Copy(text))
+    made
+}
+
+struct recordingInfoData {
+    path String
+    transcript Option<String>
+    duration f64
+    marks cells.List<RecordingMark>
+}
+
+struct RecordingInfo implements cells.Handle<RecordingInfo> {
+    cell cells.Cell<recordingInfoData>
+
+    fn Clone(self) RecordingInfo { RecordingInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordingInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data recordingInfoData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data recordingInfoData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Transcript(self) Option<String> { cells.Read(self.cell, fn(data recordingInfoData) Option<String> { cells.CopyOption(data.transcript) }) }
+
+    fn SetTranscript(self, value Option<String>) void { self.cell.Edit(fn(&data recordingInfoData) void capture(value) { data.transcript = cells.CopyOption(value) }) }
+
+    fn Duration(self) f64 { cells.Read(self.cell, fn(data recordingInfoData) f64 { data.duration }) }
+
+    fn SetDuration(self, value f64) void { self.cell.Edit(fn(&data recordingInfoData) void capture(value) { data.duration = value }) }
+
+    fn Marks(self) cells.List<RecordingMark> { cells.Read(self.cell, fn(data recordingInfoData) cells.List<RecordingMark> { data.marks.Clone() }) }
+
+    fn SetMarks(self, value cells.List<RecordingMark>) void { self.cell.Edit(fn(&data recordingInfoData) void capture(value) { data.marks = value.Clone() }) }
+
+    fn Save(self) void {
+        const o = jsondoc.NewObject()
+        if !self.Transcript().IsNone() {
+            o.SetStringMember("transcript", cells.OrEmpty(self.Transcript()))
+        }
+        o.SetDoubleMember("duration", self.Duration())
+        const arr = jsondoc.NewArray()
+        for m in self.Marks().Items() {
+            const mo = jsondoc.NewObject()
+            mo.SetDoubleMember("t", m.Time())
+            mo.SetStringMember("text", m.Text())
+            arr.AddObjectElement(mo)
+        }
+        o.SetArrayMember("marks", arr)
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(o)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = values.WriteFile(RecordingInfoSidecar(self.Path()), values.OctetsOfText(jsondoc.ToString(node, true))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+
+    fn Mark(self, t f64, text String) void {
+        const s = cells.Strip(text)
+        if s == "" return
+        for m in self.Marks().Items() {
+            if m.Text() == s return
+        }
+        self.Marks().Add(NewRecordingMark(t, s))
+    }
+
+    fn TimeOf(self, text String) f64 {
+        const s = cells.Strip(text)
+        for m in self.Marks().Items() {
+            if m.Text() == s return m.Time()
+        }
+        for m2 in self.Marks().Items() {
+            if cells.Length(s) > 3 && (strings.StartsWith(m2.Text(), s) || strings.StartsWith(s, m2.Text())) return m2.Time()
+        }
+        return 0.0
+    }
+
+    fn TextsUntil(self, t f64, window f64) cells.List<String> {
+        const list = cells.Texts()
+        for m in self.Marks().Items() {
+            if m.Time() <= t && m.Time() >= t - window {
+                list.Add(m.Text())
+            }
+        }
+        return list
+    }
+}
+
+fn NoRecordingInfo() RecordingInfo { RecordingInfo { cell = cells.NullCell<recordingInfoData>() } }
+
+fn recordingInfoFields() recordingInfoData {
+
+    recordingInfoData {
+        path = ""
+        transcript = .None
+        duration = 0.0
+        marks = cells.Handles<RecordingMark>()
+    }
+}
+
+fn freshRecordingInfo() RecordingInfo {
+
+    RecordingInfo { cell = cells.NewCell(recordingInfoFields()) }
+}
+
+fn NewRecordingInfo() RecordingInfo {
+    const made = freshRecordingInfo()
+    made
+}
+
+fn RecordingInfoSidecar(mediaPath String) String {
+    return mediaPath + ".json"
+}
+
+fn RecordingInfoLoad(mediaPath String) RecordingInfo {
+    const info = NewRecordingInfo()
+    info.SetPath(strings.Copy(mediaPath))
+    if !values.FileExists(RecordingInfoSidecar(mediaPath)) return info
+    var failure Option<values.Fault> = .None
+    while true {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromFile(RecordingInfoSidecar(mediaPath)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const o = parser.GetRoot().GetObject()
+        if o.HasMember("transcript") {
+            info.SetTranscript(.Some(o.GetStringMember("transcript")))
+        }
+        if o.HasMember("duration") {
+            info.SetDuration(o.GetDoubleMember("duration"))
+        }
+        if o.HasMember("marks") {
+            const info2 = info.Clone()
+            o.GetArrayMember("marks").ForeachElement(fn(a jsondoc.Array, i u32, node jsondoc.Node) void capture($info2) {
+                const mo = node.GetObject()
+                info2.Marks().Add(NewRecordingMark(mo.GetDoubleMember("t"), mo.GetStringMember("text")))
+            })
+        }
+        break
+    }
+    return info
+}
+
+struct recorderData {
+    startedAt i64
+    pipelineValue media.Node
+    watched Option<media.BusWatch>
+    video bool
+    path String
+    running bool
+    stoppedEvent cells.Signal<recorderStopped>
+}
+
+struct Recorder implements cells.Handle<Recorder> {
+    cell cells.Cell<recorderData>
+
+    fn Clone(self) Recorder { Recorder { cell = self.cell.Clone() } }
+
+    fn Same(self, other Recorder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn StartedAt(self) i64 { cells.Read(self.cell, fn(data recorderData) i64 { data.startedAt }) }
+
+    fn SetStartedAt(self, value i64) void { self.cell.Edit(fn(&data recorderData) void capture(value) { data.startedAt = value }) }
+
+    fn Pipeline(self) media.Node { cells.Read(self.cell, fn(data recorderData) media.Node { data.pipelineValue.Clone() }) }
+
+    fn SetPipeline(self, value media.Node) void { self.cell.Edit(fn(&data recorderData) void capture(value) { data.pipelineValue = value.Clone() }) }
+
+    fn Video(self) bool { cells.Read(self.cell, fn(data recorderData) bool { data.video }) }
+
+    fn SetVideo(self, value bool) void { self.cell.Edit(fn(&data recorderData) void capture(value) { data.video = value }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data recorderData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data recorderData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Running(self) bool { cells.Read(self.cell, fn(data recorderData) bool { data.running }) }
+
+    fn SetRunning(self, value bool) void { self.cell.Edit(fn(&data recorderData) void capture(value) { data.running = value }) }
+
+    fn OnStopped(self, $handler fn(String, bool) void) u64 { cells.Read(self.cell, fn(data recorderData) cells.Signal<recorderStopped> { data.stoppedEvent.Clone() }).Connect(fn(value recorderStopped) void capture($handler) { handler(value.path, value.ok) }) }
+
+    fn EmitStopped(self, path String, ok bool) void { cells.Read(self.cell, fn(data recorderData) cells.Signal<recorderStopped> { data.stoppedEvent.Clone() }).Emit(recorderStopped { path = strings.Copy(path) ok = ok }) }
+
+    fn ForgetStopped(self, id u64) void { cells.Read(self.cell, fn(data recorderData) cells.Signal<recorderStopped> { data.stoppedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data recorderData) cells.Signal<recorderStopped> { data.stoppedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Elapsed(self) f64 {
+        return values.RealOfI64(values.MonotonicMicros() - self.StartedAt()) / 1000000.0 if self.Running() else 0.0
+    }
+
+    fn Description(self) String {
+        const loc = values.Replaced(values.Replaced(self.Path(), "\\", "\\\\"), "\"", "\\\"")
+        const asrc = "audiotestsrc is-live=true wave=sine freq=440 volume=0.2" if self.TestMode() else "autoaudiosrc"
+        if !self.Video() {
+            if strings.EndsWith(self.Path(), ".ogg") return asrc + " ! audioconvert ! audioresample ! audio/x-raw,channels=1 ! opusenc ! oggmux ! filesink location=\"" + loc + "\""
+            return asrc + " ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,channels=1,rate=22050 ! wavenc ! filesink location=\"" + loc + "\""
+        }
+        const vsrc = "videotestsrc is-live=true pattern=ball" if self.TestMode() else "autovideosrc"
+        return vsrc + " ! videoconvert ! videoscale ! videorate ! video/x-raw,width=640,height=360,framerate=24/1 ! vp8enc deadline=1 cpu-used=8 ! queue ! mux. " + asrc + " ! audioconvert ! audioresample ! audio/x-raw,channels=1 ! vorbisenc ! queue ! mux. webmmux name=mux ! filesink location=\"" + loc + "\""
+    }
+
+    fn Start(self) Result<bool, values.Fault> {
+        if self.Video() && !(RecorderCanEncode("vp8enc") && RecorderCanEncode("webmmux") && RecorderCanEncode("vorbisenc")) {
+            return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-notes", "Video recording needs the VP8 and WebM GStreamer plugins")))
+        }
+        const made = media.ParsePipeline(self.Description()) else problem { return .Err(values.NewFault("Gst.ParseError.SYNTAX", problem)) }
+        self.SetPipeline(media.NodeOf($made))
+        const owner = self.Clone()
+        self.watch(fn(message media.Message) void capture($owner) {
+            match message.Kind() {
+                End: { owner.Finish(true) }
+                Error: {
+                    values.Warn("notes recorder: " + message.Problem().Text)
+                    owner.Finish(false)
+                }
+                _: {}
+            }
+        })
+        if !self.Pipeline().Element().SetState(.Playing) {
+            discard self.Pipeline().Element().SetState(.Null)
+            self.unwatch()
+            self.SetPipeline(media.NoNode())
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-notes", "The recording could not start")))
+        }
+        self.SetRunning(true)
+        self.SetStartedAt(values.MonotonicMicros())
+        .Ok(true)
+    }
+
+    fn watch(self, $handler fn(media.Message) void) void {
+        const bus = self.Pipeline().Element().Bus() else { return }
+        const watched = media.WatchBus($bus, $handler)
+        self.cell.Edit(fn(&data recorderData) void capture($watched) { data.watched = .Some($watched) })
+    }
+
+    fn unwatch(self) void {
+        const former = self.cell.Edit(fn(&data recorderData) Option<media.BusWatch> { replace data.watched with .None })
+        discard former
+    }
+
+    fn Stop(self) void {
+        if self.Pipeline().IsNull() return
+        discard self.Pipeline().Element().SendEnd()
+        const owner = self.Clone()
+        discard sit.AddTimeout(0, 4000, fn() bool capture($owner) {
+            if !owner.Pipeline().IsNull() {
+                owner.Finish(true)
+            }
+            return false
+        })
+    }
+
+    fn Finish(self, ok bool) void {
+        if self.Pipeline().IsNull() return
+        discard self.Pipeline().Element().SetState(.Null)
+        self.unwatch()
+        self.SetPipeline(media.NoNode())
+        self.SetRunning(false)
+        self.EmitStopped(self.Path(), ok && values.FileExists(self.Path()))
+    }
+}
+
+fn NoRecorder() Recorder { Recorder { cell = cells.NullCell<recorderData>() } }
+
+fn recorderFields() recorderData {
+
+    recorderData {
+        startedAt = 0
+        pipelineValue = media.NoNode()
+        watched = .None
+        video = false
+        path = ""
+        running = false
+        stoppedEvent = cells.NewSignal<recorderStopped>()
+    }
+}
+
+fn freshRecorder() Recorder {
+
+    Recorder { cell = cells.NewCell(recorderFields()) }
+}
+
+fn NewRecorder(path String, video bool) Recorder {
+    const made = freshRecorder()
+    made.SetPath(strings.Copy(path))
+    made.SetVideo(video)
+    made
+}
+
+fn RecorderCanEncode(element String) bool {
+    return media.HasElement(element)
+}
+
+fn RecorderAudioExtension() String {
+    return "ogg" if RecorderCanEncode("opusenc") && RecorderCanEncode("oggmux") else "wav"
+}
+
+struct transcriptionData {
+    made bool
+}
+
+struct Transcription implements cells.Handle<Transcription> {
+    cell cells.Cell<transcriptionData>
+
+    fn Clone(self) Transcription { Transcription { cell = self.cell.Clone() } }
+
+    fn Same(self, other Transcription) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTranscription() Transcription { Transcription { cell = cells.NullCell<transcriptionData>() } }
+
+fn transcriptionFields() transcriptionData {
+
+    transcriptionData {
+        made = true
+    }
+}
+
+fn freshTranscription() Transcription {
+
+    Transcription { cell = cells.NewCell(transcriptionFields()) }
+}
+
+fn NewTranscription() Transcription {
+    const made = freshTranscription()
+    made
+}
+
+fn TranscriptionBusName() String { "dev.sinty.Dictation" }
+
+fn TranscriptionToWav(mediaValue String, cancellable streams.Cancellable) Result<String, values.Fault> {
+    const wav = platform.OpenTemporary("notes-rec-XXXXXX.wav") else fault { return .Err(fault) }
+    const desc = "filesrc location=\"" + values.Replaced(mediaValue, "\"", "\\\"") + "\" ! decodebin ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,channels=1,rate=16000 ! wavenc ! filesink location=\"" + values.Replaced(wav, "\"", "\\\"") + "\""
+    const made = media.ParsePipeline(desc) else problem { return .Err(values.NewFault("Gst.ParseError.SYNTAX", problem)) }
+    const graph = media.NodeOf($made)
+    const watch = cells.NewCell(busWatchData { watched = .None })
+    const failure = fibers.Await<String>(fn(answer fibers.Answer<String>) void capture(graph, watch) {
+        const bus = graph.Element().Bus() else {
+            answer.Give("")
+            return
+        }
+        const reply = answer.Clone()
+        const watched = media.WatchBus($bus, fn(message media.Message) void capture($reply) {
+            match message.Kind() {
+                End: { reply.Give("") }
+                Error: { reply.Give(message.Problem().Text) }
+                _: {}
+            }
+        })
+        watch.Edit(fn(&data busWatchData) void capture($watched) { data.watched = .Some($watched) })
+        discard graph.Element().SetState(.Playing)
+    })
+    watch.Edit(fn(&data busWatchData) void { data.watched = .None })
+    discard graph.Element().SetState(.Null)
+    if failure != "" {
+        discard values.RemoveFile(wav)
+        return .Err(values.NewFault("GLib.IOError.FAILED", failure))
+    }
+    .Ok(wav)
+}
+
+struct busWatchData {
+    watched Option<media.BusWatch>
+}
+
+fn TranscriptionServicePresent(link appcore.BusLink) bool {
+    const daemon = "org.freedesktop.DBus"
+    const owned = link.Call(daemon, "/org/freedesktop/DBus", daemon, "NameHasOwner", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(TranscriptionBusName())])), "(b)", 2000) else { return false }
+    if owned.GetChildValue(0).GetBoolean() return true
+    const names = link.Call(daemon, "/org/freedesktop/DBus", daemon, "ListActivatableNames", appcore.NoVariant(), "(as)", 2000) else { return false }
+    names.GetChildValue(0).GetStrv().Contains(TranscriptionBusName())
+}
+
+fn TranscriptionCommandFromConfig() cells.List<String> {
+    var dirs = cells.TextsOf([values.UserConfigDirectory()])
+    dirs.AddAll(textsOf(gio.XdgSystemConfigDirs()))
+    for dir2 in dirs.Items() {
+        const path = values.JoinPath([strings.Copy(dir2), "singularity", "recorder.conf"])
+        if !values.IsRegularFile(path) continue
+        const file = platform.NewKeyFile()
+        const loaded = file.LoadFromFile(path, 0) else fault {
+            discard fault
+            continue
+        }
+        discard loaded
+        if !file.HasKey("Transcription", "Command") continue
+        const line = file.GetString("Transcription", "Command") else fault {
+            discard fault
+            continue
+        }
+        const argv = gio.ShellParseArgv(line) else problem {
+            discard problem
+            continue
+        }
+        const words = textsOf(argv)
+        if words.Size() > 0 return words
+    }
+    return cells.NullList<String>()
+}
+
+fn TranscriptionTranscribe(mediaValue String, language String, cancellable streams.Cancellable) Result<String, values.Fault> {
+    const link = appcore.SessionLink() else fault { return .Err(fault) }
+    const wav = TranscriptionToWav(mediaValue, cancellable) else fault { return .Err(fault) }
+    const said = transcribeWav(link, wav, language, cancellable)
+    discard values.RemoveFile(wav)
+    said
+}
+
+fn transcribeWav(link appcore.BusLink, wav String, language String, cancellable streams.Cancellable) Result<String, values.Fault> {
+    if TranscriptionServicePresent(link) {
+        const asked = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(wav), appcore.VariantString(language)]))
+        const reply = link.Call(TranscriptionBusName(), "/dev/sinty/Dictation", "dev.sinty.Dictation", "TranscribeFile", asked, "(s)", 30 * 60 * 1000) else fault { return .Err(fault) }
+        return .Ok(cells.Strip(reply.GetChildValue(0).GetString()))
+    }
+    const argv = TranscriptionCommandFromConfig()
+    if argv.IsNull() return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.TrIn("singularity-notes", "No speech recognition service is available. Turn on dictation in Settings or install a transcription engine.")))
+    const command = cells.Texts()
+    for arg in argv.Items() {
+        command.Add(values.Replaced(values.Replaced(arg, "%f", wav), "%l", "auto" if language == "" else strings.Copy(language)))
+    }
+    const process = streams.NewSubprocess(command, 4 | 32) else fault { return .Err(fault) }
+    var output Option<String> = .None
+    var errors Option<String> = .None
+    const ended = process.CommunicateUtf8(.None, &output, &errors, cancellable) else fault { return .Err(fault) }
+    discard ended
+    if !process.Successful() return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-notes", "The speech engine stopped unexpectedly")))
+    .Ok(cells.Strip(cells.Or(output, "")))
+}

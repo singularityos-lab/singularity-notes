@@ -1,0 +1,5 @@
+package main
+
+import notes
+
+fn main(args [String]) i32 { notes.Main(args) }

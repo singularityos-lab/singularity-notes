@@ -1,0 +1,745 @@
+package notes
+
+import sinty.appcore
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import sit
+import std.text as strings
+
+struct htmlImageData {
+    src String
+    block Block
+}
+
+struct HtmlImage implements cells.Handle<HtmlImage> {
+    cell cells.Cell<htmlImageData>
+
+    fn Clone(self) HtmlImage { HtmlImage { cell = self.cell.Clone() } }
+
+    fn Same(self, other HtmlImage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Src(self) String { cells.Read(self.cell, fn(data htmlImageData) String { strings.Copy(data.src) }) }
+
+    fn SetSrc(self, value String) void { self.cell.Edit(fn(&data htmlImageData) void capture(value) { data.src = strings.Copy(value) }) }
+
+    fn Block(self) Block { cells.Read(self.cell, fn(data htmlImageData) Block { data.block.Clone() }) }
+
+    fn SetBlock(self, value Block) void { self.cell.Edit(fn(&data htmlImageData) void capture(value) { data.block = value.Clone() }) }
+}
+
+fn NoHtmlImage() HtmlImage { HtmlImage { cell = cells.NullCell<htmlImageData>() } }
+
+fn htmlImageFields() htmlImageData {
+
+    htmlImageData {
+        src = ""
+        block = NoBlock()
+    }
+}
+
+fn freshHtmlImage() HtmlImage {
+
+    HtmlImage { cell = cells.NewCell(htmlImageFields()) }
+}
+
+fn NewHtmlImage(src String, block Block) HtmlImage {
+    const made = freshHtmlImage()
+    made.SetSrc(strings.Copy(src))
+    made.SetBlock(block.Clone())
+    made
+}
+
+struct htmlConverterData {
+    blocks cells.List<Block>
+    images cells.List<HtmlImage>
+    title String
+    current Block
+    listDepth i32
+    listKinds cells.List<BlockKind>
+    bold bool
+    italic bool
+    underline bool
+    strike bool
+    code bool
+    highlight String
+    color String
+    href String
+    inPre bool
+    baseUrl String
+    headingShift i32
+}
+
+struct HtmlConverter implements cells.Handle<HtmlConverter> {
+    cell cells.Cell<htmlConverterData>
+
+    fn Clone(self) HtmlConverter { HtmlConverter { cell = self.cell.Clone() } }
+
+    fn Same(self, other HtmlConverter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn BlocksValue(self) cells.List<Block> { cells.Read(self.cell, fn(data htmlConverterData) cells.List<Block> { data.blocks.Clone() }) }
+
+    fn SetBlocksValue(self, value cells.List<Block>) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.blocks = value.Clone() }) }
+
+    fn Images(self) cells.List<HtmlImage> { cells.Read(self.cell, fn(data htmlConverterData) cells.List<HtmlImage> { data.images.Clone() }) }
+
+    fn SetImages(self, value cells.List<HtmlImage>) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.images = value.Clone() }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data htmlConverterData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Current(self) Block { cells.Read(self.cell, fn(data htmlConverterData) Block { data.current.Clone() }) }
+
+    fn SetCurrent(self, value Block) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.current = value.Clone() }) }
+
+    fn ListDepth(self) i32 { cells.Read(self.cell, fn(data htmlConverterData) i32 { data.listDepth }) }
+
+    fn SetListDepth(self, value i32) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.listDepth = value }) }
+
+    fn ListKinds(self) cells.List<BlockKind> { cells.Read(self.cell, fn(data htmlConverterData) cells.List<BlockKind> { data.listKinds.Clone() }) }
+
+    fn SetListKinds(self, value cells.List<BlockKind>) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.listKinds = value.Clone() }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data htmlConverterData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data htmlConverterData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data htmlConverterData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data htmlConverterData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.strike = value }) }
+
+    fn Code(self) bool { cells.Read(self.cell, fn(data htmlConverterData) bool { data.code }) }
+
+    fn SetCode(self, value bool) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.code = value }) }
+
+    fn Highlight(self) String { cells.Read(self.cell, fn(data htmlConverterData) String { strings.Copy(data.highlight) }) }
+
+    fn SetHighlight(self, value String) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.highlight = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data htmlConverterData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Href(self) String { cells.Read(self.cell, fn(data htmlConverterData) String { strings.Copy(data.href) }) }
+
+    fn SetHref(self, value String) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.href = strings.Copy(value) }) }
+
+    fn InPre(self) bool { cells.Read(self.cell, fn(data htmlConverterData) bool { data.inPre }) }
+
+    fn SetInPre(self, value bool) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.inPre = value }) }
+
+    fn BaseUrl(self) String { cells.Read(self.cell, fn(data htmlConverterData) String { strings.Copy(data.baseUrl) }) }
+
+    fn SetBaseUrl(self, value String) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.baseUrl = strings.Copy(value) }) }
+
+    fn HeadingShift(self) i32 { cells.Read(self.cell, fn(data htmlConverterData) i32 { data.headingShift }) }
+
+    fn SetHeadingShift(self, value i32) void { self.cell.Edit(fn(&data htmlConverterData) void capture(value) { data.headingShift = value }) }
+
+    fn Convert(self, html String, mainOnly bool) void {
+        self.BlocksValue().Clear()
+        self.Images().Clear()
+        const text = strings.Copy(html)
+        if cells.Strip(text) == "" return
+        const doc = xmldoc.ParseHtml(values.OctetsOfText(text).Text(), ((1 | 32) | 64) | 2048)
+        if doc.IsNull() return
+        const root = doc.Root()
+        if !root.IsNull() {
+            const t = HtmlConverterFind(root, "title")
+            if !t.IsNull() {
+                self.SetTitle(cells.Strip(HtmlConverterCollapse(t.Content())))
+            }
+            var start = root
+            if mainOnly {
+                const article = HtmlConverterFind(root, "article")
+                const mainEl = HtmlConverterFind(root, "main")
+                if !article.IsNull() {
+                    start = article
+                } else {
+                    if !mainEl.IsNull() {
+                        start = mainEl
+                    } else {
+                        const body = HtmlConverterFind(root, "body")
+                        if !body.IsNull() {
+                            start = body
+                        }
+                    }
+                }
+            }
+            self.Walk(start)
+            self.Flush()
+        }
+        while self.BlocksValue().Size() > 0 && cells.Strip(self.BlocksValue().At(self.BlocksValue().Size() - 1).PlainText()) == "" && !self.BlocksValue().At(self.BlocksValue().Size() - 1).Kind().IsObject() {
+            discard self.BlocksValue().RemoveAt(self.BlocksValue().Size() - 1)
+        }
+        const cleaned = cells.Handles<Block>()
+        var prevEmpty = false
+        for b in self.BlocksValue().Items() {
+            const empty = !b.Kind().IsObject() && cells.Strip(b.PlainText()) == "" && b.Kind() != BlockKind.Code
+            if empty && (prevEmpty || cleaned.Size() == 0) continue
+            cleaned.Add(b.Clone())
+            prevEmpty = empty
+        }
+        self.SetBlocksValue(cleaned.Clone())
+    }
+
+    fn Flush(self) void {
+        if self.Current().IsNull() return
+        if self.Current().Kind() != BlockKind.Paragraph || cells.Strip(self.Current().PlainText()) != "" || self.Current().Tags().Size() > 0 {
+            if self.Current().Spans().Size() > 0 {
+                const first = self.Current().Spans().At(0)
+                first.SetText(cells.Chug(first.Text()))
+                const last = self.Current().Spans().At(self.Current().Spans().Size() - 1)
+                last.SetText(cells.Chomp(last.Text()))
+            }
+            self.BlocksValue().Add(self.Current())
+        } else {
+            if self.BlocksValue().Size() > 0 {
+                self.BlocksValue().Add(NewBlock(BlockKind.Paragraph))
+            }
+        }
+        self.SetCurrent(NoBlock())
+    }
+
+    fn EnsureBlock(self) void {
+        if !self.Current().IsNull() return
+        if self.ListDepth() > 0 {
+            self.SetCurrent(NewBlock(self.ListKinds().At(self.ListKinds().Size() - 1)))
+            self.Current().SetIndent(self.ListDepth() - 1)
+        } else {
+            self.SetCurrent(NewBlock(BlockKind.Paragraph))
+        }
+    }
+
+    fn AddText(self, raw String) void {
+        var t = strings.Copy(raw) if self.InPre() else HtmlConverterCollapse(raw)
+        if t == "" return
+        if self.InPre() {
+            const lines = cells.Split(t, "\n", 0)
+            for i in range(0, lines.Size(), 1) {
+                if i > 0 {
+                    self.Flush()
+                }
+                if self.Current().IsNull() {
+                    self.SetCurrent(NewBlock(BlockKind.Code))
+                }
+                self.Current().SetRaw(self.Current().Raw() + lines.At(i))
+            }
+            return
+        }
+        if self.Current().IsNull() && cells.Strip(t) == "" return
+        self.EnsureBlock()
+        if self.Current().Spans().Size() == 0 {
+            t = self.TakeCheckGlyph(t)
+        }
+        if t == "" return
+        const s = NewSpan(t, self.Bold(), self.Italic(), self.Href())
+        s.SetUnderline(self.Underline())
+        s.SetStrike(self.Strike())
+        s.SetCode(self.Code())
+        s.SetHighlight(self.Highlight())
+        s.SetColor(self.Color())
+        self.Current().Add(s)
+    }
+
+    fn Absolute(self, url String) String {
+        if strings.StartsWith(url, "http://") || strings.StartsWith(url, "https://") || strings.StartsWith(url, "data:") || strings.StartsWith(url, "mailto:") return strings.Copy(url)
+        if self.BaseUrl() == "" return strings.Copy(url)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = appcore.ResolveUri(.Some(self.BaseUrl()), url) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return strings.Copy(got)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.UriError") {
+                    const e = raised.Clone()
+                    return strings.Copy(url)
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn TakeCheckGlyph(self, t String) String {
+        const s = cells.Chug(t)
+        var on = false
+        if strings.StartsWith(s, NoteClipChecked()) || strings.StartsWith(s, "☒") {
+            on = true
+        } else {
+            if strings.StartsWith(s, NoteClipUnchecked()) {
+                on = false
+            } else {
+                return strings.Copy(t)
+            }
+        }
+        if self.Current().Kind() != BlockKind.Check {
+            self.Current().SetKind(BlockKind.Check)
+            self.Current().SetChecked(on)
+        }
+        return cells.Chug(cells.Substring(s, cells.Length(NoteClipChecked()), -1))
+    }
+
+    fn Checkbox(self, n xmldoc.Node) void {
+        if values.Down(cells.Or(n.Prop("type"), "")) != "checkbox" return
+        self.EnsureBlock()
+        if cells.Strip(self.Current().PlainText()) != "" return
+        self.Current().SetKind(BlockKind.Check)
+        self.Current().SetChecked(!n.Prop("checked").IsNone())
+    }
+
+    fn Walk(self, node xmldoc.Node) void {
+        var n = node
+        while !n.IsNull() {
+            if n.Kind() == xmldoc.TextNode() || n.Kind() == xmldoc.CDataNode() {
+                self.AddText(cells.Or(n.Text(), ""))
+                n = n.Next()
+                continue
+            }
+            if n.Kind() != xmldoc.ElementNode() {
+                n = n.Next()
+                continue
+            }
+            const name = values.Down(n.Name())
+            if name == "input" {
+                self.Checkbox(n)
+                n = n.Next()
+                continue
+            }
+            if HtmlConverterSkip().Contains(name) {
+                n = n.Next()
+                continue
+            }
+            const cls = n.Prop("class")
+            if !cls.IsNone() && (strings.Contains(cells.OrEmpty(cls), "sidebar") || strings.Contains(cells.OrEmpty(cls), "advert") || strings.Contains(cells.OrEmpty(cls), "cookie") || strings.Contains(cells.OrEmpty(cls), "share-buttons")) {
+                n = n.Next()
+                continue
+            }
+            self.Element(n, name)
+            n = n.Next()
+        }
+    }
+
+    fn Element(self, n xmldoc.Node, name String) void {
+        if name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6" {
+            self.Flush()
+            self.SetCurrent(NewBlock(BlockKindHeading(numeric.MinInt(6, i32.From(values.SmallOfU8(cells.ByteAt(name, 1))) - 48 + self.HeadingShift()))))
+            self.Walk(n.Children())
+            self.Flush()
+            return
+        }
+        if name == "br" {
+            if !self.Current().IsNull() && self.Current().Kind() != BlockKind.Paragraph {
+                const keep = self.Current().Kind()
+                const ind = self.Current().Indent()
+                self.Flush()
+                self.SetCurrent(NewBlock(keep if keep == BlockKind.Quote else BlockKind.Paragraph))
+                self.Current().SetIndent(ind)
+            } else {
+                self.Flush()
+            }
+            return
+        }
+        if name == "hr" {
+            self.Flush()
+            self.BlocksValue().Add(NewBlock(BlockKind.Rule))
+            return
+        }
+        if name == "ul" || name == "ol" {
+            self.Flush()
+            self.SetListDepth(self.ListDepth() + 1)
+            self.ListKinds().Add(BlockKind.Numbered if name == "ol" else BlockKind.Bullet)
+            self.Walk(n.Children())
+            self.Flush()
+            discard self.ListKinds().RemoveAt(self.ListKinds().Size() - 1)
+            self.SetListDepth(self.ListDepth() - 1)
+            return
+        }
+        if name == "li" {
+            self.Flush()
+            self.EnsureBlock()
+            self.Walk(n.Children())
+            self.Flush()
+            return
+        }
+        if name == "blockquote" {
+            self.Flush()
+            self.SetCurrent(NewBlock(BlockKind.Quote))
+            self.Walk(n.Children())
+            self.Flush()
+            return
+        }
+        if name == "pre" {
+            self.Flush()
+            self.SetInPre(true)
+            self.Walk(n.Children())
+            self.Flush()
+            self.SetInPre(false)
+            return
+        }
+        if name == "img" {
+            var src = n.Prop("src")
+            if src.IsNone() || cells.IsText(src, "") {
+                src = n.Prop("data-src")
+            }
+            if src.IsNone() || cells.IsText(src, "") return
+            self.Flush()
+            const b = NewBlock(BlockKind.Image)
+            b.SetAlt(cells.Or(n.Prop("alt"), ""))
+            b.SetImage(self.Absolute(cells.OrEmpty(src)))
+            const iw = numeric.ParseInt(cells.Or(n.Prop("width"), "0"))
+            if iw > 0 && iw < 4000 {
+                b.SetWidth(iw)
+            }
+            self.BlocksValue().Add(b.Clone())
+            self.Images().Add(NewHtmlImage(b.Image(), b))
+            return
+        }
+        if name == "en-media" {
+            self.Flush()
+            const m = NewBlock(BlockKind.Image)
+            m.SetAlt(cells.Or(n.Prop("type"), ""))
+            m.SetImage("enex-hash:" + cells.Or(n.Prop("hash"), ""))
+            self.BlocksValue().Add(m.Clone())
+            self.Images().Add(NewHtmlImage(m.Image(), m))
+            return
+        }
+        if name == "en-todo" {
+            self.Flush()
+            self.SetCurrent(NewBlock(BlockKind.Check))
+            self.Current().SetChecked(cells.IsText(n.Prop("checked"), "true"))
+            return
+        }
+        if name == "input" return
+        if name == "table" {
+            self.Flush()
+            self.Table(n)
+            return
+        }
+        if name == "a" {
+            const saved = self.Href()
+            const h = n.Prop("href")
+            if !h.IsNone() && !strings.StartsWith(cells.OrEmpty(h), "javascript:") && !strings.StartsWith(cells.OrEmpty(h), "#") {
+                self.SetHref(values.Replaced(values.Replaced(self.Absolute(cells.OrEmpty(h)), " ", "%20"), ")", "%29"))
+            }
+            self.Walk(n.Children())
+            self.SetHref(strings.Copy(saved))
+            return
+        }
+        if name == "b" || name == "strong" {
+            const ob = self.Bold()
+            self.SetBold(true)
+            self.Walk(n.Children())
+            self.SetBold(ob)
+            return
+        }
+        if name == "i" || name == "em" || name == "cite" {
+            const oi = self.Italic()
+            self.SetItalic(true)
+            self.Walk(n.Children())
+            self.SetItalic(oi)
+            return
+        }
+        if name == "u" || name == "ins" {
+            const ou = self.Underline()
+            self.SetUnderline(true)
+            self.Walk(n.Children())
+            self.SetUnderline(ou)
+            return
+        }
+        if name == "s" || name == "del" || name == "strike" {
+            const os = self.Strike()
+            self.SetStrike(true)
+            self.Walk(n.Children())
+            self.SetStrike(os)
+            return
+        }
+        if name == "code" || name == "kbd" || name == "samp" || name == "tt" {
+            if self.InPre() {
+                self.Walk(n.Children())
+                return
+            }
+            const oc = self.Code()
+            self.SetCode(true)
+            self.Walk(n.Children())
+            self.SetCode(oc)
+            return
+        }
+        if name == "mark" {
+            const oh = self.Highlight()
+            self.SetHighlight(HtmlConverterMarker(cells.Or(HtmlConverterHexOf(values.EitherText(HtmlConverterStyleProp(n.Prop("style"), "background-color"), HtmlConverterStyleProp(n.Prop("style"), "background"))), "yellow")))
+            self.Walk(n.Children())
+            self.SetHighlight(strings.Copy(oh))
+            return
+        }
+        if name == "span" || name == "font" {
+            const ocol = self.Color()
+            const ohl = self.Highlight()
+            const sb = self.Bold()
+            const si = self.Italic()
+            const su = self.Underline()
+            const ss = self.Strike()
+            const style = n.Prop("style")
+            var c = HtmlConverterStyleColor(cells.OrEmpty(style)) if !style.IsNone() else .None
+            if c.IsNone() && !style.IsNone() {
+                c = HtmlConverterHexOf(HtmlConverterStyleProp(style, "color"))
+            }
+            if c.IsNone() && name == "font" {
+                c = n.Prop("color")
+            }
+            if !c.IsNone() {
+                self.SetColor(cells.OrEmpty(c))
+            }
+            const bg = HtmlConverterHexOf(values.EitherText(HtmlConverterStyleProp(style, "background-color"), HtmlConverterStyleProp(style, "background")))
+            if !bg.IsNone() && !cells.IsText(bg, "#ffffff") {
+                self.SetHighlight(HtmlConverterMarker(cells.OrEmpty(bg)))
+            }
+            const fw = HtmlConverterStyleProp(style, "font-weight")
+            if !fw.IsNone() {
+                self.SetBold(cells.IsText(fw, "bold") || cells.IsText(fw, "bolder") || numeric.ParseInt(cells.OrEmpty(fw)) >= 600)
+            }
+            const fs = HtmlConverterStyleProp(style, "font-style")
+            if !fs.IsNone() {
+                self.SetItalic(cells.IsText(fs, "italic") || cells.IsText(fs, "oblique"))
+            }
+            const td = values.EitherText(HtmlConverterStyleProp(style, "text-decoration"), HtmlConverterStyleProp(style, "text-decoration-line"))
+            if !td.IsNone() && strings.Contains(cells.OrEmpty(td), "underline") {
+                self.SetUnderline(true)
+            }
+            if !td.IsNone() && strings.Contains(cells.OrEmpty(td), "line-through") {
+                self.SetStrike(true)
+            }
+            self.Walk(n.Children())
+            self.SetColor(strings.Copy(ocol))
+            self.SetHighlight(strings.Copy(ohl))
+            self.SetBold(sb)
+            self.SetItalic(si)
+            self.SetUnderline(su)
+            self.SetStrike(ss)
+            return
+        }
+        if HtmlConverterBlocks().Contains(name) {
+            self.Flush()
+            self.Walk(n.Children())
+            self.Flush()
+        } else {
+            self.Walk(n.Children())
+        }
+    }
+
+    fn Table(self, n xmldoc.Node) void {
+        const t = NewTableData()
+        self.CollectRows(n.Children(), t)
+        if t.Rows().Size() == 0 return
+        t.Normalize()
+        if t.Columns() == 1 && t.Rows().Size() <= 1 {
+            self.SetCurrent(NewBlock(BlockKind.Paragraph))
+            self.Current().Add(NewSpan(t.Cell(0, 0), false, false, ""))
+            self.Flush()
+            return
+        }
+        const b = NewBlock(BlockKind.Table)
+        b.SetTable(t.Clone())
+        self.BlocksValue().Add(b.Clone())
+    }
+
+    fn CollectRows(self, node xmldoc.Node, t TableData) void {
+        var n = node
+        while !n.IsNull() {
+            if n.Kind() != xmldoc.ElementNode() {
+                n = n.Next()
+                continue
+            }
+            const name = values.Down(n.Name())
+            if name == "tr" {
+                const row = cells.Texts()
+                const r = t.Rows().Size()
+                var c = n.Children()
+                while !c.IsNull() {
+                    if c.Kind() != xmldoc.ElementNode() {
+                        c = c.Next()
+                        continue
+                    }
+                    const cn = values.Down(c.Name())
+                    if cn != "td" && cn != "th" {
+                        c = c.Next()
+                        continue
+                    }
+                    const style = c.Prop("style")
+                    const bg = HtmlConverterHexOf(values.EitherText(HtmlConverterStyleProp(style, "background-color"), HtmlConverterStyleProp(style, "background")))
+                    if !bg.IsNone() && !cells.IsText(bg, "#ffffff") {
+                        t.SetShade(r, row.Size(), cells.OrEmpty(bg))
+                    }
+                    const align = values.EitherText(HtmlConverterStyleProp(style, "text-align"), c.Prop("align"))
+                    if !align.IsNone() && (cells.IsText(align, "right") || cells.IsText(align, "center")) {
+                        while t.Aligns().Size() <= row.Size() {
+                            t.Aligns().Add("")
+                        }
+                        if t.Aligns().At(row.Size()) == "" {
+                            t.Aligns().Set(row.Size(), cells.OrEmpty(align))
+                        }
+                    }
+                    row.Add(cells.Strip(HtmlConverterCollapse(c.Content())))
+                    c = c.Next()
+                }
+                if row.Size() > 0 {
+                    t.Rows().Add(row.Clone())
+                }
+            } else {
+                if name == "thead" || name == "tbody" || name == "tfoot" {
+                    self.CollectRows(n.Children(), t)
+                }
+            }
+            n = n.Next()
+        }
+    }
+}
+
+fn NoHtmlConverter() HtmlConverter { HtmlConverter { cell = cells.NullCell<htmlConverterData>() } }
+
+fn htmlConverterFields() htmlConverterData {
+
+    htmlConverterData {
+        blocks = cells.Handles<Block>()
+        images = cells.Handles<HtmlImage>()
+        title = ""
+        current = NoBlock()
+        listDepth = 0
+        listKinds = cells.NewList<BlockKind>(fn(value BlockKind) BlockKind { value }, fn(left BlockKind, right BlockKind) bool { left == right })
+        bold = false
+        italic = false
+        underline = false
+        strike = false
+        code = false
+        highlight = ""
+        color = ""
+        href = ""
+        inPre = false
+        baseUrl = ""
+        headingShift = 1
+    }
+}
+
+fn freshHtmlConverter() HtmlConverter {
+
+    HtmlConverter { cell = cells.NewCell(htmlConverterFields()) }
+}
+
+fn NewHtmlConverter() HtmlConverter {
+    const made = freshHtmlConverter()
+    made
+}
+
+@threadlocal
+var htmlConverterSkipKept cells.List<String> = cells.TextsOf(["script", "style", "noscript", "nav", "footer", "aside", "form", "iframe", "svg", "button", "input", "select", "textarea", "head", "template", "object", "embed"])
+
+fn HtmlConverterSkip() cells.List<String> { htmlConverterSkipKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var htmlConverterBlocksKept cells.List<String> = cells.TextsOf(["p", "div", "section", "article", "main", "header", "figure", "figcaption", "address", "dl", "dt", "dd", "center", "details", "summary", "en-note", "body"])
+
+fn HtmlConverterBlocks() cells.List<String> { htmlConverterBlocksKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn HtmlConverterToMarkdown(html String, baseUrl String, mainOnly bool) String {
+    const c = NewHtmlConverter()
+    c.SetBaseUrl(strings.Copy(baseUrl))
+    c.Convert(html, mainOnly)
+    return RichTextRender(c.BlocksValue())
+}
+
+fn HtmlConverterFind(node xmldoc.Node, name String) xmldoc.Node {
+    var n = node
+    while !n.IsNull() {
+        if n.Kind() == xmldoc.ElementNode() {
+            if values.Down(n.Name()) == name return n
+            const inner = HtmlConverterFind(n.Children(), name)
+            if !inner.IsNull() return inner
+        }
+        n = n.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn HtmlConverterCollapse(s String) String {
+    const sb = cells.NewWriter()
+    var space = false
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c == 32 || c == 10 || c == 9 || c == 13 || c == 0xa0 {
+            if !space {
+                sb.AppendChar(32)
+            }
+            space = true
+        } else {
+            sb.AppendChar(c)
+            space = false
+        }
+    }
+    return sb.Text()
+}
+
+fn HtmlConverterStyleProp(style Option<String>, name String) Option<String> {
+    if style.IsNone() return .None
+    for decl in cells.Split(cells.OrEmpty(style), ";", 0).Items() {
+        const colon = cells.IndexOf(decl, ":", 0)
+        if colon < 0 continue
+        if values.Down(cells.Strip(cells.Substring(decl, 0, colon))) == name return .Some(values.Down(cells.Strip(cells.Substring(decl, colon + 1, -1))))
+    }
+    return .None
+}
+
+fn HtmlConverterHexOf(v Option<String>) Option<String> {
+    if v.IsNone() return .None
+    const s = cells.Strip(cells.OrEmpty(v))
+    if strings.StartsWith(s, "#") && (cells.Length(s) == 7 || cells.Length(s) == 4) return .Some(strings.Copy(s))
+    if strings.StartsWith(s, "rgb") {
+        const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const parsed = sit.ParseRgba(s)
+        match parsed {
+            Some(color): { c = color }
+            None: {}
+        }
+        if parsed.IsSome() && c.Alpha > 0.0 return .Some("#" + values.Hex(values.UlongOfI32(values.IntOfF64(numeric.Round(c.Red * 255.0))), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(numeric.Round(c.Green * 255.0))), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(numeric.Round(c.Blue * 255.0))), 2))
+    }
+    return .None
+}
+
+fn HtmlConverterMarker(hex String) String {
+    return "yellow" if hex == "#ffe066" else strings.Copy(hex)
+}
+
+fn HtmlConverterStyleColor(style String) Option<String> {
+    for decl in cells.Split(style, ";", 0).Items() {
+        const colon = cells.IndexOf(decl, ":", 0)
+        if colon < 0 continue
+        if values.Down(cells.Strip(cells.Substring(decl, 0, colon))) == "color" {
+            const v = cells.Strip(cells.Substring(decl, colon + 1, -1))
+            if strings.StartsWith(v, "#") && (cells.Length(v) == 7 || cells.Length(v) == 4) return .Some(strings.Copy(v))
+        }
+    }
+    return .None
+}

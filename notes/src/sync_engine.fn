@@ -1,0 +1,582 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.jsondoc
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct syncItemData {
+    localId String
+    remoteId String
+    etag String
+    baseState NoteState
+}
+
+struct SyncItem implements cells.Handle<SyncItem> {
+    cell cells.Cell<syncItemData>
+
+    fn Clone(self) SyncItem { SyncItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other SyncItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn LocalId(self) String { cells.Read(self.cell, fn(data syncItemData) String { strings.Copy(data.localId) }) }
+
+    fn SetLocalId(self, value String) void { self.cell.Edit(fn(&data syncItemData) void capture(value) { data.localId = strings.Copy(value) }) }
+
+    fn RemoteId(self) String { cells.Read(self.cell, fn(data syncItemData) String { strings.Copy(data.remoteId) }) }
+
+    fn SetRemoteId(self, value String) void { self.cell.Edit(fn(&data syncItemData) void capture(value) { data.remoteId = strings.Copy(value) }) }
+
+    fn Etag(self) String { cells.Read(self.cell, fn(data syncItemData) String { strings.Copy(data.etag) }) }
+
+    fn SetEtag(self, value String) void { self.cell.Edit(fn(&data syncItemData) void capture(value) { data.etag = strings.Copy(value) }) }
+
+    fn BaseState(self) NoteState { cells.Read(self.cell, fn(data syncItemData) NoteState { data.baseState.Clone() }) }
+
+    fn SetBaseState(self, value NoteState) void { self.cell.Edit(fn(&data syncItemData) void capture(value) { data.baseState = value.Clone() }) }
+}
+
+fn NoSyncItem() SyncItem { SyncItem { cell = cells.NullCell<syncItemData>() } }
+
+fn syncItemFields() syncItemData {
+
+    syncItemData {
+        localId = ""
+        remoteId = ""
+        etag = ""
+        baseState = NewNoteState("", "", false)
+    }
+}
+
+fn freshSyncItem() SyncItem {
+
+    SyncItem { cell = cells.NewCell(syncItemFields()) }
+}
+
+fn NewSyncItem() SyncItem {
+    const made = freshSyncItem()
+    made
+}
+
+struct syncReportData {
+    uploaded i32
+    downloaded i32
+    deletedLocal i32
+    deletedRemote i32
+    merged i32
+    conflicts i32
+}
+
+struct SyncReport implements cells.Handle<SyncReport> {
+    cell cells.Cell<syncReportData>
+
+    fn Clone(self) SyncReport { SyncReport { cell = self.cell.Clone() } }
+
+    fn Same(self, other SyncReport) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Uploaded(self) i32 { cells.Read(self.cell, fn(data syncReportData) i32 { data.uploaded }) }
+
+    fn SetUploaded(self, value i32) void { self.cell.Edit(fn(&data syncReportData) void capture(value) { data.uploaded = value }) }
+
+    fn Downloaded(self) i32 { cells.Read(self.cell, fn(data syncReportData) i32 { data.downloaded }) }
+
+    fn SetDownloaded(self, value i32) void { self.cell.Edit(fn(&data syncReportData) void capture(value) { data.downloaded = value }) }
+
+    fn DeletedLocal(self) i32 { cells.Read(self.cell, fn(data syncReportData) i32 { data.deletedLocal }) }
+
+    fn SetDeletedLocal(self, value i32) void { self.cell.Edit(fn(&data syncReportData) void capture(value) { data.deletedLocal = value }) }
+
+    fn DeletedRemote(self) i32 { cells.Read(self.cell, fn(data syncReportData) i32 { data.deletedRemote }) }
+
+    fn SetDeletedRemote(self, value i32) void { self.cell.Edit(fn(&data syncReportData) void capture(value) { data.deletedRemote = value }) }
+
+    fn Merged(self) i32 { cells.Read(self.cell, fn(data syncReportData) i32 { data.merged }) }
+
+    fn SetMerged(self, value i32) void { self.cell.Edit(fn(&data syncReportData) void capture(value) { data.merged = value }) }
+
+    fn Conflicts(self) i32 { cells.Read(self.cell, fn(data syncReportData) i32 { data.conflicts }) }
+
+    fn SetConflicts(self, value i32) void { self.cell.Edit(fn(&data syncReportData) void capture(value) { data.conflicts = value }) }
+
+    fn Describe(self) String {
+        return "up=" + format.I32(self.Uploaded()) + " down=" + format.I32(self.Downloaded()) + " del-local=" + format.I32(self.DeletedLocal()) + " del-remote=" + format.I32(self.DeletedRemote()) + " merged=" + format.I32(self.Merged()) + " conflicts=" + format.I32(self.Conflicts())
+    }
+}
+
+fn NoSyncReport() SyncReport { SyncReport { cell = cells.NullCell<syncReportData>() } }
+
+fn syncReportFields() syncReportData {
+
+    syncReportData {
+        uploaded = 0
+        downloaded = 0
+        deletedLocal = 0
+        deletedRemote = 0
+        merged = 0
+        conflicts = 0
+    }
+}
+
+fn freshSyncReport() SyncReport {
+
+    SyncReport { cell = cells.NewCell(syncReportFields()) }
+}
+
+fn NewSyncReport() SyncReport {
+    const made = freshSyncReport()
+    made
+}
+
+struct syncEngineData {
+    excludePrefixes cells.List<String>
+    items cells.Map<String, SyncItem>
+    store Option<sinty.NoteStore>
+    remote NotesRemote
+    statePath String
+    targetFolder String
+    includePrefix String
+    syncNotebooks bool
+    metaChanged bool
+}
+
+struct SyncEngine implements cells.Handle<SyncEngine> {
+    cell cells.Cell<syncEngineData>
+
+    fn Clone(self) SyncEngine { SyncEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other SyncEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ExcludePrefixes(self) cells.List<String> { cells.Read(self.cell, fn(data syncEngineData) cells.List<String> { data.excludePrefixes.Clone() }) }
+
+    fn SetExcludePrefixes(self, value cells.List<String>) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.excludePrefixes = value.Clone() }) }
+
+    fn Items(self) cells.Map<String, SyncItem> { cells.Read(self.cell, fn(data syncEngineData) cells.Map<String, SyncItem> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.Map<String, SyncItem>) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data syncEngineData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Remote(self) NotesRemote { cells.Read(self.cell, fn(data syncEngineData) NotesRemote { data.remote.Clone() }) }
+
+    fn SetRemote(self, value NotesRemote) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.remote = value.Clone() }) }
+
+    fn StatePath(self) String { cells.Read(self.cell, fn(data syncEngineData) String { strings.Copy(data.statePath) }) }
+
+    fn SetStatePath(self, value String) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.statePath = strings.Copy(value) }) }
+
+    fn TargetFolder(self) String { cells.Read(self.cell, fn(data syncEngineData) String { strings.Copy(data.targetFolder) }) }
+
+    fn SetTargetFolder(self, value String) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.targetFolder = strings.Copy(value) }) }
+
+    fn IncludePrefix(self) String { cells.Read(self.cell, fn(data syncEngineData) String { strings.Copy(data.includePrefix) }) }
+
+    fn SetIncludePrefix(self, value String) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.includePrefix = strings.Copy(value) }) }
+
+    fn SyncNotebooks(self) bool { cells.Read(self.cell, fn(data syncEngineData) bool { data.syncNotebooks }) }
+
+    fn SetSyncNotebooks(self, value bool) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.syncNotebooks = value }) }
+
+    fn MetaChanged(self) bool { cells.Read(self.cell, fn(data syncEngineData) bool { data.metaChanged }) }
+
+    fn SetMetaChanged(self, value bool) void { self.cell.Edit(fn(&data syncEngineData) void capture(value) { data.metaChanged = value }) }
+
+    fn LoadState(self) void {
+        self.Items().Clear()
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(self.StatePath()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = parser.GetRoot()
+            if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object return
+            const o = root.GetObject()
+            if !o.HasMember("items") return
+            const owner = self.Clone()
+            o.GetObjectMember("items").ForeachMember(fn(obj jsondoc.Object, key String, node jsondoc.Node) void capture($owner) {
+                const io = node.GetObject()
+                const it = NewSyncItem()
+                it.SetLocalId(strings.Copy(key))
+                it.SetRemoteId(io.GetStringMember("remote"))
+                it.SetEtag(io.GetStringMember("etag") if io.HasMember("etag") else "")
+                if io.HasMember("base") {
+                    it.SetBaseState(NoteStateFromJson(io.GetObjectMember("base")))
+                }
+                owner.Items().Set(strings.Copy(key), it.Clone())
+            })
+            break
+        }
+    }
+
+    fn SaveState(self) Result<bool, values.Fault> {
+        const itemsObj = jsondoc.NewObject()
+        for it in self.Items().Values().Items() {
+            const io = jsondoc.NewObject()
+            io.SetStringMember("remote", it.RemoteId())
+            io.SetStringMember("etag", it.Etag())
+            io.SetObjectMember("base", it.BaseState().ToJson())
+            itemsObj.SetObjectMember(it.LocalId(), io)
+        }
+        const root = jsondoc.NewObject()
+        root.SetStringMember("kind", self.Remote().Kind())
+        root.SetObjectMember("items", itemsObj)
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(root)
+        discard values.MakePrivateDirectories(values.DirectoryName(self.StatePath()))
+        const text = jsondoc.ToString(node, true)
+        const got = values.WriteFile(self.StatePath(), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Accepts(self, folder String) bool {
+        if self.IncludePrefix() != "" && !SyncEngineUnder(folder, self.IncludePrefix()) return false
+        for p in self.ExcludePrefixes().Items() {
+            if p != "" && SyncEngineUnder(folder, p) return false
+        }
+        return true
+    }
+
+    fn IsSynced(self, localId String) bool {
+        return self.Items().Has(localId)
+    }
+
+    fn WriteLocal(self, id String, stateValue NoteState, modified i64) Result<bool, values.Fault> {
+        var n = self.Store().Lookup(id)
+        if n.IsNone() {
+            n = .Some(sinty.NewNote(id))
+            values.Must(n).SetCreated(modified if modified > 0 else values.RealMicros() / 1000000)
+        }
+        values.Must(n).SetBody(stateValue.Content())
+        values.Must(n).SetFolder(stateValue.Folder())
+        values.Must(n).SetPinned(stateValue.Pinned())
+        values.Must(n).SetModified(modified if modified > 0 else values.RealMicros() / 1000000)
+        discard self.Store().Save(values.Must(n.Clone()), false)
+        .Ok(true)
+    }
+
+    fn Sync(self, cancellable streams.Cancellable) Result<SyncReport, values.Fault> {
+        const report = NewSyncReport()
+        const known = cells.TextTable()
+        for it in self.Items().Values().Items() {
+            known.Set(it.RemoteId(), it.Etag())
+        }
+        const got = self.Remote().List(known, cancellable) else fault { return .Err(fault) }
+        const remoteList = got.Clone()
+        const remoteById = cells.TextMap<RemoteNote>(fn(value RemoteNote) RemoteNote { value.Clone() })
+        for r in remoteList.Items() {
+            remoteById.Set(r.RemoteId(), r.Clone())
+        }
+        const handledRemote = cells.TextSet()
+        const handledLocal = cells.TextSet()
+        const pendingConflicts = noteList()
+        for it2 in self.Items().Values().Copy().Items() {
+            discard handledLocal.Add(it2.LocalId())
+            const localNote = self.Store().Lookup(it2.LocalId())
+            if !localNote.IsNone() && !self.Accepts(values.Must(localNote).Folder()) {
+                const gone = values.ValueOr<RemoteNote>(remoteById.Get(it2.RemoteId()), NoRemoteNote())
+                if !gone.IsNull() {
+                    discard handledRemote.Add(it2.RemoteId())
+                }
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = self.Remote().Remove(it2.RemoteId(), gone.Etag() if !gone.IsNull() else it2.Etag(), cancellable) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    report.SetDeletedRemote(report.DeletedRemote() + 1)
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("GLib.IOError.CANCELLED") {
+                            const e = raised.Clone()
+                            return .Err(e.Clone())
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+                discard self.Items().Unset(it2.LocalId())
+                continue
+            }
+            const r2 = values.ValueOr<RemoteNote>(remoteById.Get(it2.RemoteId()), NoRemoteNote())
+            if !r2.IsNull() {
+                discard handledRemote.Add(it2.RemoteId())
+            }
+            if !r2.IsNull() && !r2.State().IsNull() {
+                const got2 = self.Remote().Localize(r2.RemoteId(), it2.LocalId(), r2.State(), self.Store().Dir(), cancellable) else fault { return .Err(fault) }
+                r2.State().SetContent(strings.Copy(got2))
+            }
+            var remoteState = NoNoteState()
+            if !r2.IsNull() {
+                remoteState = r2.State() if !r2.State().IsNull() else (it2.BaseState() if r2.Etag() == it2.Etag() else NoNoteState())
+            }
+            if !r2.IsNull() && remoteState.IsNull() {
+                remoteState = it2.BaseState()
+            }
+            const decision = SyncMergeDecide(it2.BaseState(), SyncEngineStateOf(values.Must(localNote)) if !localNote.IsNone() else NoNoteState(), remoteState)
+            const done = self.Apply(it2, decision, r2, localNote, report, pendingConflicts, cancellable) else fault { return .Err(fault) }
+            discard done
+        }
+        for n in allNotes(self.Store()).Items() {
+            if handledLocal.Has(n.Id()) continue
+            if self.TargetFolder() != "" && n.Folder() != self.TargetFolder() continue
+            if !self.Accepts(n.Folder()) continue
+            const it3 = NewSyncItem()
+            it3.SetLocalId(n.Id())
+            const decision = SyncMergeDecide(NoNoteState(), SyncEngineStateOf(n), NoNoteState())
+            const done = self.Apply(it3, decision, NoRemoteNote(), .Some(n), report, pendingConflicts, cancellable) else fault { return .Err(fault) }
+            discard done
+        }
+        for r2 in remoteList.Items() {
+            if handledRemote.Has(r2.RemoteId()) || r2.State().IsNull() continue
+            if !self.Accepts(r2.State().Folder()) continue
+            const it3 = NewSyncItem()
+            it3.SetLocalId(sinty.NewNoteId())
+            it3.SetRemoteId(r2.RemoteId())
+            it3.SetEtag(r2.Etag())
+            const got2 = self.Remote().Localize(r2.RemoteId(), it3.LocalId(), r2.State(), self.Store().Dir(), cancellable) else fault { return .Err(fault) }
+            r2.State().SetContent(strings.Copy(got2))
+            const decision = SyncMergeDecide(NoNoteState(), NoNoteState(), r2.State())
+            const done = self.Apply(it3, decision, r2, .None, report, pendingConflicts, cancellable) else fault { return .Err(fault) }
+            discard done
+        }
+        const done = self.SaveState() else fault { return .Err(fault) }
+        discard done
+        if self.SyncNotebooks() {
+            const done2 = self.SyncMeta(cancellable) else fault { return .Err(fault) }
+            discard done2
+        }
+        return .Ok(report)
+    }
+
+    fn SyncMeta(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const path = values.JoinPath([self.Store().Dir(), NotebooksFileName()])
+        var local Option<String> = .None
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.ReadFile(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            local = .Some(values.TextFrom(got, 0))
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                    const e = raised.Clone()
+                    local = .Some("")
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const got = self.Remote().FetchMeta(cancellable) else fault { return .Err(fault) }
+        const remoteText = cells.CopyOption(got)
+        if cells.Strip(cells.OrEmpty(local)) == "" && (remoteText.IsNone() || cells.Strip(cells.OrEmpty(remoteText)) == "") return .Ok(true)
+        const merged = NotebooksMergeJson(cells.OrEmpty(local), cells.Or(remoteText, ""))
+        if !cells.IsText(local, merged) {
+            const got2 = values.WriteFile(path, values.OctetsOfText(cells.Substring(merged, 0, cells.Length(merged)))) else fault { return .Err(fault) }
+            self.SetMetaChanged(true)
+        }
+        if remoteText.IsNone() || !cells.IsText(remoteText, merged) {
+            const done = self.Remote().PutMeta(merged, cancellable) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn Apply(self, it SyncItem, d MergeResult, r RemoteNote, localNote Option<sinty.Note>, report SyncReport, conflicts cells.List<sinty.Note>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const localModified i64 = values.Must(localNote).Modified() if !localNote.IsNone() else 0
+        const matchValue = r.Etag() if !r.IsNull() else it.Etag()
+        if !d.ConflictCopy().IsNone() {
+            report.SetConflicts(report.Conflicts() + 1)
+            const copy = sinty.NewNote(sinty.NewNoteId())
+            copy.SetBody(sinty.ConflictedCopyBody(cells.OrEmpty(d.ConflictCopy())))
+            copy.SetFolder(values.Must(localNote).Folder() if !localNote.IsNone() else (d.Result().Folder() if !d.Result().IsNull() else ""))
+            copy.SetCreated(values.RealMicros() / 1000000)
+            copy.SetModified(copy.Created())
+            const kept = saveNote(self.Store(), copy, false) else fault { return .Err(fault) }
+            conflicts.Add(copy)
+        }
+        if d.DeleteLocal() {
+            const gone = storeDone(self.Store().Remove(it.LocalId())) else fault { return .Err(fault) }
+            report.SetDeletedLocal(report.DeletedLocal() + 1)
+        }
+        if d.DeleteRemote() && !r.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Remote().Remove(it.RemoteId(), matchValue, cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                report.SetDeletedRemote(report.DeletedRemote() + 1)
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Notes.RemoteError.CHANGED") {
+                        const e = raised.Clone()
+                        return .Ok(true)
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        if d.Forget() {
+            discard self.Items().Unset(it.LocalId())
+            return .Ok(true)
+        }
+        if d.Result().IsNull() return .Ok(true)
+        if d.WriteLocal() {
+            const done = self.WriteLocal(it.LocalId(), d.Result(), r.Modified() if !r.IsNull() else 0) else fault { return .Err(fault) }
+            discard done
+            if d.WriteRemote() {
+                report.SetMerged(report.Merged() + 1)
+            } else {
+                report.SetDownloaded(report.Downloaded() + 1)
+            }
+        }
+        if d.CreateRemote() {
+            const got = self.Remote().Create(it.LocalId(), d.Result(), localModified, cancellable) else fault { return .Err(fault) }
+            const created = got.Clone()
+            it.SetRemoteId(created.RemoteId())
+            it.SetEtag(created.Etag())
+            const got2 = self.Remote().Publish(it.LocalId(), it.RemoteId(), d.Result(), self.Store().Dir(), cancellable) else fault { return .Err(fault) }
+            const outgoing = got2.Clone()
+            if outgoing.Content() != d.Result().Content() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got3 = self.Remote().Update(it.RemoteId(), it.Etag(), outgoing, localModified, cancellable) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const linked = got3.Clone()
+                    it.SetEtag(linked.Etag())
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Notes.RemoteError.CHANGED") {
+                        } else {
+                            return .Err(raised.Clone())
+                        }
+                    }
+                    None: {}
+                }
+            }
+            report.SetUploaded(report.Uploaded() + 1)
+        } else {
+            if d.WriteRemote() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = self.Remote().Publish(it.LocalId(), it.RemoteId(), d.Result(), self.Store().Dir(), cancellable) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const outgoing = got.Clone()
+                    const got2 = self.Remote().Update(it.RemoteId(), matchValue, outgoing, localModified, cancellable) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const updated = got2.Clone()
+                    it.SetEtag(updated.Etag())
+                    if !d.WriteLocal() {
+                        report.SetUploaded(report.Uploaded() + 1)
+                    }
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Notes.RemoteError.CHANGED") {
+                            const e = raised.Clone()
+                            return .Ok(true)
+                        } else {
+                            return .Err(raised.Clone())
+                        }
+                    }
+                    None: {}
+                }
+            } else {
+                if !r.IsNull() {
+                    it.SetEtag(r.Etag())
+                }
+            }
+        }
+        it.SetBaseState(d.Result().Copy())
+        self.Items().Set(it.LocalId(), it.Clone())
+        .Ok(true)
+    }
+
+    fn ForgetAll(self) void {
+        self.Items().Clear()
+        discard values.RemoveFile(self.StatePath())
+    }
+}
+
+fn NoSyncEngine() SyncEngine { SyncEngine { cell = cells.NullCell<syncEngineData>() } }
+
+fn syncEngineFields() syncEngineData {
+
+    syncEngineData {
+        excludePrefixes = cells.Texts()
+        items = cells.TextMap<SyncItem>(fn(value SyncItem) SyncItem { value.Clone() })
+        store = .None
+        remote = NoNotesRemote()
+        statePath = ""
+        targetFolder = ""
+        includePrefix = ""
+        syncNotebooks = true
+        metaChanged = false
+    }
+}
+
+fn freshSyncEngine() SyncEngine {
+
+    SyncEngine { cell = cells.NewCell(syncEngineFields()) }
+}
+
+fn NewSyncEngine(store sinty.NoteStore, remote NotesRemote, statePath String) SyncEngine {
+    const made = freshSyncEngine()
+    made.SetStore(store)
+    made.SetRemote(remote.Clone())
+    made.SetStatePath(strings.Copy(statePath))
+    made.LoadState()
+    made
+}
+
+fn SyncEngineStatePathFor(store sinty.NoteStore, accountId String) String {
+    return values.JoinPath([store.Dir(), ".sync", accountId + ".json"])
+}
+
+fn SyncEngineUnder(folder String, prefix String) bool {
+    return folder == prefix || strings.StartsWith(folder, prefix + "/")
+}
+
+fn SyncEngineStateOf(n sinty.Note) NoteState {
+    return NewNoteState(n.Body(), n.Folder(), n.Pinned())
+}

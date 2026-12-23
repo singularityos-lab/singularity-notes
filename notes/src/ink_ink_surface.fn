@@ -1,0 +1,748 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct inkSurfaceData {
+    doc InkDoc
+    grow bool
+    canCorrect bool
+    current Stroke
+    lasso cells.List<InkPoint>
+    selection cells.Set<Stroke>
+    moving bool
+    lastX f64
+    lastY f64
+    startX f64
+    startY f64
+    erased bool
+    rulerX f64
+    rulerY f64
+    movingRuler bool
+    snapping bool
+    rulerStartX f64
+    rulerStartY f64
+    changedEvent cells.Signal<bool>
+    convertTextRequestedEvent cells.Signal<cells.List<Stroke>>
+    convertMathRequestedEvent cells.Signal<cells.List<Stroke>>
+    correctRequestedEvent cells.Signal<bool>
+    statusEvent cells.Signal<String>
+}
+
+struct InkSurface implements cells.Handle<InkSurface> {
+    base sit.WidgetRef
+    cell cells.Cell<inkSurfaceData>
+
+    fn Clone(self) InkSurface { InkSurface { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other InkSurface) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Doc(self) InkDoc { cells.Read(self.cell, fn(data inkSurfaceData) InkDoc { data.doc.Clone() }) }
+
+    fn SetDoc(self, value InkDoc) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Grow(self) bool { cells.Read(self.cell, fn(data inkSurfaceData) bool { data.grow }) }
+
+    fn SetGrow(self, value bool) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.grow = value }) }
+
+    fn CanCorrect(self) bool { cells.Read(self.cell, fn(data inkSurfaceData) bool { data.canCorrect }) }
+
+    fn SetCanCorrect(self, value bool) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.canCorrect = value }) }
+
+    fn Current(self) Stroke { cells.Read(self.cell, fn(data inkSurfaceData) Stroke { data.current.Clone() }) }
+
+    fn SetCurrent(self, value Stroke) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.current = value.Clone() }) }
+
+    fn Lasso(self) cells.List<InkPoint> { cells.Read(self.cell, fn(data inkSurfaceData) cells.List<InkPoint> { data.lasso.Clone() }) }
+
+    fn SetLasso(self, value cells.List<InkPoint>) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.lasso = value.Clone() }) }
+
+    fn Selection(self) cells.Set<Stroke> { cells.Read(self.cell, fn(data inkSurfaceData) cells.Set<Stroke> { data.selection.Clone() }) }
+
+    fn SetSelection(self, value cells.Set<Stroke>) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.selection = value.Clone() }) }
+
+    fn Moving(self) bool { cells.Read(self.cell, fn(data inkSurfaceData) bool { data.moving }) }
+
+    fn SetMoving(self, value bool) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.moving = value }) }
+
+    fn LastX(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.lastX }) }
+
+    fn SetLastX(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.lastX = value }) }
+
+    fn LastY(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.lastY }) }
+
+    fn SetLastY(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.lastY = value }) }
+
+    fn StartX(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.startX }) }
+
+    fn SetStartX(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.startX = value }) }
+
+    fn StartY(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.startY }) }
+
+    fn SetStartY(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.startY = value }) }
+
+    fn Erased(self) bool { cells.Read(self.cell, fn(data inkSurfaceData) bool { data.erased }) }
+
+    fn SetErased(self, value bool) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.erased = value }) }
+
+    fn RulerX(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.rulerX }) }
+
+    fn SetRulerX(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.rulerX = value }) }
+
+    fn RulerY(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.rulerY }) }
+
+    fn SetRulerY(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.rulerY = value }) }
+
+    fn MovingRuler(self) bool { cells.Read(self.cell, fn(data inkSurfaceData) bool { data.movingRuler }) }
+
+    fn SetMovingRuler(self, value bool) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.movingRuler = value }) }
+
+    fn Snapping(self) bool { cells.Read(self.cell, fn(data inkSurfaceData) bool { data.snapping }) }
+
+    fn SetSnapping(self, value bool) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.snapping = value }) }
+
+    fn RulerStartX(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.rulerStartX }) }
+
+    fn SetRulerStartX(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.rulerStartX = value }) }
+
+    fn RulerStartY(self) f64 { cells.Read(self.cell, fn(data inkSurfaceData) f64 { data.rulerStartY }) }
+
+    fn SetRulerStartY(self, value f64) void { self.cell.Edit(fn(&data inkSurfaceData) void capture(value) { data.rulerStartY = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnConvertTextRequested(self, $handler fn(cells.List<Stroke>) void) u64 { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertTextRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitConvertTextRequested(self, strokes cells.List<Stroke>) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertTextRequestedEvent.Clone() }).Emit(strokes) }
+
+    fn ForgetConvertTextRequested(self, id u64) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertTextRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnConvertMathRequested(self, $handler fn(cells.List<Stroke>) void) u64 { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertMathRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitConvertMathRequested(self, strokes cells.List<Stroke>) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertMathRequestedEvent.Clone() }).Emit(strokes) }
+
+    fn ForgetConvertMathRequested(self, id u64) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertMathRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnCorrectRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.correctRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitCorrectRequested(self) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.correctRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetCorrectRequested(self, id u64) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.correctRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, message String) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(message) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertTextRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<cells.List<Stroke>> { data.convertMathRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<bool> { data.correctRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data inkSurfaceData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+    }
+
+    fn OpenMenu(self, x f64, y f64) void {
+        if InkToolsGetDefault().Ruler() && self.OnRuler(x, y) {
+            MenusPopup(self.base.AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void {
+                const tools = InkToolsGetDefault()
+                const tools2 = tools.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Rotate Left 15°"), "object-rotate-left-symbolic", fn() void capture($tools2) {
+                    tools2.SetRulerAngle(tools2.RulerAngle() - 15.0)
+                })
+                const tools3 = tools.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Rotate Right 15°"), "object-rotate-right-symbolic", fn() void capture($tools3) {
+                    tools3.SetRulerAngle(tools3.RulerAngle() + 15.0)
+                })
+                const tools4 = tools.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Straighten"), "", fn() void capture($tools4) {
+                    tools4.SetRulerAngle(0.0)
+                })
+                const tools5 = tools.Clone()
+                m.AddItem(i18n.TrIn("singularity-notes", "Hide Ruler"), "", fn() void capture($tools5) {
+                    tools5.SetRuler(false)
+                })
+            }))
+            return
+        }
+        if self.Selection().Size() == 0 {
+            for s in self.Doc().Strokes().Items() {
+                if s.Hits(x, y, 6.0) {
+                    discard self.Selection().Add(s.Clone())
+                }
+            }
+            self.base.QueueDraw()
+        }
+        const owner = self.Clone()
+        MenusPopup(self.base.AsWidget(), x, y, NewBuild(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.BuildMenu(m)
+        }))
+    }
+
+    fn UpdateCursor(self) void {
+        const t = InkToolsGetDefault().Tool()
+        self.base.SetCursorFromName(cells.OrEmpty(.None if t == InkTool.None else .Some("cell" if t == InkTool.Eraser else ("crosshair" if t == InkTool.Lasso else "crosshair"))))
+    }
+
+    fn BuildMenu(self, m sinty.ContextMenu) void {
+        const any = self.Selection().Size() > 0
+        const targets = cells.Handles<Stroke>()
+        targets.AddAll(self.Selection().Keys() if any else self.Doc().Strokes())
+        const owner = self.Clone()
+        const targets2 = targets.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Ink to Shape"), "notes-shape-symbolic", fn() void capture($owner, $targets2) {
+            owner.ConvertShapes(targets2)
+        })
+        const targets3 = targets.Clone()
+        const owner2 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Ink to Text"), "insert-text-symbolic", fn() void capture($targets3, $owner2) {
+            const list = cells.Handles<Stroke>()
+            list.AddAll(targets3)
+            owner2.EmitConvertTextRequested(list)
+        })
+        const targets4 = targets.Clone()
+        const owner3 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-notes", "Ink to Math"), "applications-science-symbolic", fn() void capture($targets4, $owner3) {
+            const list = cells.Handles<Stroke>()
+            list.AddAll(targets4)
+            owner3.EmitConvertMathRequested(list)
+        })
+        if self.CanCorrect() {
+            const owner4 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Correct Recognized Text"), "document-edit-symbolic", fn() void capture($owner4) {
+                owner4.EmitCorrectRequested()
+            })
+        }
+        if any {
+            m.AddSeparator()
+            const colors = m.AddSubmenu(i18n.TrIn("singularity-notes", "Color"), "color-select-symbolic")
+            for c in InkPaletteColors().Items() {
+                const cc = strings.Copy(c)
+                const owner4 = self.Clone()
+                const cc2 = strings.Copy(cc)
+                colors.AddItem(InkPaletteNameOf(c), "", fn() void capture($owner4, $cc2) {
+                    for s in owner4.Selection().Keys().Items() {
+                        if s.Tool() != "highlighter" {
+                            s.SetColor(strings.Copy(cc2))
+                        }
+                    }
+                    owner4.base.QueueDraw()
+                    owner4.EmitChanged()
+                })
+            }
+            const owner4 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Delete"), "edit-delete-symbolic", fn() void capture($owner4) {
+                owner4.DeleteSelection()
+            })
+        } else {
+            m.AddSeparator()
+            const owner4 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Clear Drawing"), "edit-clear-symbolic", fn() void capture($owner4) {
+                owner4.Doc().Strokes().Clear()
+                owner4.base.QueueDraw()
+                owner4.EmitChanged()
+            })
+        }
+    }
+
+    fn ConvertShapes(self, targets cells.List<Stroke>) void {
+        var n = 0
+        for s in targets.Copy().Items() {
+            const r = ShapeRecognizerRecognize(s)
+            if r.IsNull() continue
+            const idx = self.Doc().Strokes().IndexOf(s)
+            if idx < 0 continue
+            self.Doc().Strokes().Set(idx, r.Clone())
+            discard self.Selection().Remove(s)
+            n += 1
+        }
+        self.base.QueueDraw()
+        if n > 0 {
+            self.EmitChanged()
+        }
+        self.EmitStatus(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d stroke turned into a shape", "%d strokes turned into shapes", n), format.I32(n)) if n > 0 else i18n.TrIn("singularity-notes", "No shapes were recognized"))
+    }
+
+    fn DeleteSelection(self) void {
+        for s in self.Selection().Keys().Items() {
+            discard self.Doc().Strokes().Remove(s)
+        }
+        self.Selection().Clear()
+        self.base.QueueDraw()
+        self.EmitChanged()
+    }
+
+    fn RemoveStrokes(self, list cells.List<Stroke>) void {
+        for s in list.Items() {
+            discard self.Doc().Strokes().Remove(s)
+        }
+        self.Selection().Clear()
+        self.base.QueueDraw()
+        self.EmitChanged()
+    }
+
+    fn RulerAxes(self, &ux f64, &uy f64, &nx f64, &ny f64) void {
+        const a = InkToolsGetDefault().RulerAngle() * numeric.Pi() / 180.0
+        ux = numeric.Cos(a)
+        uy = numeric.Sin(a)
+        nx = -uy
+        ny = (ux * 1.0)
+    }
+
+    fn OnRuler(self, x f64, y f64) bool {
+        var ux = 0.0
+        var uy = 0.0
+        var nx = 0.0
+        var ny = 0.0
+        self.RulerAxes(&ux, &uy, &nx, &ny)
+        const dx = x - self.RulerX()
+        const dy = y - self.RulerY()
+        const along = dx * ux + dy * uy
+        const across = dx * nx + dy * ny
+        return numeric.Abs(along) <= InkSurfaceRulerLength() / 2.0 && across >= 0.0 && across <= InkSurfaceRulerWidth()
+    }
+
+    fn NearEdge(self, x f64, y f64) bool {
+        var ux = 0.0
+        var uy = 0.0
+        var nx = 0.0
+        var ny = 0.0
+        self.RulerAxes(&ux, &uy, &nx, &ny)
+        const dx = x - self.RulerX()
+        const dy = y - self.RulerY()
+        const along = dx * ux + dy * uy
+        const across = dx * nx + dy * ny
+        return numeric.Abs(along) <= InkSurfaceRulerLength() / 2.0 + 20.0 && across < 0.0 && across > -26.0
+    }
+
+    fn Snap(self, x f64, y f64, pad f64) InkPoint {
+        var ux = 0.0
+        var uy = 0.0
+        var nx = 0.0
+        var ny = 0.0
+        self.RulerAxes(&ux, &uy, &nx, &ny)
+        const along = (x - self.RulerX()) * ux + (y - self.RulerY()) * uy
+        return NewInkPoint(self.RulerX() + along * ux - nx * pad, self.RulerY() + along * uy - ny * pad)
+    }
+
+    fn OnBegin(self, x f64, y f64) void {
+        const tools = InkToolsGetDefault()
+        if !tools.Drawing() return
+        if tools.Tool() == InkTool.Lasso {
+            discard self.base.GrabFocus()
+        }
+        self.SetStartX(x)
+        self.SetStartY(y)
+        self.SetLastX(x)
+        self.SetLastY(y)
+        self.SetErased(false)
+        self.SetMovingRuler(false)
+        self.SetSnapping(false)
+        if tools.Ruler() && self.OnRuler(x, y) {
+            self.SetMovingRuler(true)
+            self.SetRulerStartX(self.RulerX())
+            self.SetRulerStartY(self.RulerY())
+            return
+        }
+        if tools.Ruler() && (tools.Tool() == InkTool.Pen || tools.Tool() == InkTool.Highlighter) && self.NearEdge(x, y) {
+            self.SetSnapping(true)
+        }
+        const subject = tools.Tool()
+        if subject == InkTool.Pen || subject == InkTool.Highlighter {
+            self.SetCurrent(NewStroke())
+            self.Current().SetTool("pen" if tools.Tool() == InkTool.Pen else "highlighter")
+            self.Current().SetColor(tools.Color() if tools.Tool() == InkTool.Pen else tools.HighlighterColor())
+            self.Current().SetWidth(tools.Width() if tools.Tool() == InkTool.Pen else tools.HighlighterWidth())
+            self.Current().SetOpacity(1.0 if tools.Tool() == InkTool.Pen else 0.4)
+            self.Current().Points().Add(NewInkPoint(x, y))
+        }
+        if subject == InkTool.Eraser {
+            self.EraseAt(x, y)
+        }
+        if subject == InkTool.Lasso {
+            self.SetMoving(false)
+            if self.Selection().Size() > 0 && self.InSelection(x, y) {
+                self.SetMoving(true)
+            } else {
+                self.Selection().Clear()
+                self.Lasso().Clear()
+                self.Lasso().Add(NewInkPoint(x, y))
+            }
+        }
+        if subject != InkTool.Pen && subject != InkTool.Highlighter && subject != InkTool.Eraser && subject != InkTool.Lasso {
+            if tools.Tool().IsShape() {
+                self.SetCurrent(NewStroke())
+                self.Current().SetTool("pen")
+                self.Current().SetShape(tools.Tool().ShapeId())
+                self.Current().SetColor(tools.Color())
+                self.Current().SetWidth(tools.Width())
+                self.Current().Points().Add(NewInkPoint(x, y))
+                self.Current().Points().Add(NewInkPoint(x, y))
+            }
+        }
+        self.base.QueueDraw()
+    }
+
+    fn InSelection(self, x f64, y f64) bool {
+        var x0 = 0.0
+        var y0 = 0.0
+        var x1 = 0.0
+        var y1 = 0.0
+        self.SelectionBounds(&x0, &y0, &x1, &y1)
+        return x >= x0 - 6.0 && x <= x1 + 6.0 && y >= y0 - 6.0 && y <= y1 + 6.0
+    }
+
+    fn SelectionBounds(self, &x0 f64, &y0 f64, &x1 f64, &y1 f64) void {
+        x0 = numeric.MaxReal()
+        y0 = numeric.MaxReal()
+        x1 = -numeric.MaxReal()
+        y1 = -numeric.MaxReal()
+        for s in self.Selection().Keys().Items() {
+            var a = 0.0
+            var b = 0.0
+            var c = 0.0
+            var d = 0.0
+            s.Bounds(&a, &b, &c, &d)
+            x0 = numeric.Min(x0, a)
+            y0 = numeric.Min(y0, b)
+            x1 = numeric.Max(x1, c)
+            y1 = numeric.Max(y1, d)
+        }
+    }
+
+    fn OnUpdate(self, dx f64, dy f64) void {
+        const tools = InkToolsGetDefault()
+        if !tools.Drawing() return
+        const x = self.StartX() + dx
+        const y = self.StartY() + dy
+        if self.MovingRuler() {
+            self.SetRulerX(self.RulerStartX() + dx)
+            self.SetRulerY(self.RulerStartY() + dy)
+            self.base.QueueDraw()
+            return
+        }
+        if !self.Current().IsNull() && self.Snapping() {
+            const pad = self.Current().Width() / 2.0 + 1.0
+            const a = self.Snap(self.StartX(), self.StartY(), pad)
+            const b = self.Snap(x, y, pad)
+            self.Current().Points().Clear()
+            self.Current().Points().Add(a.Clone())
+            self.Current().Points().Add(b.Clone())
+            self.base.QueueDraw()
+            return
+        }
+        if !self.Current().IsNull() {
+            if self.Current().Shape() != "" {
+                self.Current().Points().Set(1, NewInkPoint(x, y))
+            } else {
+                const lp = self.Current().Points().At(self.Current().Points().Size() - 1)
+                if numeric.Hypot(x - lp.X(), y - lp.Y()) >= 1.2 {
+                    self.Current().Points().Add(NewInkPoint(x, y))
+                }
+            }
+        } else {
+            if tools.Tool() == InkTool.Eraser {
+                self.EraseAt(x, y)
+            } else {
+                if tools.Tool() == InkTool.Lasso {
+                    if self.Moving() {
+                        for s in self.Selection().Keys().Items() {
+                            s.Translate(x - self.LastX(), y - self.LastY())
+                        }
+                    } else {
+                        self.Lasso().Add(NewInkPoint(x, y))
+                    }
+                }
+            }
+        }
+        self.SetLastX(x)
+        self.SetLastY(y)
+        if self.Grow() {
+            self.EnsureRoom(x, y)
+        }
+        self.base.QueueDraw()
+    }
+
+    fn EnsureRoom(self, x f64, y f64) void {
+        var resized = false
+        if y + 40.0 > f64.From(self.Doc().Height()) {
+            self.Doc().SetHeight(values.IntOfF64(y) + 80)
+            resized = true
+        }
+        if x + 40.0 > f64.From(self.Doc().Width()) {
+            self.Doc().SetWidth(values.IntOfF64(x) + 80)
+            resized = true
+        }
+        if resized {
+            self.base.QueueResize()
+        }
+    }
+
+    fn OnEnd(self, dx f64, dy f64) void {
+        const tools = InkToolsGetDefault()
+        if self.MovingRuler() {
+            self.SetMovingRuler(false)
+            return
+        }
+        if !self.Current().IsNull() {
+            if self.Current().Shape() == "" || self.Current().Points().At(0).X() != self.Current().Points().At(1).X() || self.Current().Points().At(0).Y() != self.Current().Points().At(1).Y() {
+                self.Doc().Strokes().Add(self.Current())
+                self.EmitChanged()
+            }
+            self.SetCurrent(NoStroke())
+        } else {
+            if tools.Tool() == InkTool.Lasso {
+                if self.Moving() {
+                    self.EmitChanged()
+                } else {
+                    for s in self.Doc().Strokes().Items() {
+                        if self.InsideLasso(s) {
+                            discard self.Selection().Add(s.Clone())
+                        }
+                    }
+                    self.Lasso().Clear()
+                }
+                self.SetMoving(false)
+            } else {
+                if tools.Tool() == InkTool.Eraser && self.Erased() {
+                    self.EmitChanged()
+                }
+            }
+        }
+        self.base.QueueDraw()
+    }
+
+    fn InsideLasso(self, s Stroke) bool {
+        if self.Lasso().Size() < 3 return false
+        var inside = 0
+        for p in s.Points().Items() {
+            if ShapeRecognizerPointInPolygon(p.X(), p.Y(), self.Lasso()) {
+                inside += 1
+            }
+        }
+        return inside * 2 > s.Points().Size()
+    }
+
+    fn EraseAt(self, x f64, y f64) void {
+        for s in self.Doc().Strokes().Copy().Items() {
+            if s.Hits(x, y, 6.0) {
+                discard self.Doc().Strokes().Remove(s)
+                self.SetErased(true)
+            }
+        }
+    }
+
+    fn DrawRuler(self, cr sit.Canvas) void {
+        cr.Save()
+        cr.SetSolid()
+        cr.Translate(self.RulerX(), self.RulerY())
+        cr.Rotate(InkToolsGetDefault().RulerAngle() * numeric.Pi() / 180.0)
+        cr.Rectangle(-InkSurfaceRulerLength() / 2.0, 0.0, InkSurfaceRulerLength(), InkSurfaceRulerWidth())
+        cr.SetSourceRgba(0.93, 0.93, 0.95, 0.85)
+        cr.FillPreserve()
+        cr.SetSourceRgba(0.3, 0.3, 0.35, 0.8)
+        cr.SetLineWidth(1.0)
+        cr.Stroke()
+        var i = 0
+        while i <= values.IntOfF64(InkSurfaceRulerLength() / 10.0) {
+            const tx = -InkSurfaceRulerLength() / 2.0 + f64.From(i * 10)
+            const len = 18.0 if i % 10 == 0 else f64.From(12 if i % 5 == 0 else 7)
+            cr.MoveTo(tx + 0.5, 0.0)
+            cr.LineTo(tx + 0.5, len)
+            i += 1
+        }
+        cr.Stroke()
+        cr.SelectFontFace("Sans", sit.FontStyle.Normal, sit.FontWeight.Normal)
+        cr.SetFontSize(11.0)
+        const label = i18n.FormatFixed(numeric.Mod(numeric.Mod(InkToolsGetDefault().RulerAngle(), 360.0) + 360.0, 360.0), 0) + "°"
+        cr.MoveTo(-12.0, InkSurfaceRulerWidth() - 10.0)
+        cr.ShowText(label)
+        cr.Restore()
+    }
+
+    fn GetRequestMode(self) sit.SizeRequestMode {
+        return sit.SizeRequestMode.ConstantSize
+    }
+
+    fn Measure(self, orientation sit.Orientation, forSize i32, &minimum i32, &natural i32, &minimumBaseline i32, &naturalBaseline i32) void {
+        minimum = 0 if orientation == sit.Orientation.Horizontal else (self.Doc().Height() if self.Grow() else 0)
+        natural = self.Doc().Width() if orientation == sit.Orientation.Horizontal else self.Doc().Height()
+        minimumBaseline = -1
+        naturalBaseline = -1
+    }
+
+    fn Snapshot(self, snapshot sit.Snapshot) void {
+        const mine = self.Clone()
+        snapshot.AppendCairo(0.0, 0.0, f64.From(self.base.GetWidth()), f64.From(self.base.GetHeight()), fn(cr sit.Canvas) void capture($mine) { mine.draw(cr) })
+    }
+
+    fn draw(self, cr sit.Canvas) void {
+        for s in self.Doc().Strokes().Items() {
+            s.Draw(cr)
+        }
+        if !self.Current().IsNull() {
+            self.Current().Draw(cr)
+        }
+        if self.Lasso().Size() > 1 {
+            cr.SetSourceRgba(0.21, 0.52, 0.89, 0.9)
+            cr.SetLineWidth(1.2)
+            const dash = cells.RealsOf([5.0, 4.0])
+            drawing.SetDash(cr, dash, 0.0)
+            cr.MoveTo(self.Lasso().At(0).X(), self.Lasso().At(0).Y())
+            for p in self.Lasso().Items() {
+                cr.LineTo(p.X(), p.Y())
+            }
+            cr.ClosePath()
+            cr.Stroke()
+        }
+        if InkToolsGetDefault().Ruler() {
+            self.DrawRuler(cr)
+        }
+        if self.Selection().Size() > 0 {
+            var x0 = 0.0
+            var y0 = 0.0
+            var x1 = 0.0
+            var y1 = 0.0
+            self.SelectionBounds(&x0, &y0, &x1, &y1)
+            cr.SetSourceRgba(0.21, 0.52, 0.89, 0.9)
+            cr.SetLineWidth(1.2)
+            const dash = cells.RealsOf([4.0, 3.0])
+            drawing.SetDash(cr, dash, 0.0)
+            cr.Rectangle(x0 - 4.0, y0 - 4.0, x1 - x0 + 8.0, y1 - y0 + 8.0)
+            cr.Stroke()
+        }
+    }
+}
+
+fn NoInkSurface() InkSurface { InkSurface { base = sit.NoWidget() cell = cells.NullCell<inkSurfaceData>() } }
+
+fn inkSurfaceFields() inkSurfaceData {
+
+    inkSurfaceData {
+        doc = NoInkDoc()
+        grow = false
+        canCorrect = false
+        current = NoStroke()
+        lasso = cells.Handles<InkPoint>()
+        selection = cells.NewSet<Stroke>(fn(value Stroke) Stroke { value.Clone() }, fn(left Stroke, right Stroke) bool { left.Same(right) }, fn(value Stroke) u64 { value.Id() })
+        moving = false
+        lastX = 0.0
+        lastY = 0.0
+        startX = 0.0
+        startY = 0.0
+        erased = false
+        rulerX = 320.0
+        rulerY = 180.0
+        movingRuler = false
+        snapping = false
+        rulerStartX = 0.0
+        rulerStartY = 0.0
+        changedEvent = cells.NewSignal<bool>()
+        convertTextRequestedEvent = cells.NewSignal<cells.List<Stroke>>()
+        convertMathRequestedEvent = cells.NewSignal<cells.List<Stroke>>()
+        correctRequestedEvent = cells.NewSignal<bool>()
+        statusEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshInkSurface() InkSurface {
+    const custom = sit.NewCustomWidget("widget")
+    const made = InkSurface { base = custom.AsWidget() cell = cells.NewCell(inkSurfaceFields()) }
+    custom.SetRequestMode(made.GetRequestMode())
+    const measured = made.Clone()
+    custom.OnMeasure(fn(orientation sit.Orientation, forSize i32) sit.CustomMeasure capture($measured) {
+        var minimum = 0
+        var natural = 0
+        var minimumBaseline = -1
+        var naturalBaseline = -1
+        measured.Measure(orientation, forSize, &minimum, &natural, &minimumBaseline, &naturalBaseline)
+        sit.CustomMeasure { Minimum = minimum Natural = natural MinimumBaseline = minimumBaseline NaturalBaseline = naturalBaseline }
+    })
+    const drawn = made.Clone()
+    custom.OnDraw(fn(snapshot sit.Snapshot, width i32, height i32) void capture($drawn) { drawn.Snapshot(snapshot) })
+    made
+}
+
+fn NewInkSurface(doc InkDoc) InkSurface {
+    const made = freshInkSurface()
+    made.SetDoc(doc.Clone())
+    made.base.SetFocusable(true)
+    made.base.AddCssClass("notes-ink")
+    const drag = sit.NewGestureDrag()
+    drag.SetButton(1)
+    const owner = made.Clone()
+    discard drag.OnDragBegin(fn(x f64, y f64) void capture(drag, $owner) {
+        if InkToolsGetDefault().Drawing() {
+            discard drag.SetState(sit.EventSequenceState.Claimed)
+        }
+        owner.OnBegin(x, y)
+    })
+    const owner2 = made.Clone()
+    discard drag.OnDragUpdate(fn(value1 f64, value2 f64) void capture($owner2) { discard owner2.OnUpdate(value1, value2) })
+    const owner3 = made.Clone()
+    discard drag.OnDragEnd(fn(value1 f64, value2 f64) void capture($owner3) { discard owner3.OnEnd(value1, value2) })
+    made.base.AddController(drag)
+    const keys = sit.NewEventControllerKey()
+    const owner4 = made.Clone()
+    discard keys.OnKeyPressed(fn(kv u32, code u32, stateValue u32) bool capture($owner4) {
+        if (kv == sit.KeyDelete() || kv == sit.KeyBackSpace()) && owner4.Selection().Size() > 0 {
+            owner4.DeleteSelection()
+            return true
+        }
+        if kv == sit.KeyEscape() && owner4.Selection().Size() > 0 {
+            owner4.Selection().Clear()
+            owner4.base.QueueDraw()
+            return true
+        }
+        return false
+    })
+    made.base.AddController(keys)
+    const right = sit.NewGestureClick()
+    right.SetButton(3)
+    const owner5 = made.Clone()
+    discard right.OnPressed(fn(n i32, x f64, y f64) void capture(right, $owner5) {
+        discard right.SetState(sit.EventSequenceState.Claimed)
+        owner5.OpenMenu(x, y)
+    })
+    made.base.AddController(right)
+    const opened = made.Clone()
+    MenusRegister(made.base.AsWidget(), NewOpener(fn(w sit.WidgetRef, x f64, y f64) void capture($opened) { opened.OpenMenu(x, y) }))
+    const owner6 = made.Clone()
+    discard InkToolsGetDefault().OnNotify("ruler", fn() void capture($owner6) {
+        owner6.base.QueueDraw()
+    })
+    const owner7 = made.Clone()
+    discard InkToolsGetDefault().OnNotify("ruler-angle", fn() void capture($owner7) {
+        owner7.base.QueueDraw()
+    })
+    const owner8 = made.Clone()
+    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner8) {
+        if !InkToolsGetDefault().Drawing() || InkToolsGetDefault().Tool() != InkTool.Lasso {
+            owner8.Selection().Clear()
+            owner8.base.QueueDraw()
+        }
+        owner8.UpdateCursor()
+    })
+    made.UpdateCursor()
+    made
+}
+
+fn InkSurfaceRulerLength() f64 { 640.0 }
+
+fn InkSurfaceRulerWidth() f64 { 52.0 }

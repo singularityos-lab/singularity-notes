@@ -1,0 +1,155 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.text as strings
+
+struct notesBusData {
+    app weakNotesApp
+}
+
+struct NotesBus implements cells.Handle<NotesBus> {
+    cell cells.Cell<notesBusData>
+
+    fn Clone(self) NotesBus { NotesBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) NotesApp { cells.Read(self.cell, fn(data notesBusData) NotesApp { data.app.Get() }) }
+
+    fn SetApp(self, value NotesApp) void { self.cell.Edit(fn(&data notesBusData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Store(self) sinty.NoteStore {
+        return sinty.DefaultNoteStore()
+    }
+
+    fn Target(self, noteId String, newTitle String) Result<sinty.Note, values.Fault> {
+        if noteId != "" && !self.Store().Lookup(noteId).IsNone() return .Ok(values.Must(self.Store().Lookup(noteId)).Copy())
+        createNote(self.Store(), "# " + (newTitle if newTitle != "" else i18n.TrIn("singularity-notes", "Untitled Note")) + "\n", "")
+    }
+
+    fn ListRecent(self, limit i32, &notes appcore.Variant) Result<bool, values.Fault> {
+        const recent = noteList()
+        for n in allNotes(self.Store()).Items() {
+            if n.Id() == sinty.QuickNoteId() || strings.StartsWith(n.Id(), sinty.WidgetNotePrefix()) continue
+            recent.Add(n)
+        }
+        recent.Sort(fn(a sinty.Note, b sinty.Note) i32 {
+            -1 if a.Modified() > b.Modified() else (1 if a.Modified() < b.Modified() else 0)
+        })
+        const builder = appcore.NewVariantBuilder("a(ss)")
+        var shown = 0
+        for n2 in recent.Items() {
+            const before = shown
+            shown += 1
+            if before == numeric.MaxInt(1, limit) break
+            builder.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(n2.Id()), appcore.VariantString(n2.Title())])))
+        }
+        notes = builder.End()
+        .Ok(true)
+    }
+
+    fn Append(self, noteId String, newTitle String, markdown String, &id String, &title String) Result<bool, values.Fault> {
+        self.App().base().Hold()
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Target(noteId, newTitle) else fault {
+                left = .Some(fault)
+                break
+            }
+            const note = got
+            note.SetBody(cells.Chomp(note.Body()) + "\n\n" + cells.Chomp(markdown) + "\n")
+            const kept = saveNote(self.Store(), note, true) else fault {
+                left = .Some(fault)
+                break
+            }
+            id = note.Id()
+            title = note.Title()
+            break
+        }
+        self.App().base().Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn AttachFile(self, noteId String, newTitle String, path String, name String, &id String, &link String) Result<bool, values.Fault> {
+        self.App().base().Hold()
+        var left Option<values.Fault> = .None
+        while true {
+            if name == "" || strings.Contains(name, "/") || strings.StartsWith(name, ".") {
+                left = .Some(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.TrIn("singularity-notes", "Invalid attachment name")))
+                break
+            }
+            const got = self.Target(noteId, newTitle) else fault {
+                left = .Some(fault)
+                break
+            }
+            const note = got
+            if noteId == "" || self.Store().Lookup(noteId).IsNone() {
+                const kept = saveNote(self.Store(), note, true) else fault {
+                    left = .Some(fault)
+                    break
+                }
+            }
+            const dir = self.Store().AttachmentsDir(note.Id())
+            discard values.MakePrivateDirectories(dir)
+            const dest = values.JoinPath([strings.Copy(dir), strings.Copy(name)])
+            const got2 = platform.CopyFile(platform.FileForPath(path), platform.FileForPath(dest), 1) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard gio.Chmod(dest, 384)
+            id = note.Id()
+            link = "attachments/" + note.Id() + "/" + name
+            break
+        }
+        self.App().base().Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Show(self, noteId String) Result<bool, values.Fault> {
+        self.App().ActivateAction("show-note", appcore.VariantString(noteId))
+        .Ok(true)
+    }
+}
+
+fn NoNotesBus() NotesBus { NotesBus { cell = cells.NullCell<notesBusData>() } }
+
+fn notesBusFields() notesBusData {
+
+    notesBusData {
+        app = NoNotesApp().Weak()
+    }
+}
+
+fn freshNotesBus() NotesBus {
+
+    NotesBus { cell = cells.NewCell(notesBusFields()) }
+}
+
+fn NewNotesBus(app NotesApp) NotesBus {
+    const made = freshNotesBus()
+    made.SetApp(app.Clone())
+    made
+}

@@ -1,0 +1,805 @@
+package notes
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct noteClipData {
+    blocks cells.List<Block>
+    notesDir String
+    noteId String
+    inline bool
+}
+
+struct NoteClip implements cells.Handle<NoteClip> {
+    cell cells.Cell<noteClipData>
+
+    fn Clone(self) NoteClip { NoteClip { cell = self.cell.Clone() } }
+
+    fn Same(self, other NoteClip) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Blocks(self) cells.List<Block> { cells.Read(self.cell, fn(data noteClipData) cells.List<Block> { data.blocks.Clone() }) }
+
+    fn SetBlocks(self, value cells.List<Block>) void { self.cell.Edit(fn(&data noteClipData) void capture(value) { data.blocks = value.Clone() }) }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data noteClipData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data noteClipData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn NoteId(self) String { cells.Read(self.cell, fn(data noteClipData) String { strings.Copy(data.noteId) }) }
+
+    fn SetNoteId(self, value String) void { self.cell.Edit(fn(&data noteClipData) void capture(value) { data.noteId = strings.Copy(value) }) }
+
+    fn Inline(self) bool { cells.Read(self.cell, fn(data noteClipData) bool { data.inline }) }
+
+    fn SetInline(self, value bool) void { self.cell.Edit(fn(&data noteClipData) void capture(value) { data.inline = value }) }
+
+    fn Resolve(self, p String) String {
+        if strings.StartsWith(p, "/") return strings.Copy(p)
+        if strings.StartsWith(p, "file://") return cells.Or(platform.FileForUri(p).GetPath(), p)
+        return values.JoinPath([self.NotesDir(), cells.Or(platform.UriUnescape(p, ""), p)])
+    }
+
+    fn Native(self) String {
+        const sb = cells.NewWriterWith("<!-- singularity-notes-clip")
+        sb.Append(" dir=" + platform.UriEscape(self.NotesDir(), "/", false))
+        sb.Append(" note=" + platform.UriEscape(self.NoteId(), "", false))
+        if self.Inline() {
+            sb.Append(" inline=1")
+        }
+        sb.Append(" -->\n")
+        sb.Append(RichTextRender(self.Blocks()))
+        return sb.Text()
+    }
+
+    fn Plain(self) String {
+        const sb = cells.NewWriter()
+        const numbers = RichTextNumbering(self.Blocks())
+        var i = 0
+        while i < self.Blocks().Size() {
+            const b = self.Blocks().At(i)
+            if i > 0 {
+                sb.Append("\n")
+            }
+            if self.Inline() {
+                sb.Append(b.PlainText())
+                i += 1
+                continue
+            }
+            const pad = values.RepeatText(32, b.Indent() * 4)
+            const tags = InlineTagLabels(b.Tags()) if b.Tags().Size() > 0 else ""
+            const subject = b.Kind()
+            if subject == BlockKind.Check {
+                sb.Append(pad + ("- [x] " if b.Checked() else "- [ ] ") + tags + b.PlainText())
+            }
+            if subject == BlockKind.Bullet {
+                sb.Append(pad + "- " + tags + b.PlainText())
+            }
+            if subject == BlockKind.Numbered {
+                sb.Append(pad + RichTextNumberLabel(numbers.At(i), b.Indent()) + " " + tags + b.PlainText())
+            }
+            if subject == BlockKind.Quote {
+                sb.Append("> " + tags + b.PlainText())
+            }
+            if subject == BlockKind.Code {
+                sb.Append(b.Raw())
+            }
+            if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+                sb.Append("![" + (b.Alt() if b.Alt() != "" else i18n.TrIn("singularity-notes", "Picture")) + "]")
+            }
+            if subject == BlockKind.File || subject == BlockKind.Recording {
+                sb.Append("[" + (b.Alt() if b.Alt() != "" else values.BaseName(b.Image())) + "]")
+            }
+            if subject == BlockKind.Table {
+                const rows = cells.NewWriter()
+                for row in cells.Split(RichTextRenderTable(b.Table()), "\n", 0).Items() {
+                    if strings.StartsWith(row, "<!--") continue
+                    if rows.Len() > 0 {
+                        rows.Append("\n")
+                    }
+                    rows.Append(row)
+                }
+                sb.Append(rows.Text())
+            }
+            if subject == BlockKind.Rule {
+                sb.Append("---")
+            }
+            if subject != BlockKind.Check && subject != BlockKind.Bullet && subject != BlockKind.Numbered && subject != BlockKind.Quote && subject != BlockKind.Code && subject != BlockKind.Image && subject != BlockKind.Ink && subject != BlockKind.Equation && subject != BlockKind.File && subject != BlockKind.Recording && subject != BlockKind.Table && subject != BlockKind.Rule {
+                const level = b.Kind().HeadingLevel()
+                if level > 0 {
+                    sb.Append(values.RepeatText(35, level) + " ")
+                } else {
+                    sb.Append(pad)
+                }
+                sb.Append(tags + b.PlainText())
+            }
+            i += 1
+        }
+        return sb.Text()
+    }
+
+    fn LinkTarget(self, href String) String {
+        if strings.StartsWith(href, "note:") || strings.StartsWith(href, "section:") return ""
+        if strings.StartsWith(href, "attachments/") {
+            var failure Option<values.Fault> = .None
+            while true {
+                return gio.FilenameToUri(self.Resolve(href))
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("GLib.ConvertError") {
+                        const e = raised.Clone()
+                        return ""
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        return strings.Copy(href)
+    }
+
+    fn InlineHtml(self, spans cells.List<Span>) String {
+        const sb = cells.NewWriter()
+        for s in spans.Items() {
+            if s.Text() == "" continue
+            var t = NoteClipEsc(s.Text())
+            if s.Code() {
+                t = "<code>" + t + "</code>"
+            }
+            if s.Bold() {
+                t = "<b>" + t + "</b>"
+            }
+            if s.Italic() {
+                t = "<i>" + t + "</i>"
+            }
+            if s.Underline() {
+                t = "<u>" + t + "</u>"
+            }
+            if s.Strike() {
+                t = "<s>" + t + "</s>"
+            }
+            var style = ""
+            if s.Color() != "" {
+                style += "color:" + s.Color() + ";"
+            }
+            if s.Highlight() != "" {
+                style += "background-color:" + NoteClipHighlightColor(s.Highlight()) + ";"
+            }
+            if s.Font() != "" {
+                style += "font-family:'" + values.Replaced(s.Font(), "'", "") + "';"
+            }
+            if s.Size() > 0 {
+                style += "font-size:" + format.I32(s.Size()) + "pt;"
+            }
+            if style != "" {
+                t = "<span style=\"" + NoteClipAttr(style) + "\">" + t + "</span>"
+            }
+            if s.Href() != "" {
+                const h = self.LinkTarget(s.Href())
+                if h != "" {
+                    t = "<a href=\"" + NoteClipAttr(h) + "\">" + t + "</a>"
+                }
+            }
+            sb.Append(t)
+        }
+        return sb.Text()
+    }
+
+    fn TagHtml(self, tags cells.List<String>) String {
+        if tags.Size() == 0 return ""
+        return "<span style=\"color:#9141ac;font-weight:bold\">" + NoteClipEsc(InlineTagLabels(tags)) + "</span>"
+    }
+
+    fn ListItem(self, b Block) String {
+        const inner = self.TagHtml(b.Tags()) + self.InlineHtml(b.Spans())
+        if b.Kind() != BlockKind.Check return inner
+        return "<input type=\"checkbox\" disabled" + (" checked" if b.Checked() else "") + "><span class=\"sx-check-fallback\" style=\"display:none\">" + (NoteClipChecked() if b.Checked() else NoteClipUnchecked()) + " </span>" + inner
+    }
+
+    fn ListHtml(self, sb cells.Writer, &i i32, level i32) void {
+        const head = self.Blocks().At(i)
+        const tag = NoteClipListTag(head)
+        sb.Append("<" + tag + NoteClipListStyle(head) + ">")
+        var open = false
+        while i < self.Blocks().Size() && self.Blocks().At(i).Kind().IsList() && self.Blocks().At(i).Indent() >= level {
+            const b = self.Blocks().At(i)
+            if b.Indent() > level {
+                if !open {
+                    sb.Append("<li style=\"list-style-type:none\">")
+                    open = true
+                }
+                self.ListHtml(sb, &i, b.Indent())
+                continue
+            }
+            if !NoteClipSameList(head, b) break
+            if open {
+                sb.Append("</li>")
+            }
+            const anchor = " id=\"" + NoteClipAttr(b.Anchor()) + "\"" if b.Anchor() != "" else ""
+            sb.Append("<li" + anchor + ">" + self.ListItem(b))
+            open = true
+            i += 1
+        }
+        if open {
+            sb.Append("</li>")
+        }
+        sb.Append("</" + tag + ">\n")
+    }
+
+    fn TableHtml(self, t TableData) String {
+        t.Normalize()
+        const sb = cells.NewWriterWith("<table style=\"border-collapse:collapse\">\n")
+        var r = 0
+        while r < t.Rows().Size() {
+            sb.Append("<tr>")
+            var c = 0
+            while c < t.Columns() {
+                const cell = "th" if r == 0 else "td"
+                var style = "border:1px solid #c0bfbc;padding:4px 8px;"
+                if t.Shade(r, c) != "" {
+                    style += "background-color:" + t.Shade(r, c) + ";"
+                }
+                if c < t.Aligns().Size() && t.Aligns().At(c) != "" {
+                    style += "text-align:" + t.Aligns().At(c) + ";"
+                }
+                const cb = NewBlock(BlockKind.Paragraph)
+                RichTextParseInline(t.Cell(r, c), cb)
+                sb.Append("<" + cell + " style=\"" + style + "\">" + values.Replaced(self.InlineHtml(cb.Spans()), "\n", "<br>") + "</" + cell + ">")
+                c += 1
+            }
+            sb.Append("</tr>\n")
+            r += 1
+        }
+        sb.Append("</table>\n")
+        return sb.Text()
+    }
+
+    fn HtmlFragment(self) String {
+        const sb = cells.NewWriter()
+        if self.Inline() {
+            for b in self.Blocks().Items() {
+                sb.Append(self.InlineHtml(b.Spans()))
+            }
+            return sb.Text()
+        }
+        for b in self.Blocks().Items() {
+            if b.Kind() == BlockKind.Check {
+                sb.Append(NoteClipCheckStyle() + "\n")
+                break
+            }
+        }
+        var i = 0
+        while i < self.Blocks().Size() {
+            const b2 = self.Blocks().At(i)
+            const anchor = " id=\"" + NoteClipAttr(b2.Anchor()) + "\"" if b2.Anchor() != "" else ""
+            if b2.Kind().IsList() {
+                self.ListHtml(sb, &i, b2.Indent())
+                continue
+            }
+            const level = b2.Kind().HeadingLevel()
+            const subject = b2.Kind()
+            if subject == BlockKind.Code {
+                sb.Append("<pre><code>")
+                while i < self.Blocks().Size() && self.Blocks().At(i).Kind() == BlockKind.Code {
+                    sb.Append(NoteClipEsc(self.Blocks().At(i).Raw()) + "\n")
+                    i += 1
+                }
+                sb.Append("</code></pre>\n")
+                continue
+            }
+            if subject == BlockKind.Quote {
+                sb.Append("<blockquote" + anchor + ">" + self.TagHtml(b2.Tags()) + self.InlineHtml(b2.Spans()) + "</blockquote>\n")
+            }
+            if subject == BlockKind.Rule {
+                sb.Append("<hr>\n")
+            }
+            if subject == BlockKind.Table {
+                if !b2.Table().IsNull() {
+                    sb.Append(self.TableHtml(b2.Table()))
+                }
+            }
+            if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+                sb.Append("<p" + anchor + ">" + self.ImageHtml(b2) + "</p>\n")
+            }
+            if subject == BlockKind.File || subject == BlockKind.Recording {
+                sb.Append("<p" + anchor + ">" + self.FileHtml(b2) + "</p>\n")
+                const info = RecordingInfoLoad(self.Resolve(b2.Image()))
+                if !info.Transcript().IsNone() && !cells.IsText(info.Transcript(), "") {
+                    sb.Append("<blockquote>" + NoteClipEsc(cells.OrEmpty(info.Transcript())) + "</blockquote>\n")
+                }
+            }
+            if subject != BlockKind.Code && subject != BlockKind.Quote && subject != BlockKind.Rule && subject != BlockKind.Table && subject != BlockKind.Image && subject != BlockKind.Ink && subject != BlockKind.Equation && subject != BlockKind.File && subject != BlockKind.Recording {
+                if level > 0 {
+                    sb.Append("<h" + format.I32(level) + anchor + ">" + self.TagHtml(b2.Tags()) + self.InlineHtml(b2.Spans()) + "</h" + format.I32(level) + ">\n")
+                } else {
+                    if b2.PlainText() == "" && b2.Tags().Size() == 0 {
+                        sb.Append("<p><br></p>\n")
+                    } else {
+                        const style = " style=\"margin-left:" + format.I32(b2.Indent() * 2) + "em\"" if b2.Indent() > 0 else ""
+                        sb.Append("<p" + anchor + style + ">" + self.TagHtml(b2.Tags()) + self.InlineHtml(b2.Spans()) + "</p>\n")
+                    }
+                }
+            }
+            i += 1
+        }
+        return sb.Text()
+    }
+
+    fn Html(self) String {
+        const fragment = self.HtmlFragment()
+        const style = NoteClipCheckStyle() if strings.StartsWith(fragment, NoteClipCheckStyle()) else ""
+        return "<html><head><meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"><meta name=\"generator\" content=\"Singularity Notes\">" + style + "</head><body>\n<!--StartFragment-->" + fragment + "<!--EndFragment-->\n</body></html>\n"
+    }
+
+    fn FileHtml(self, b Block) String {
+        const name = b.Alt() if b.Alt() != "" else values.BaseName(b.Image())
+        var uri Option<String> = .None
+        var failure Option<values.Fault> = .None
+        while true {
+            uri = .Some(gio.FilenameToUri(self.Resolve(b.Image())))
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.ConvertError") {
+                    const e = raised.Clone()
+                    return NoteClipEsc(name)
+                } else {
+                }
+            }
+            None: {}
+        }
+        return "<a href=\"" + NoteClipAttr(cells.OrEmpty(uri)) + "\">" + NoteClipEsc(name) + "</a>"
+    }
+
+    fn ImageHtml(self, b Block) String {
+        var w = 0
+        var h = 0
+        var mime Option<String> = .None
+        const data = self.BlockImage(b, &w, &h, &mime)
+        if data.IsNull() {
+            return "<i>" + NoteClipEsc("[" + (b.Alt() if b.Alt() != "" else i18n.TrIn("singularity-notes", "Picture")) + "]") + "</i>"
+        }
+        var dw = w
+        var dh = h
+        if b.Kind() == BlockKind.Image && b.Width() > 0 && w > 0 {
+            dw = b.Width()
+            dh = values.IntOfF64(numeric.Round(f64.From(h) * f64.From(b.Width()) / f64.From(w)))
+        }
+        if dw > NoteClipMaxDisplay() {
+            dh = values.IntOfF64(numeric.Round(f64.From(dh) * f64.From(NoteClipMaxDisplay()) / f64.From(dw)))
+            dw = NoteClipMaxDisplay()
+        }
+        const size = " width=\"" + format.I32(dw) + "\" height=\"" + format.I32(dh) + "\"" if dw > 0 && dh > 0 else ""
+        return "<img src=\"data:" + cells.OrEmpty(mime) + ";base64," + values.EncodeBase64(data) + "\" alt=\"" + NoteClipAttr(b.Alt()) + "\"" + size + ">"
+    }
+
+    fn SinglePng(self) values.Octets {
+        if self.Inline() || self.Blocks().Size() != 1 return values.NoOctets()
+        const b = self.Blocks().At(0)
+        if b.Kind() != BlockKind.Image && b.Kind() != BlockKind.Ink && b.Kind() != BlockKind.Equation return values.NoOctets()
+        var w = 0
+        var h = 0
+        var mime Option<String> = .None
+        const data = self.BlockImage(b, &w, &h, &mime)
+        if data.IsNull() return values.NoOctets()
+        if cells.IsText(mime, "image/png") return data
+        var failure Option<values.Fault> = .None
+        while true {
+            const loader = drawing.NewPictureLoader()
+            loader.Write(data)
+            const done = loader.Close() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            var buf = values.NoOctets()
+            buf = loader.Picture().Png()
+            return buf.Copy()
+        }
+        match failure {
+            Some(e): {
+                return values.NoOctets()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn BlockImage(self, b Block, &width i32, &height i32, &mime Option<String>) values.Octets {
+        width = 0
+        height = 0
+        mime = .None
+        const file = self.Resolve(b.Image())
+        if !values.IsRegularFile(file) return values.NoOctets()
+        if b.Kind() == BlockKind.Ink {
+            mime = .Some("image/png")
+            return NoteClipInkPng(InkDocLoad(file), 2.0, &width, &height)
+        }
+        const data = NoteClipEncodeImage(file, &width, &height, &mime)
+        if b.Kind() == BlockKind.Equation {
+            width /= 2
+            height /= 2
+        }
+        return data
+    }
+
+    fn Provider(self) sit.ContentProvider {
+        var list = cells.NewList<sit.ContentProvider>(fn(value sit.ContentProvider) sit.ContentProvider { value }, fn(left sit.ContentProvider, right sit.ContentProvider) bool { false })
+        list.Add(sit.NewContentProviderForBytes(NoteClipMime(), values.OctetsOfText(self.Native())))
+        list.Add(sit.NewContentProviderForBytes("text/html", values.OctetsOfText(self.Html())))
+        const png = self.SinglePng()
+        if !png.IsNull() {
+            list.Add(sit.NewContentProviderForBytes("image/png", values.Must(png.Clone())))
+        }
+        list.Add(sit.NewContentProviderForValue(self.Plain()))
+        return sit.NewContentProviderUnion(values.Must(list.Copy()))
+    }
+
+    fn ImportInto(self, destDir String, destNote String) void {
+        const moved = cells.TextTable()
+        const dir = AttachmentsDirFor(destDir, destNote)
+        for b in self.Blocks().Items() {
+            b.SetAnchor("")
+            for rel in NoteClipAttachmentRefs(b).Items() {
+                if moved.Has(rel) continue
+                const src = self.Resolve(rel)
+                if values.DirectoryName(src) == dir || !values.IsRegularFile(src) continue
+                var failure Option<values.Fault> = .None
+                while true {
+                    discard values.MakePrivateDirectories(dir)
+                    const got = NoteClipCopyAttachment(src, dir) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const name = strings.Copy(got)
+                    moved.Set(strings.Copy(rel), "attachments/" + destNote + "/" + name)
+                    break
+                }
+            }
+            if moved.Has(b.Image()) {
+                b.SetImage(cells.OrEmpty(moved.Get(b.Image())))
+            }
+            for s in b.Spans().Items() {
+                if moved.Has(s.Href()) {
+                    s.SetHref(cells.OrEmpty(moved.Get(s.Href())))
+                }
+            }
+        }
+    }
+}
+
+fn NoNoteClip() NoteClip { NoteClip { cell = cells.NullCell<noteClipData>() } }
+
+fn noteClipFields() noteClipData {
+
+    noteClipData {
+        blocks = cells.Handles<Block>()
+        notesDir = ""
+        noteId = ""
+        inline = false
+    }
+}
+
+fn freshNoteClip() NoteClip {
+
+    NoteClip { cell = cells.NewCell(noteClipFields()) }
+}
+
+fn NewNoteClip(notesDir String, noteId String) NoteClip {
+    const made = freshNoteClip()
+    made.SetNotesDir(strings.Copy(notesDir))
+    made.SetNoteId(strings.Copy(noteId))
+    made
+}
+
+fn NoteClipMime() String { "application/x-singularity-notes" }
+
+fn NoteClipMaxSide() i32 { 1600 }
+
+fn NoteClipMaxBytes() i32 { 1536 * 1024 }
+
+fn NoteClipMaxDisplay() i32 { 680 }
+
+fn NoteClipUnchecked() String { "☐" }
+
+fn NoteClipChecked() String { "☑" }
+
+fn NoteClipCheckStyle() String { "<style>input[type=checkbox] + .sx-check-fallback { display: none }</style>" }
+
+fn NoteClipFromMarkdown(notesDir String, noteId String, markdown String) NoteClip {
+    const c = NewNoteClip(notesDir, noteId)
+    c.Blocks().AddAll(RichTextParse(markdown))
+    return c
+}
+
+fn NoteClipEsc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn NoteClipAttr(s String) String {
+    return values.Replaced(cells.EscapeMarkup(s), "\"", "&quot;")
+}
+
+fn NoteClipParseNative(text String) NoteClip {
+    if !strings.StartsWith(text, "<!-- singularity-notes-clip") return NoNoteClip()
+    const nl = cells.IndexOf(text, "\n", 0)
+    const head = cells.Substring(text, 0, nl) if nl >= 0 else strings.Copy(text)
+    const body = cells.Substring(text, nl + 1, -1) if nl >= 0 else ""
+    var dir = ""
+    var note = ""
+    var isInline = false
+    for part in cells.Split(values.Replaced(head, "-->", ""), " ", 0).Items() {
+        const eq = cells.IndexOf(part, "=", 0)
+        if eq <= 0 continue
+        const v = cells.Or(platform.UriUnescape(cells.Substring(part, eq + 1, -1), ""), "")
+        const subject = cells.Substring(part, 0, eq)
+        if subject == "dir" {
+            dir = strings.Copy(v)
+        }
+        if subject == "note" {
+            note = strings.Copy(v)
+        }
+        if subject == "inline" {
+            isInline = v == "1"
+        }
+    }
+    const c = NoteClipFromMarkdown(dir, note, body)
+    c.SetInline(isInline)
+    return c
+}
+
+fn NoteClipHighlightColor(h String) String {
+    return "#ffe066" if h == "yellow" else strings.Copy(h)
+}
+
+fn NoteClipListTag(b Block) String {
+    return "ol" if b.Kind() == BlockKind.Numbered else "ul"
+}
+
+fn NoteClipListStyle(b Block) String {
+    if b.Kind() == BlockKind.Check return " style=\"list-style-type:none\""
+    if b.Kind() == BlockKind.Numbered {
+        const subject = b.Indent() % 3
+        if subject == 1 return " type=\"a\""
+        if subject == 2 return " type=\"i\""
+        return ""
+    }
+    return ""
+}
+
+fn NoteClipSameList(a Block, b Block) bool {
+    if NoteClipListTag(a) != NoteClipListTag(b) return false
+    return (a.Kind() == BlockKind.Check) == (b.Kind() == BlockKind.Check)
+}
+
+struct headerFacts {
+    kind String
+    width i32
+    height i32
+    alpha bool
+}
+
+fn wordAt(data values.Octets, at i32) i32 { i32.From(data.At(at)) * 256 + i32.From(data.At(at + 1)) }
+
+/// Reads the format, the size and the transparency a PNG or a JPEG declares.
+fn pictureHeader(data values.Octets) headerFacts {
+    if data.Size() > 33 && wordAt(data, 0) == 0x8950 && wordAt(data, 2) == 0x4E47 && data.TextAt(12, 4) == "IHDR" {
+        const color = i32.From(data.At(25))
+        return headerFacts {
+            kind = "png"
+            width = wordAt(data, 16) * 65536 + wordAt(data, 18)
+            height = wordAt(data, 20) * 65536 + wordAt(data, 22)
+            alpha = color == 4 || color == 6 || pngDeclaresTransparency(data)
+        }
+    }
+    if data.Size() > 4 && wordAt(data, 0) == 0xFFD8 {
+        var at = 2
+        while at + 9 < data.Size() {
+            const mark = wordAt(data, at)
+            if mark == 0xFFFF {
+                at += 1
+                continue
+            }
+            if mark < 0xFFC0 break
+            if mark <= 0xFFCF && mark != 0xFFC4 && mark != 0xFFC8 && mark != 0xFFCC {
+                return headerFacts { kind = "jpeg" width = wordAt(data, at + 7) height = wordAt(data, at + 5) alpha = false }
+            }
+            at += 2 + wordAt(data, at + 2)
+        }
+        return headerFacts { kind = "jpeg" width = 0 height = 0 alpha = false }
+    }
+    headerFacts { kind = "" width = 0 height = 0 alpha = false }
+}
+
+fn pngDeclaresTransparency(data values.Octets) bool {
+    var at = 8
+    while at + 12 <= data.Size() {
+        const name = data.TextAt(at + 4, 4)
+        if name == "tRNS" return true
+        if name == "IDAT" || i32.From(data.At(at)) > 127 return false
+        const length = wordAt(data, at) * 65536 + wordAt(data, at + 2)
+        if length > data.Size() return false
+        at += 12 + length
+    }
+    false
+}
+
+fn isOpaque(picture drawing.Picture) bool {
+    const pixels = picture.Load()
+    for y in range(0, pixels.Height, 1) {
+        for x in range(0, pixels.Width, 1) {
+            if pixels.At(x, y) >> 24 != 255 return false
+        }
+    }
+    true
+}
+
+fn NoteClipEncodeImage(file String, &width i32, &height i32, &mime Option<String>) values.Octets {
+    width = 0
+    height = 0
+    mime = .None
+    var data = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(file) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+                const e = raised.Clone()
+                return values.NoOctets()
+            } else {
+            }
+        }
+        None: {}
+    }
+    const header = pictureHeader(data)
+    const fname = strings.Copy(header.kind)
+    const iw = header.width
+    const ih = header.height
+    width = iw
+    height = ih
+    if (fname == "png" || fname == "jpeg") && data.Size() <= NoteClipMaxBytes() && numeric.MaxInt(iw, ih) <= NoteClipMaxSide() {
+        mime = .Some("image/png") if fname == "png" else .Some("image/jpeg")
+        return data.Copy()
+    }
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = drawing.OpenPicture(file) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        var pb = got.Clone()
+        var pw = pb.Width()
+        var ph = pb.Height()
+        if width <= 0 || height <= 0 {
+            width = pw
+            height = ph
+        }
+        if numeric.MaxInt(pw, ph) > NoteClipMaxSide() {
+            const s = f64.From(NoteClipMaxSide()) / f64.From(numeric.MaxInt(pw, ph))
+            pw = numeric.MaxInt(1, values.IntOfF64(numeric.Round(f64.From(pw) * s)))
+            ph = numeric.MaxInt(1, values.IntOfF64(numeric.Round(f64.From(ph) * s)))
+            pb = pb.Scaled(pw, ph)
+        }
+        var buf = values.NoOctets()
+        if (fname == "jpeg" || data.Size() > NoteClipMaxBytes()) && !header.alpha && isOpaque(pb) {
+            buf = pb.Jpeg(88)
+            mime = .Some("image/jpeg")
+        } else {
+            buf = pb.Png()
+            mime = .Some("image/png")
+        }
+        return buf.Copy()
+    }
+    match failure2 {
+        Some(e): {
+            if strings.EndsWith(values.Down(file), ".svg") {
+                mime = .Some("image/svg+xml")
+                return data.Copy()
+            }
+            return values.NoOctets()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn NoteClipInkPng(doc InkDoc, scale f64, &width i32, &height i32) values.Octets {
+    width = 0
+    height = 0
+    if doc.Strokes().Size() == 0 return values.NoOctets()
+    var x0 = numeric.MaxReal()
+    var y0 = numeric.MaxReal()
+    var x1 = -numeric.MaxReal()
+    var y1 = -numeric.MaxReal()
+    for s in doc.Strokes().Items() {
+        var a = 0.0
+        var b = 0.0
+        var c = 0.0
+        var d = 0.0
+        s.Bounds(&a, &b, &c, &d)
+        const half = s.Width() / 2.0
+        x0 = numeric.Min(x0, a - half)
+        y0 = numeric.Min(y0, b - half)
+        x1 = numeric.Max(x1, c + half)
+        y1 = numeric.Max(y1, d + half)
+    }
+    const pad = 8.0
+    x0 -= pad
+    y0 -= pad
+    width = numeric.MaxInt(1, values.IntOfF64(numeric.Ceil(x1 - x0 + pad)))
+    height = numeric.MaxInt(1, values.IntOfF64(numeric.Ceil(y1 - y0 + pad)))
+    const surface = drawing.NewPicture(values.IntOfF64(numeric.Ceil(f64.From((width + 0)) * scale)), values.IntOfF64(numeric.Ceil(f64.From((height + 0)) * scale)))
+    const cr = surface.Canvas()
+    cr.Scale(scale, scale)
+    cr.Translate(-x0, -y0)
+    for s2 in doc.Strokes().Items() {
+        s2.Draw(cr)
+    }
+    const outBytes = values.NewOctets(0)
+    const outBytes2 = outBytes.Clone()
+    const write = fn(data values.Octets) i32 capture($outBytes2) {
+        outBytes2.AddAll(data)
+        return 0
+    }
+    discard write(surface.Png())
+    return outBytes.Copy()
+}
+
+fn NoteClipAttachmentRefs(b Block) cells.List<String> {
+    const list = cells.Texts()
+    if strings.StartsWith(b.Image(), "attachments/") {
+        list.Add(b.Image())
+    }
+    for s in b.Spans().Items() {
+        if strings.StartsWith(s.Href(), "attachments/") {
+            list.Add(s.Href())
+        }
+    }
+    return list
+}
+
+fn NoteClipCopyAttachment(src String, dir String) Result<String, values.Fault> {
+    const name = values.BaseName(src)
+    const dot = values.LastIndexOf(name, ".", 0)
+    const stem = cells.Substring(name, 0, dot) if dot > 0 else strings.Copy(name)
+    var prefix = ""
+    var n = 2
+    while values.FileExists(values.JoinPath([strings.Copy(dir), prefix + name])) {
+        const before = n
+        n += 1
+        prefix = format.I32(before) + "-"
+    }
+    const srcDir = values.DirectoryName(src)
+    const got = values.OpenFolder(srcDir) else fault { return .Err(fault) }
+    const dirHandle = got.Clone()
+    var entry Option<String> = .None
+    while true {
+        entry = dirHandle.ReadName()
+        if !(!entry.IsNone()) break
+        if !cells.IsText(entry, name) && !strings.StartsWith(cells.OrEmpty(entry), stem + ".") continue
+        const target = values.JoinPath([strings.Copy(dir), prefix + cells.OrEmpty(entry)])
+        const got2 = platform.CopyFile(platform.FileForPath(values.JoinPath([strings.Copy(srcDir), cells.OrEmpty(entry)])), platform.FileForPath(target), 0) else fault { return .Err(fault) }
+        discard gio.Chmod(target, 384)
+    }
+    return .Ok(prefix + name)
+}

@@ -1,0 +1,502 @@
+package notes
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.text as strings
+
+struct sectionLocksData {
+    keys cells.Map<String, values.Octets>
+    lastUse cells.Map<String, i64>
+    notebooks Notebooks
+    changedEvent cells.Signal<bool>
+}
+
+struct SectionLocks implements cells.Handle<SectionLocks> {
+    cell cells.Cell<sectionLocksData>
+
+    fn Clone(self) SectionLocks { SectionLocks { cell = self.cell.Clone() } }
+
+    fn Same(self, other SectionLocks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Keys(self) cells.Map<String, values.Octets> { cells.Read(self.cell, fn(data sectionLocksData) cells.Map<String, values.Octets> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.Map<String, values.Octets>) void { self.cell.Edit(fn(&data sectionLocksData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn LastUse(self) cells.Map<String, i64> { cells.Read(self.cell, fn(data sectionLocksData) cells.Map<String, i64> { data.lastUse.Clone() }) }
+
+    fn SetLastUse(self, value cells.Map<String, i64>) void { self.cell.Edit(fn(&data sectionLocksData) void capture(value) { data.lastUse = value.Clone() }) }
+
+    fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data sectionLocksData) Notebooks { data.notebooks.Clone() }) }
+
+    fn SetNotebooks(self, value Notebooks) void { self.cell.Edit(fn(&data sectionLocksData) void capture(value) { data.notebooks = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data sectionLocksData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data sectionLocksData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data sectionLocksData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data sectionLocksData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn EncryptFile(self, section String, src String, dst String) bool {
+        const root = self.Notebooks().LockRoot(section)
+        if root.IsNone() || !self.Keys().Has(cells.OrEmpty(root)) return false
+        var failure Option<values.Fault> = .None
+        while true {
+            var data = values.NoOctets()
+            const got = values.ReadFile(src) else fault {
+                failure = .Some(fault)
+                break
+            }
+            data = got.Clone()
+            const sealedData = SectionLocksSealBytes(values.ValueOr<values.Octets>(self.Keys().Get(cells.OrEmpty(root)), values.NoOctets()), data)
+            if sealedData.IsNull() return false
+            const done = values.WriteFile(dst, sealedData) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard gio.Chmod(dst, 384)
+            return true
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                    const e = raised.Clone()
+                    return false
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn DecryptFile(self, section String, src String, dst String) bool {
+        const root = self.Notebooks().LockRoot(section)
+        if root.IsNone() || !self.Keys().Has(cells.OrEmpty(root)) return false
+        var failure Option<values.Fault> = .None
+        while true {
+            var data = values.NoOctets()
+            const got = values.ReadFile(src) else fault {
+                failure = .Some(fault)
+                break
+            }
+            data = got.Clone()
+            const plain = SectionLocksUnsealBytes(values.ValueOr<values.Octets>(self.Keys().Get(cells.OrEmpty(root)), values.NoOctets()), data)
+            if plain.IsNull() return false
+            discard values.MakePrivateDirectories(values.DirectoryName(dst))
+            const done = values.WriteFile(dst, plain) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard gio.Chmod(dst, 384)
+            return true
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                    const e = raised.Clone()
+                    return false
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn HasPassword(self, section String) bool {
+        return !self.Notebooks().LockRoot(section).IsNone()
+    }
+
+    fn IsUnlocked(self, section String) bool {
+        const root = self.Notebooks().LockRoot(section)
+        if root.IsNone() return true
+        const ok = self.Keys().Has(cells.OrEmpty(root))
+        if ok {
+            self.LastUse().Set(cells.OrEmpty(root), values.MonotonicMicros())
+        }
+        return ok
+    }
+
+    fn Unlock(self, section String, password String) bool {
+        const root = self.Notebooks().LockRoot(section)
+        if root.IsNone() return true
+        const info = self.Notebooks().Info(cells.OrEmpty(root))
+        const key = SectionLocksDerive(password, values.DecodeBase64(info.LockSalt()))
+        if !cells.IsText(SectionLocksUnseal(key, info.LockCheck()), SectionLocksCheckText()) return false
+        self.Keys().Set(cells.OrEmpty(root), key.Copy())
+        self.LastUse().Set(cells.OrEmpty(root), values.MonotonicMicros())
+        self.EmitChanged()
+        return true
+    }
+
+    fn LockSection(self, section String) void {
+        const root = cells.Or(self.Notebooks().LockRoot(section), section)
+        discard self.Keys().Unset(root)
+        self.EmitChanged()
+    }
+
+    fn LockAll(self) void {
+        if self.Keys().Size() == 0 return
+        self.Keys().Clear()
+        self.EmitChanged()
+    }
+
+    fn LockIdle(self, idleSeconds i64) i32 {
+        var n = 0
+        const now = values.MonotonicMicros()
+        for root in self.Keys().Keys().Copy().Items() {
+            const used i64 = values.ValueOr<i64>(self.LastUse().Get(root), 0) if self.LastUse().Has(root) else 0
+            if now - used > idleSeconds * 1000000 {
+                discard self.Keys().Unset(root)
+                n += 1
+            }
+        }
+        if n > 0 {
+            self.EmitChanged()
+        }
+        return n
+    }
+
+    fn Touch(self, section String) void {
+        const root = self.Notebooks().LockRoot(section)
+        if !root.IsNone() {
+            self.LastUse().Set(cells.OrEmpty(root), values.MonotonicMicros())
+        }
+    }
+
+    fn SetPassword(self, section String, password String) void {
+        const salt = CryptoRandom(16)
+        const key = SectionLocksDerive(password, salt)
+        const info = self.Notebooks().Info(section)
+        info.SetLockSalt(values.EncodeBase64(salt))
+        info.SetLockCheck(SectionLocksSeal(key, SectionLocksCheckText()))
+        self.Notebooks().Save()
+        self.Keys().Set(strings.Copy(section), key.Copy())
+        self.LastUse().Set(strings.Copy(section), values.MonotonicMicros())
+        self.EmitChanged()
+    }
+
+    fn ClearPassword(self, section String) void {
+        const info = self.Notebooks().Info(section)
+        info.SetLockSalt("")
+        info.SetLockCheck("")
+        self.Notebooks().Save()
+        discard self.Keys().Unset(section)
+        self.EmitChanged()
+    }
+
+    fn Encrypt(self, section String, plain String) Option<String> {
+        const root = self.Notebooks().LockRoot(section)
+        if root.IsNone() || !self.Keys().Has(cells.OrEmpty(root)) return .None
+        const cipher = SectionLocksSeal(values.ValueOr<values.Octets>(self.Keys().Get(cells.OrEmpty(root)), values.NoOctets()), plain)
+        const sb = cells.NewWriter()
+        sb.Append("# ")
+        sb.Append(i18n.TrIn("singularity-notes", "Locked Page"))
+        sb.Append("\n")
+        sb.Append(SectionLocksMarker())
+        sb.Append("\n")
+        for i in range(0, cells.Length(cipher), 76) {
+            sb.Append(cells.Substring(cipher, i, numeric.MinInt(76, cells.Length(cipher) - i)))
+            sb.Append("\n")
+        }
+        return .Some(sb.Text())
+    }
+
+    fn Decrypt(self, section String, body String) Option<String> {
+        const root = self.Notebooks().LockRoot(section)
+        if root.IsNone() || !self.Keys().Has(cells.OrEmpty(root)) return .None
+        const m = cells.IndexOf(body, SectionLocksMarker(), 0)
+        if m < 0 return .Some(strings.Copy(body))
+        return SectionLocksUnseal(values.ValueOr<values.Octets>(self.Keys().Get(cells.OrEmpty(root)), values.NoOctets()), cells.Substring(body, m + cells.Length(SectionLocksMarker()), -1))
+    }
+}
+
+fn NoSectionLocks() SectionLocks { SectionLocks { cell = cells.NullCell<sectionLocksData>() } }
+
+fn sectionLocksFields() sectionLocksData {
+
+    sectionLocksData {
+        keys = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        lastUse = cells.TextMap<i64>(fn(value i64) i64 { value })
+        notebooks = NoNotebooks()
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshSectionLocks() SectionLocks {
+
+    SectionLocks { cell = cells.NewCell(sectionLocksFields()) }
+}
+
+fn NewSectionLocks(notebooks Notebooks) SectionLocks {
+    const made = freshSectionLocks()
+    made.SetNotebooks(notebooks.Clone())
+    made
+}
+
+fn SectionLocksMarker() String { LockedMarker() }
+
+fn SectionLocksIterations() u32 { 200000 }
+
+fn SectionLocksCheckText() String { "singularity-notes-section-lock" }
+
+fn SectionLocksIsLockedBody(body String) bool {
+    return strings.Contains(body, SectionLocksMarker())
+}
+
+fn SectionLocksDerive(password String, salt values.Octets) values.Octets {
+    return CryptoDerive(password, salt, SectionLocksIterations())
+}
+
+fn SectionLocksSeal(key values.Octets, plain String) String {
+    const nonce = CryptoRandom(cryptoNonceLength())
+    const cipher = CryptoSeal(key, nonce, values.OctetsOfText(plain))
+    if cipher.IsNull() return ""
+    const all = values.NewOctets(0)
+    all.AddAll(nonce)
+    all.AddAll(cipher)
+    return values.EncodeBase64(all)
+}
+
+fn SectionLocksCipherText(afterMarker String) String {
+    const c = cells.IndexOf(afterMarker, "<!--", 0)
+    return cells.Substring(afterMarker, 0, c) if c >= 0 else strings.Copy(afterMarker)
+}
+
+fn SectionLocksSealBytes(key values.Octets, plain values.Octets) values.Octets {
+    const nonce = CryptoRandom(cryptoNonceLength())
+    const cipher = CryptoSeal(key, nonce, plain)
+    if cipher.IsNull() return values.NoOctets()
+    const all = values.NewOctets(0)
+    all.AddAll(nonce)
+    all.AddAll(cipher)
+    return all.Clone()
+}
+
+fn SectionLocksUnsealBytes(key values.Octets, raw values.Octets) values.Octets {
+    if raw.Size() < cryptoNonceLength() + 16 return values.NoOctets()
+    const nonce = raw.Slice(0, cryptoNonceLength())
+    const body = raw.Slice(cryptoNonceLength(), raw.Size())
+    const opened = CryptoOpen(key, nonce, body)
+    if opened.IsNull() return values.NoOctets()
+    return opened.Copy()
+}
+
+fn SectionLocksUnseal(key values.Octets, b64 String) Option<String> {
+    const raw = values.DecodeBase64(cells.Strip(values.Replaced(SectionLocksCipherText(b64), "\n", "")))
+    if raw.Size() < cryptoNonceLength() + 16 return .None
+    const nonce = raw.Slice(0, cryptoNonceLength())
+    const body = raw.Slice(cryptoNonceLength(), raw.Size())
+    const opened = CryptoOpen(key, nonce, body)
+    if opened.IsNull() return .None
+    const sb = cells.NewWriter()
+    sb.Append(cells.Substring(values.TextFrom(opened, 0), 0, values.IntOfI64(i64.From(opened.Size()))))
+    return .Some(sb.Text())
+}
+
+fn SectionLocksDecryptWithPassword(password String, saltB64 String, body String) Option<String> {
+    const m = cells.IndexOf(body, SectionLocksMarker(), 0)
+    if m < 0 return .Some(strings.Copy(body))
+    const key = SectionLocksDerive(password, values.DecodeBase64(saltB64))
+    return SectionLocksUnseal(key, cells.Substring(body, m + cells.Length(SectionLocksMarker()), -1))
+}
+
+struct lockedFilesData {
+    locks SectionLocks
+    storeDir String
+    root String
+}
+
+struct LockedFiles implements cells.Handle<LockedFiles> {
+    cell cells.Cell<lockedFilesData>
+
+    fn Clone(self) LockedFiles { LockedFiles { cell = self.cell.Clone() } }
+
+    fn Same(self, other LockedFiles) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Locks(self) SectionLocks { cells.Read(self.cell, fn(data lockedFilesData) SectionLocks { data.locks.Clone() }) }
+
+    fn SetLocks(self, value SectionLocks) void { self.cell.Edit(fn(&data lockedFilesData) void capture(value) { data.locks = value.Clone() }) }
+
+    fn StoreDir(self) String { cells.Read(self.cell, fn(data lockedFilesData) String { strings.Copy(data.storeDir) }) }
+
+    fn SetStoreDir(self, value String) void { self.cell.Edit(fn(&data lockedFilesData) void capture(value) { data.storeDir = strings.Copy(value) }) }
+
+    fn Root(self) String { cells.Read(self.cell, fn(data lockedFilesData) String { strings.Copy(data.root) }) }
+
+    fn SetRoot(self, value String) void { self.cell.Edit(fn(&data lockedFilesData) void capture(value) { data.root = strings.Copy(value) }) }
+
+    fn SealedFor(self, rel String, noteId String) String {
+        const direct = values.JoinPath([self.StoreDir(), rel + LockedFilesSuffix()])
+        if values.IsRegularFile(direct) || noteId == "" return direct
+        const local = values.JoinPath([self.StoreDir(), "attachments", strings.Copy(noteId), values.BaseName(rel) + LockedFilesSuffix()])
+        return strings.Copy(local) if values.IsRegularFile(local) else strings.Copy(direct)
+    }
+
+    fn Prepare(self, folder String, noteId String, plainBody String) void {
+        for rel in LockedFilesFilesOf(plainBody).Items() {
+            const cached = values.JoinPath([self.Root(), strings.Copy(rel)])
+            if values.FileExists(cached) continue
+            const sealedPath = self.SealedFor(rel, noteId)
+            const plainPath = values.JoinPath([self.StoreDir(), strings.Copy(rel)])
+            if values.IsRegularFile(sealedPath) {
+                discard self.Locks().DecryptFile(folder, sealedPath, cached)
+            } else {
+                if values.IsRegularFile(plainPath) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        discard values.MakePrivateDirectories(values.DirectoryName(cached))
+                        const got = platform.CopyFile(platform.FileForPath(plainPath), platform.FileForPath(cached), 1) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    fn Commit(self, folder String, noteId String, plainBody String) String {
+        const names = cells.Texts()
+        for rel in LockedFilesFilesOf(plainBody).Items() {
+            const cached = values.JoinPath([self.Root(), strings.Copy(rel)])
+            const sealedPath = self.SealedFor(rel, noteId)
+            const plainPath = values.JoinPath([self.StoreDir(), strings.Copy(rel)])
+            if values.IsRegularFile(cached) {
+                if !values.IsRegularFile(sealedPath) || LockedFilesModified(cached) > LockedFilesModified(sealedPath) {
+                    discard values.MakePrivateDirectories(values.DirectoryName(sealedPath))
+                    discard self.Locks().EncryptFile(folder, cached, sealedPath)
+                }
+            } else {
+                if values.IsRegularFile(plainPath) && !values.IsRegularFile(sealedPath) {
+                    discard self.Locks().EncryptFile(folder, plainPath, sealedPath)
+                }
+            }
+            if values.IsRegularFile(sealedPath) {
+                discard values.RemoveFile(plainPath)
+                names.Add(cells.Substring(sealedPath, cells.Length(self.StoreDir()) + 1, -1))
+            }
+        }
+        if names.Size() == 0 return ""
+        const sb = cells.NewWriterWith("<!-- locked-files")
+        for n in names.Items() {
+            sb.Append(" locked=" + n)
+        }
+        sb.Append(" -->\n")
+        return sb.Text()
+    }
+
+    fn Unprotect(self, folder String, noteId String, plainBody String) void {
+        for rel in LockedFilesFilesOf(plainBody).Items() {
+            const sealedPath = self.SealedFor(rel, noteId)
+            const plainPath = values.JoinPath([self.StoreDir(), strings.Copy(rel)])
+            if !values.IsRegularFile(sealedPath) continue
+            if self.Locks().DecryptFile(folder, sealedPath, plainPath) {
+                discard values.RemoveFile(sealedPath)
+            }
+        }
+    }
+
+    fn Wipe(self) void {
+        TrashRemoveTree(values.JoinPath([self.Root(), "attachments"]))
+    }
+
+    fn DestroyAll(self) void {
+        TrashRemoveTree(self.Root())
+    }
+}
+
+fn NoLockedFiles() LockedFiles { LockedFiles { cell = cells.NullCell<lockedFilesData>() } }
+
+fn lockedFilesFields() lockedFilesData {
+
+    lockedFilesData {
+        locks = NoSectionLocks()
+        storeDir = ""
+        root = ""
+    }
+}
+
+fn freshLockedFiles() LockedFiles {
+
+    LockedFiles { cell = cells.NewCell(lockedFilesFields()) }
+}
+
+fn NewLockedFiles(locks SectionLocks, storeDir String) LockedFiles {
+    const made = freshLockedFiles()
+    made.SetLocks(locks.Clone())
+    made.SetStoreDir(strings.Copy(storeDir))
+    var baseDir Option<String> = .Some(values.UserRuntimeDirectory())
+    if baseDir.IsNone() || cells.IsText(baseDir, "") || !values.IsDirectory(cells.OrEmpty(baseDir)) {
+        baseDir = .Some(values.UserCacheDirectory())
+    }
+    made.SetRoot(values.JoinPath([cells.OrEmpty(baseDir), "singularity-notes-locked", "open-" + cells.Substring(values.NewUuid(), 0, 12)]))
+    discard values.MakePrivateDirectories(made.Root())
+    discard gio.Chmod(values.DirectoryName(made.Root()), 448)
+    made
+}
+
+fn LockedFilesSuffix() String { ".locked" }
+
+fn LockedFilesFilesOf(plainBody String) cells.List<String> {
+    const list = cells.Texts()
+    for target in NoteAttachmentsLinks(plainBody).Items() {
+        var id Option<String> = .None
+        var name Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        const outcome = NoteAttachmentsLocalLink(target, &result, &result2)
+        id = .Some(strings.Copy(result))
+        name = .Some(strings.Copy(result2))
+        if outcome.IsNone() continue
+        list.Add("attachments/" + cells.OrEmpty(id) + "/" + cells.OrEmpty(name))
+        for side in NoteAttachmentsSidecars(cells.OrEmpty(name)).Items() {
+            list.Add("attachments/" + cells.OrEmpty(id) + "/" + side)
+        }
+        if strings.StartsWith(cells.OrEmpty(name), "equation-") {
+            const dot = values.LastIndexOf(cells.OrEmpty(name), ".", 0)
+            const stem Option<String> = .Some(cells.Substring(cells.OrEmpty(name), 0, dot)) if dot > 0 else cells.CopyOption(name)
+            list.Add("attachments/" + cells.OrEmpty(id) + "/" + cells.OrEmpty(stem) + ".tex")
+            list.Add("attachments/" + cells.OrEmpty(id) + "/" + cells.OrEmpty(stem) + ".mml")
+        }
+    }
+    return list
+}
+
+fn LockedFilesModified(path String) i64 {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.QueryInfo(platform.FileForPath(path), true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const info = got.Clone()
+        return values.LongOfU64(info.GetAttributeUint64("time::modified")) * 1000000 + i64.From(info.GetAttributeUint32("time::modified-usec"))
+    }
+    match failure {
+        Some(e): {
+            return 0
+        }
+        None: {}
+    }
+    panic("not reached")
+}

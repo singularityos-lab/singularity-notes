@@ -1,0 +1,188 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.values
+import sit
+
+struct runnerData {
+    run fn() void
+}
+
+struct Runner implements cells.Handle<Runner> {
+    cell cells.Cell<runnerData>
+
+    fn Clone(self) Runner { Runner { cell = self.cell.Clone() } }
+
+    fn Same(self, other Runner) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data runnerData) void { runRunner(data.run) }) }
+}
+
+fn NoRunner() Runner { Runner { cell = cells.NullCell<runnerData>() } }
+
+fn NewRunner($run fn() void) Runner { Runner { cell = cells.NewCell<runnerData>(runnerData { run = run }) } }
+
+fn runRunner(call fn() void) void { call() }
+
+struct mathAssistantData {
+    made bool
+}
+
+struct MathAssistant implements cells.Handle<MathAssistant> {
+    cell cells.Cell<mathAssistantData>
+
+    fn Clone(self) MathAssistant { MathAssistant { cell = self.cell.Clone() } }
+
+    fn Same(self, other MathAssistant) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMathAssistant() MathAssistant { MathAssistant { cell = cells.NullCell<mathAssistantData>() } }
+
+fn mathAssistantFields() mathAssistantData {
+
+    mathAssistantData {
+        made = true
+    }
+}
+
+fn freshMathAssistant() MathAssistant {
+
+    MathAssistant { cell = cells.NewCell(mathAssistantFields()) }
+}
+
+fn NewMathAssistant() MathAssistant {
+    const made = freshMathAssistant()
+    made
+}
+
+fn MathAssistantOpen(editor RichEditor, initial String) void {
+    const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dialog.Window.SetTitle(i18n.TrIn("singularity-notes", "Math Assistant"))
+    dialog.Window.SetDefaultSize(580, 640)
+    setTransientFor(dialog.Window, windowOf(editor.View().base()))
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(20)
+    box.SetMarginEnd(20)
+    box.SetMarginBottom(20)
+    const hint = sit.NewLabel(i18n.TrIn("singularity-notes", "Type an expression, a function of x or an equation, for example 2x + 3 = 11, x^2 - 5x + 6 = 0 or sin(x)"))
+    hint.SetWrap(true)
+    hint.SetXalign(0)
+    hint.AddCssClass("dim-label")
+    box.Append(hint)
+    const entry = sit.NewEntry()
+    entry.SetText(initial)
+    entry.SetPlaceholderText("x^2 - 4 = 0")
+    box.Append(entry)
+    const steps = sit.NewLabel("")
+    steps.SetWrap(true)
+    steps.SetXalign(0)
+    steps.SetSelectable(true)
+    steps.AddCssClass("notes-math-steps")
+    box.Append(steps)
+    const graph = sit.NewPicture()
+    graph.SetSizeRequest(480, 300)
+    graph.SetCanShrink(true)
+    graph.SetVisible(false)
+    box.Append(graph)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    const insertGraph = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Insert Graph"))
+    insertGraph.SetSensitive(false)
+    const insertSteps = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Insert Solution"))
+    insertSteps.AddCssClass("suggested-action")
+    insertSteps.SetSensitive(false)
+    const solve = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Solve"))
+    buttons.Append(dialog.AddCancelButton(i18n.TrIn("singularity-notes", "Close")))
+    buttons.Append(solve)
+    buttons.Append(insertGraph)
+    buttons.Append(insertSteps)
+    box.Append(buttons)
+    dialog.Content.Append(box)
+    const current = values.NewVar<MathSolution>(NoMathSolution(), fn(value MathSolution) MathSolution { value.Clone() })
+    const plot = values.NewVar<drawing.Picture>(drawing.NoPicture(), fn(value drawing.Picture) drawing.Picture { value.Clone() })
+    const current2 = current.Clone()
+    const plot2 = plot.Clone()
+    const run = NewRunner(fn() void capture($current2, entry, steps, insertSteps, $plot2, graph, insertGraph) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = MathSolverSolve(entry.GetText()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            current2.Set(got.Clone())
+            steps.SetLabel(cells.Join("\n", current2.Get().Steps().Copy()))
+            insertSteps.SetSensitive(true)
+            if !current2.Get().Function().IsNull() && current2.Get().Function().UsesX() {
+                plot2.Set(MathSolverPlot(current2.Get().Function(), current2.Get().Roots(), 960, 600))
+                graph.SetPaintable(MathAssistantTextureOf(plot2.Get()))
+                graph.SetVisible(true)
+                insertGraph.SetSensitive(true)
+            } else {
+                graph.SetVisible(false)
+                insertGraph.SetSensitive(false)
+                plot2.Set(drawing.NoPicture())
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Notes.MathError") {
+                    const e = raised.Clone()
+                    steps.SetLabel(e.Message)
+                    insertSteps.SetSensitive(false)
+                    insertGraph.SetSensitive(false)
+                    graph.SetVisible(false)
+                } else {
+                }
+            }
+            None: {}
+        }
+    })
+    const run2 = run.Clone()
+    discard solve.OnClicked(fn() void capture($run2) {
+        run2.Call()
+    })
+    const run3 = run.Clone()
+    discard entry.OnActivate(fn() void capture($run3) {
+        run3.Call()
+    })
+    const current3 = current.Clone()
+    const editor2 = editor.Clone()
+    discard insertSteps.OnClicked(fn() void capture($current3, $editor2, dialog) {
+        if current3.Get().IsNull() return
+        const sb = cells.NewWriter()
+        for s in current3.Get().Steps().Items() {
+            sb.Append(s + "\n")
+        }
+        editor2.InsertPlain(sb.Text())
+        editor2.EmitChanged()
+        dialog.CloseDialog()
+    })
+    const plot3 = plot.Clone()
+    const editor3 = editor.Clone()
+    discard insertGraph.OnClicked(fn() void capture($plot3, $editor3, entry, dialog) {
+        if plot3.Get().IsNull() || editor3.NoteId() == "" return
+        const path = AttachmentsNewPath(editor3.NotesDir(), editor3.NoteId(), "graph-", "png")
+        discard drawing.StatusOf(plot3.Get().WritePng(path))
+        editor3.InsertBlockAtCursor(RichTextImageBlock(i18n.Fill1(i18n.TrIn("singularity-notes", "Graph of %s"), cells.Strip(entry.GetText())), AttachmentsRelative(editor3.NoteId(), path), 480))
+        dialog.CloseDialog()
+    })
+    if cells.Strip(initial) != "" {
+        run.Call()
+    }
+    dialog.OpenDialog()
+    discard entry.GrabFocus()
+}
+
+fn MathAssistantTextureOf(s drawing.Picture) sit.Texture { s.Surface().Texture() }

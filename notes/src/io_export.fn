@@ -1,0 +1,1298 @@
+package notes
+
+import sinty.cells
+import sinty.drawing
+import sinty.equations
+import sinty.i18n
+import sinty.mathobjects
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+enum ExportFormat {
+    Pdf
+    Odt
+    Docx
+    Html
+    Markdown
+    Png
+}
+
+methods ExportFormat {
+    fn Value(self) i32 {
+        match self {
+            Pdf: 0
+            Odt: 1
+            Docx: 2
+            Html: 3
+            Markdown: 4
+            Png: 5
+        }
+    }
+
+    fn Extension(self) String {
+        match self {
+            Pdf: {
+                return "pdf"
+            }
+            Odt: {
+                return "odt"
+            }
+            Docx: {
+                return "docx"
+            }
+            Html: {
+                return "html"
+            }
+            Png: {
+                return "png"
+            }
+            _: {
+                return "md"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Pdf: {
+                return i18n.TrIn("singularity-notes", "PDF Document")
+            }
+            Odt: {
+                return i18n.TrIn("singularity-notes", "OpenDocument Text")
+            }
+            Docx: {
+                return i18n.TrIn("singularity-notes", "Word Document")
+            }
+            Html: {
+                return i18n.TrIn("singularity-notes", "Web Page")
+            }
+            Png: {
+                return i18n.TrIn("singularity-notes", "PNG Pictures")
+            }
+            _: {
+                return i18n.TrIn("singularity-notes", "Markdown")
+            }
+        }
+    }
+
+    fn Mime(self) String {
+        match self {
+            Pdf: {
+                return "application/pdf"
+            }
+            Odt: {
+                return "application/vnd.oasis.opendocument.text"
+            }
+            Docx: {
+                return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            }
+            Html: {
+                return "text/html"
+            }
+            Png: {
+                return "image/png"
+            }
+            _: {
+                return "text/markdown"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ExportFormatOf(value i32) ExportFormat {
+    if value == 1 return ExportFormat.Odt
+    if value == 2 return ExportFormat.Docx
+    if value == 3 return ExportFormat.Html
+    if value == 4 return ExportFormat.Markdown
+    if value == 5 return ExportFormat.Png
+    ExportFormat.Pdf
+}
+
+struct odtContextData {
+    textStyles cells.Map<String, String>
+    autoStyles cells.List<String>
+    images cells.Map<String, String>
+    frame i32
+    table i32
+    objects i32
+    manifest cells.List<String>
+}
+
+struct OdtContext implements cells.Handle<OdtContext> {
+    cell cells.Cell<odtContextData>
+
+    fn Clone(self) OdtContext { OdtContext { cell = self.cell.Clone() } }
+
+    fn Same(self, other OdtContext) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn TextStyles(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odtContextData) cells.Map<String, String> { data.textStyles.Clone() }) }
+
+    fn SetTextStyles(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.textStyles = value.Clone() }) }
+
+    fn AutoStyles(self) cells.List<String> { cells.Read(self.cell, fn(data odtContextData) cells.List<String> { data.autoStyles.Clone() }) }
+
+    fn SetAutoStyles(self, value cells.List<String>) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.autoStyles = value.Clone() }) }
+
+    fn Images(self) cells.Map<String, String> { cells.Read(self.cell, fn(data odtContextData) cells.Map<String, String> { data.images.Clone() }) }
+
+    fn SetImages(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.images = value.Clone() }) }
+
+    fn Frame(self) i32 { cells.Read(self.cell, fn(data odtContextData) i32 { data.frame }) }
+
+    fn SetFrame(self, value i32) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.frame = value }) }
+
+    fn Table(self) i32 { cells.Read(self.cell, fn(data odtContextData) i32 { data.table }) }
+
+    fn SetTable(self, value i32) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.table = value }) }
+
+    fn Objects(self) i32 { cells.Read(self.cell, fn(data odtContextData) i32 { data.objects }) }
+
+    fn SetObjects(self, value i32) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.objects = value }) }
+
+    fn Manifest(self) cells.List<String> { cells.Read(self.cell, fn(data odtContextData) cells.List<String> { data.manifest.Clone() }) }
+
+    fn SetManifest(self, value cells.List<String>) void { self.cell.Edit(fn(&data odtContextData) void capture(value) { data.manifest = value.Clone() }) }
+}
+
+fn NoOdtContext() OdtContext { OdtContext { cell = cells.NullCell<odtContextData>() } }
+
+fn odtContextFields() odtContextData {
+
+    odtContextData {
+        textStyles = cells.TextTable()
+        autoStyles = cells.Texts()
+        images = cells.TextTable()
+        frame = 0
+        table = 0
+        objects = 0
+        manifest = cells.Texts()
+    }
+}
+
+fn freshOdtContext() OdtContext {
+
+    OdtContext { cell = cells.NewCell(odtContextFields()) }
+}
+
+fn NewOdtContext() OdtContext {
+    const made = freshOdtContext()
+    made
+}
+
+struct docxContextData {
+    rels cells.List<String>
+    imageRels cells.Map<String, String>
+    nextRel i32
+    drawing i32
+    numId i32
+    nums cells.List<String>
+}
+
+struct DocxContext implements cells.Handle<DocxContext> {
+    cell cells.Cell<docxContextData>
+
+    fn Clone(self) DocxContext { DocxContext { cell = self.cell.Clone() } }
+
+    fn Same(self, other DocxContext) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rels(self) cells.List<String> { cells.Read(self.cell, fn(data docxContextData) cells.List<String> { data.rels.Clone() }) }
+
+    fn SetRels(self, value cells.List<String>) void { self.cell.Edit(fn(&data docxContextData) void capture(value) { data.rels = value.Clone() }) }
+
+    fn ImageRels(self) cells.Map<String, String> { cells.Read(self.cell, fn(data docxContextData) cells.Map<String, String> { data.imageRels.Clone() }) }
+
+    fn SetImageRels(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data docxContextData) void capture(value) { data.imageRels = value.Clone() }) }
+
+    fn NextRel(self) i32 { cells.Read(self.cell, fn(data docxContextData) i32 { data.nextRel }) }
+
+    fn SetNextRel(self, value i32) void { self.cell.Edit(fn(&data docxContextData) void capture(value) { data.nextRel = value }) }
+
+    fn Drawing(self) i32 { cells.Read(self.cell, fn(data docxContextData) i32 { data.drawing }) }
+
+    fn SetDrawing(self, value i32) void { self.cell.Edit(fn(&data docxContextData) void capture(value) { data.drawing = value }) }
+
+    fn NumId(self) i32 { cells.Read(self.cell, fn(data docxContextData) i32 { data.numId }) }
+
+    fn SetNumId(self, value i32) void { self.cell.Edit(fn(&data docxContextData) void capture(value) { data.numId = value }) }
+
+    fn Nums(self) cells.List<String> { cells.Read(self.cell, fn(data docxContextData) cells.List<String> { data.nums.Clone() }) }
+
+    fn SetNums(self, value cells.List<String>) void { self.cell.Edit(fn(&data docxContextData) void capture(value) { data.nums = value.Clone() }) }
+}
+
+fn NoDocxContext() DocxContext { DocxContext { cell = cells.NullCell<docxContextData>() } }
+
+fn docxContextFields() docxContextData {
+
+    docxContextData {
+        rels = cells.Texts()
+        imageRels = cells.TextTable()
+        nextRel = 10
+        drawing = 0
+        numId = 2
+        nums = cells.Texts()
+    }
+}
+
+fn freshDocxContext() DocxContext {
+
+    DocxContext { cell = cells.NewCell(docxContextFields()) }
+}
+
+fn NewDocxContext() DocxContext {
+    const made = freshDocxContext()
+    made
+}
+
+struct exporterData {
+    pages cells.List<ExportPage>
+    tempFiles cells.List<String>
+    notesDir String
+}
+
+struct Exporter implements cells.Handle<Exporter> {
+    cell cells.Cell<exporterData>
+
+    fn Clone(self) Exporter { Exporter { cell = self.cell.Clone() } }
+
+    fn Same(self, other Exporter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pages(self) cells.List<ExportPage> { cells.Read(self.cell, fn(data exporterData) cells.List<ExportPage> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.List<ExportPage>) void { self.cell.Edit(fn(&data exporterData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn TempFiles(self) cells.List<String> { cells.Read(self.cell, fn(data exporterData) cells.List<String> { data.tempFiles.Clone() }) }
+
+    fn SetTempFiles(self, value cells.List<String>) void { self.cell.Edit(fn(&data exporterData) void capture(value) { data.tempFiles = value.Clone() }) }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data exporterData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data exporterData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn Write(self, fmt ExportFormat, path String) Result<bool, values.Fault> {
+        match fmt {
+            Pdf: {
+                const r = NewNoteRenderer(self.NotesDir())
+                r.Pages().AddAll(self.Pages())
+                const done = r.WritePdf(path, 595.28, 841.89) else fault { return .Err(fault) }
+                discard done
+            }
+            Html: {
+                const done = values.WriteFile(path, values.OctetsOfText(self.Html(true))) else fault { return .Err(fault) }
+                discard done
+            }
+            Png: {
+                const pr = NewNoteRenderer(self.NotesDir())
+                pr.Pages().AddAll(self.Pages())
+                const got = pr.WritePng(path, 2.0, 595.28, 841.89) else fault { return .Err(fault) }
+            }
+            Markdown: {
+                const done = self.WriteMarkdown(path) else fault { return .Err(fault) }
+                discard done
+            }
+            Odt: {
+                const got = self.Odt() else fault { return .Err(fault) }
+                const data = got.Clone()
+                const done = values.WriteFile(path, data) else fault { return .Err(fault) }
+                discard done
+            }
+            Docx: {
+                const got = self.Docx() else fault { return .Err(fault) }
+                const data = got.Clone()
+                const done = values.WriteFile(path, data) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Resolve(self, p String) String {
+        if strings.StartsWith(p, "/") return strings.Copy(p)
+        return values.JoinPath([self.NotesDir(), cells.Or(platform.UriUnescape(p, ""), p)])
+    }
+
+    fn EquationOf(self, b Block) mathobjects.Equation {
+        if b.Kind() != BlockKind.Equation return mathobjects.NoEquation()
+        const png = self.Resolve(b.Image())
+        if !values.FileExists(EquationFilesStem(png) + ".mml") && !values.FileExists(EquationFilesStem(png) + ".tex") return mathobjects.NoEquation()
+        const eq = EquationFilesLoad(png, b.Alt())
+        return eq.Clone() if cells.Strip(eq.Mathml()) != "" else mathobjects.NoEquation()
+    }
+
+    fn HasPage(self, id String) bool {
+        for p in self.Pages().Items() {
+            if p.IdValue() == id return true
+        }
+        return false
+    }
+
+    fn HrefFor(self, href String) String {
+        if strings.StartsWith(href, "note:") {
+            var id = cells.Substring(href, 5, -1)
+            const hash = cells.IndexOf(id, "#", 0)
+            const anchor = cells.Substring(id, hash + 1, -1) if hash >= 0 else ""
+            if hash >= 0 {
+                id = cells.Substring(id, 0, hash)
+            }
+            if self.HasPage(id) {
+                return "#" + (strings.Copy(anchor) if anchor != "" else "page-" + id)
+            }
+            return ""
+        }
+        if strings.StartsWith(href, "section:") return ""
+        if strings.StartsWith(href, "attachments/") return ""
+        return strings.Copy(href)
+    }
+
+    fn HtmlInline(self, spans cells.List<Span>) String {
+        const sb = cells.NewWriter()
+        for s in spans.Items() {
+            if s.Text() == "" continue
+            var t = ExporterEsc(s.Text())
+            if s.Code() {
+                t = "<code>" + t + "</code>"
+            }
+            if s.Bold() {
+                t = "<strong>" + t + "</strong>"
+            }
+            if s.Italic() {
+                t = "<em>" + t + "</em>"
+            }
+            if s.Underline() {
+                t = "<u>" + t + "</u>"
+            }
+            if s.Strike() {
+                t = "<s>" + t + "</s>"
+            }
+            if s.Highlight() != "" {
+                t = "<mark style=\"background:" + ("#ffe066" if s.Highlight() == "yellow" else s.Highlight()) + "\">" + t + "</mark>"
+            }
+            var style = ""
+            if s.Color() != "" {
+                style += "color:" + s.Color() + ";"
+            }
+            if s.Font() != "" {
+                style += "font-family:'" + ExporterEsc(s.Font()) + "';"
+            }
+            if s.Size() > 0 {
+                style += "font-size:" + format.I32(s.Size()) + "pt;"
+            }
+            if style != "" {
+                t = "<span style=\"" + style + "\">" + t + "</span>"
+            }
+            if s.Href() != "" {
+                const h = self.HrefFor(s.Href())
+                if h != "" {
+                    t = "<a href=\"" + ExporterEsc(h) + "\">" + t + "</a>"
+                }
+            }
+            sb.Append(t)
+        }
+        return sb.Text()
+    }
+
+    fn DataUri(self, file String) String {
+        var data = values.NoOctets()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.ReadFile(file) else fault {
+                failure = .Some(fault)
+                break
+            }
+            data = got.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                    const e = raised.Clone()
+                    return ""
+                } else {
+                }
+            }
+            None: {}
+        }
+        const found = gio.ContentTypeGetMimeType(platform.GuessContentType(file, data))
+        var mime = strings.Copy(found) if found != "" else "application/octet-stream"
+        if strings.EndsWith(file, ".svg") {
+            mime = "image/svg+xml"
+        }
+        return "data:" + mime + ";base64," + values.EncodeBase64(data)
+    }
+
+    fn Html(self, embed bool) String {
+        const sb = cells.NewWriter()
+        const title = self.Pages().At(0).DisplayTitle() if self.Pages().Size() == 1 else i18n.TrIn("singularity-notes", "Notes")
+        sb.Append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+        sb.Append("<title>" + ExporterEsc(title) + "</title>\n")
+        sb.Append("<style>\nbody{font-family:sans-serif;max-width:52em;margin:2em auto;padding:0 1em;line-height:1.5;color:#1e1e22}\n.date{color:#77767b;margin-top:-0.6em}\nblockquote{border-left:3px solid #c0bfbc;margin:0;padding-left:1em;color:#5e5c64;font-style:italic}\npre{background:#f3f3f5;padding:0.6em;border-radius:6px;overflow:auto}\ntable{border-collapse:collapse;margin:0.5em 0}\ntd,th{border:1px solid #c0bfbc;padding:0.3em 0.6em}\nth{background:#f1f1f3}\n.tag{color:#9141ac;font-weight:bold;font-size:0.85em}\n.done{text-decoration:line-through;color:#808080}\nimg{max-width:100%}\narticle{margin-bottom:3em}\n</style>\n</head>\n<body>\n")
+        for p in self.Pages().Items() {
+            sb.Append("<article id=\"page-" + ExporterEsc(p.IdValue()) + "\">\n<h1>" + ExporterEsc(p.DisplayTitle()) + "</h1>\n")
+            if p.Created() > 0 {
+                sb.Append("<p class=\"date\">" + ExporterEsc(platform.DateTimeFromUnixLocal(p.Created()).Format("%A %e %B %Y, %H:%M")) + "</p>\n")
+            }
+            sb.Append(self.HtmlBlocks(p.Blocks(), embed))
+            sb.Append("</article>\n")
+        }
+        sb.Append("</body>\n</html>\n")
+        return sb.Text()
+    }
+
+    fn TagHtml(self, tags cells.List<String>) String {
+        if tags.Size() == 0 return ""
+        return "<span class=\"tag\">" + ExporterEsc(InlineTagLabels(tags)) + "</span>"
+    }
+
+    fn HtmlBlocks(self, blocks cells.List<Block>, embed bool) String {
+        const sb = cells.NewWriter()
+        const stack = cells.Texts()
+        const levels = cells.Ints()
+        var i = 0
+        while i < blocks.Size() {
+            const b = blocks.At(i)
+            const anchor = " id=\"" + ExporterEsc(b.Anchor()) + "\"" if b.Anchor() != "" else ""
+            if b.Kind().IsList() {
+                const typeValue = "ol" if b.Kind() == BlockKind.Numbered else "ul"
+                while stack.Size() > 0 && (levels.At(levels.Size() - 1) > b.Indent() || levels.At(levels.Size() - 1) == b.Indent() && stack.At(stack.Size() - 1) != typeValue) {
+                    sb.Append("</" + stack.RemoveAt(stack.Size() - 1) + ">\n")
+                    discard levels.RemoveAt(levels.Size() - 1)
+                }
+                if stack.Size() == 0 || levels.At(levels.Size() - 1) < b.Indent() {
+                    sb.Append("<" + typeValue + ">\n")
+                    stack.Add(strings.Copy(typeValue))
+                    levels.Add(b.Indent())
+                }
+                var inner = self.TagHtml(b.Tags()) + self.HtmlInline(b.Spans())
+                if b.Kind() == BlockKind.Check {
+                    inner = "<input type=\"checkbox\" disabled" + (" checked" if b.Checked() else "") + "> " + ("<span class=\"done\">" + inner + "</span>" if b.Checked() else strings.Copy(inner))
+                }
+                sb.Append("<li" + anchor + ">" + inner + "</li>\n")
+                i += 1
+                continue
+            }
+            while stack.Size() > 0 {
+                sb.Append("</" + stack.RemoveAt(stack.Size() - 1) + ">\n")
+                discard levels.RemoveAt(levels.Size() - 1)
+            }
+            const level = b.Kind().HeadingLevel()
+            const subject = b.Kind()
+            if subject == BlockKind.Code {
+                sb.Append("<pre><code>")
+                while i < blocks.Size() && blocks.At(i).Kind() == BlockKind.Code {
+                    sb.Append(ExporterEsc(blocks.At(i).Raw()) + "\n")
+                    i += 1
+                }
+                sb.Append("</code></pre>\n")
+                continue
+            }
+            if subject == BlockKind.Quote {
+                sb.Append("<blockquote" + anchor + ">" + self.TagHtml(b.Tags()) + self.HtmlInline(b.Spans()) + "</blockquote>\n")
+            }
+            if subject == BlockKind.Rule {
+                sb.Append("<hr>\n")
+            }
+            if subject == BlockKind.Table {
+                sb.Append("<table" + anchor + ">\n")
+                const t = b.Table()
+                t.Normalize()
+                var r = 0
+                while r < t.Rows().Size() {
+                    sb.Append("<tr>")
+                    var c = 0
+                    while c < t.Columns() {
+                        const cell = "th" if r == 0 else "td"
+                        var style = ""
+                        if t.Shade(r, c) != "" {
+                            style += "background:" + t.Shade(r, c) + ";"
+                        }
+                        if t.Aligns().At(c) != "" {
+                            style += "text-align:" + t.Aligns().At(c) + ";"
+                        }
+                        sb.Append("<" + cell + (" style=\"" + style + "\"" if style != "" else "") + ">" + values.Replaced(ExporterEsc(t.Cell(r, c)), "\n", "<br>") + "</" + cell + ">")
+                        c += 1
+                    }
+                    sb.Append("</tr>\n")
+                    r += 1
+                }
+                sb.Append("</table>\n")
+            }
+            if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+                while true {
+                    const heq = self.EquationOf(b)
+                    if !heq.IsNull() {
+                        sb.Append("<p" + anchor + ">" + heq.MathmlForDisplay() + "</p>\n")
+                        break
+                    }
+                    const src = self.DataUri(self.Resolve(b.Image())) if embed else b.Image()
+                    var w = " width=\"" + format.I32(b.Width()) + "\"" if b.Width() > 0 else ""
+                    if b.Kind() == BlockKind.Equation {
+                        w = " style=\"height:2em\""
+                    }
+                    sb.Append("<p" + anchor + "><img src=\"" + src + "\" alt=\"" + ExporterEsc(b.Alt()) + "\"" + w + "></p>\n")
+                    break
+                }
+            }
+            if subject == BlockKind.File || subject == BlockKind.Recording {
+                sb.Append("<p" + anchor + "><em>" + ExporterEsc(i18n.Fill1(i18n.TrIn("singularity-notes", "Attachment: %s"), b.Alt())) + "</em></p>\n")
+                const info = RecordingInfoLoad(self.Resolve(b.Image()))
+                if !info.Transcript().IsNone() && !cells.IsText(info.Transcript(), "") {
+                    sb.Append("<blockquote>" + ExporterEsc(cells.OrEmpty(info.Transcript())) + "</blockquote>\n")
+                }
+            }
+            if subject != BlockKind.Code && subject != BlockKind.Quote && subject != BlockKind.Rule && subject != BlockKind.Table && subject != BlockKind.Image && subject != BlockKind.Ink && subject != BlockKind.Equation && subject != BlockKind.File && subject != BlockKind.Recording {
+                if level > 0 {
+                    sb.Append("<h" + format.I32(numeric.MinInt(6, level + 1)) + anchor + ">" + self.TagHtml(b.Tags()) + self.HtmlInline(b.Spans()) + "</h" + format.I32(numeric.MinInt(6, level + 1)) + ">\n")
+                } else {
+                    if b.PlainText() == "" && b.Tags().Size() == 0 {
+                        sb.Append("<p>&nbsp;</p>\n")
+                    } else {
+                        const style = " style=\"margin-left:" + format.I32(b.Indent() * 2) + "em\"" if b.Indent() > 0 else ""
+                        sb.Append("<p" + anchor + style + ">" + self.TagHtml(b.Tags()) + self.HtmlInline(b.Spans()) + "</p>\n")
+                    }
+                }
+            }
+            i += 1
+        }
+        while stack.Size() > 0 {
+            sb.Append("</" + stack.RemoveAt(stack.Size() - 1) + ">\n")
+        }
+        return sb.Text()
+    }
+
+    fn WriteMarkdown(self, path String) Result<bool, values.Fault> {
+        const dir = values.DirectoryName(path)
+        var stem = values.BaseName(path)
+        if strings.EndsWith(stem, ".md") {
+            stem = cells.Substring(stem, 0, cells.Length(stem) - 3)
+        }
+        const filesDir = stem + "_files"
+        const sb = cells.NewWriter()
+        var first = true
+        for p in self.Pages().Items() {
+            if !first {
+                sb.Append("\n\n---\n\n")
+            }
+            first = false
+            const d = p.Doc()
+            var body = d.FlowMarkdown()
+            if d.Meta().Ink() != "" {
+                body += "\n![" + i18n.TrIn("singularity-notes", "Drawing") + "](" + d.Meta().Ink() + ")"
+            }
+            for target in NoteAttachmentsLinks(body).Items() {
+                if !strings.StartsWith(target, "attachments/") continue
+                const src = self.Resolve(target)
+                if !values.IsRegularFile(src) continue
+                const name = values.BaseName(src)
+                const outDir = values.JoinPath([strings.Copy(dir), strings.Copy(filesDir)])
+                discard values.MakeDirectories(outDir)
+                const got = platform.CopyFile(platform.FileForPath(src), platform.FileForPath(values.JoinPath([strings.Copy(outDir), strings.Copy(name)])), 1) else fault { return .Err(fault) }
+                body = values.Replaced(body, target, filesDir + "/" + platform.UriEscape(name, "", false))
+            }
+            const h = NewBlock(BlockKind.Heading1)
+            h.Add(NewSpan(p.DisplayTitle(), false, false, ""))
+            sb.Append(RichTextRenderBlock(h, 1))
+            sb.Append("\n\n")
+            sb.Append(body)
+        }
+        sb.Append("\n")
+        const done = values.WriteFile(path, values.OctetsOfText(sb.Text())) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn OdtSpanStyle(self, ctx OdtContext, s Span) String {
+        const props = cells.NewWriter()
+        if s.Bold() {
+            props.Append(" fo:font-weight=\"bold\"")
+        }
+        if s.Italic() {
+            props.Append(" fo:font-style=\"italic\"")
+        }
+        if s.Underline() || s.Href() != "" {
+            props.Append(" style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"")
+        }
+        if s.Strike() {
+            props.Append(" style:text-line-through-style=\"solid\"")
+        }
+        if s.Color() != "" {
+            props.Append(" fo:color=\"" + s.Color() + "\"")
+        } else {
+            if s.Href() != "" {
+                props.Append(" fo:color=\"#1c71d8\"")
+            }
+        }
+        if s.Highlight() != "" {
+            props.Append(" fo:background-color=\"" + ("#ffe066" if s.Highlight() == "yellow" else s.Highlight()) + "\"")
+        }
+        if s.Font() != "" {
+            props.Append(" style:font-name=\"" + ExporterEsc(s.Font()) + "\" fo:font-family=\"" + ExporterEsc(s.Font()) + "\"")
+        }
+        if s.Code() {
+            props.Append(" style:font-name=\"Monospace\" fo:font-family=\"Monospace\"")
+        }
+        if s.Size() > 0 {
+            props.Append(" fo:font-size=\"" + format.I32(s.Size()) + "pt\"")
+        }
+        const key = props.Text()
+        if key == "" return ""
+        if !ctx.TextStyles().Has(key) {
+            const name = "T" + format.I32(ctx.TextStyles().Size() + 1)
+            ctx.TextStyles().Set(strings.Copy(key), strings.Copy(name))
+            ctx.AutoStyles().Add("<style:style style:name=\"" + name + "\" style:family=\"text\"><style:text-properties" + key + "/></style:style>")
+        }
+        return cells.OrEmpty(ctx.TextStyles().Get(key))
+    }
+
+    fn OdtInline(self, ctx OdtContext, spans cells.List<Span>, tags cells.List<String>) String {
+        const sb = cells.NewWriter()
+        if tags.Size() > 0 {
+            const t = NewSpan(InlineTagLabels(tags), false, false, "")
+            t.SetBold(true)
+            t.SetColor("#9141ac")
+            sb.Append("<text:span text:style-name=\"" + self.OdtSpanStyle(ctx, t) + "\">" + ExporterEsc(t.Text()) + "</text:span>")
+        }
+        for s in spans.Items() {
+            if s.Text() == "" continue
+            const style = self.OdtSpanStyle(ctx, s)
+            var t = ExporterEsc(s.Text())
+            if style != "" {
+                t = "<text:span text:style-name=\"" + style + "\">" + t + "</text:span>"
+            }
+            if s.Href() != "" {
+                const h = self.HrefFor(s.Href())
+                if h != "" {
+                    t = "<text:a xlink:type=\"simple\" xlink:href=\"" + ExporterEsc(h) + "\">" + t + "</text:a>"
+                }
+            }
+            sb.Append(t)
+        }
+        return sb.Text()
+    }
+
+    fn OdtImage(self, ctx OdtContext, b Block, zip ZipWriter) Result<String, values.Fault> {
+        const file = self.Resolve(b.Image())
+        if !values.IsRegularFile(file) return .Ok("")
+        var name = ctx.Images().Get(file)
+        if name.IsNone() {
+            name = .Some("Pictures/" + format.I32(ctx.Images().Size() + 1) + "-" + AttachmentsCleanName(values.BaseName(file)))
+            var data = values.NoOctets()
+            const got = values.ReadFile(file) else fault { return .Err(fault) }
+            data = got.Clone()
+            const done = zip.Add(cells.OrEmpty(name), data, false) else fault { return .Err(fault) }
+            discard done
+            ctx.Images().Set(strings.Copy(file), cells.OrEmpty(name))
+        }
+        var w = 0.0
+        var h = 0.0
+        self.ImageSize(file, b, &w, &h)
+        ctx.SetFrame(ctx.Frame() + 1)
+        return .Ok("<draw:frame draw:name=\"img" + format.I32(ctx.Frame()) + "\" text:anchor-type=\"as-char\" svg:width=\"" + ExporterCm(w) + "\" svg:height=\"" + ExporterCm(h) + "\"><draw:image xlink:href=\"" + cells.OrEmpty(name) + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>")
+    }
+
+    fn ImageSize(self, file String, b Block, &w f64, &h f64) void {
+        var iw = 0
+        var ih = 0
+        pictureFileSize(file, &iw, &ih)
+        if strings.EndsWith(file, ".svg") && strings.StartsWith(values.BaseName(file), "ink-") {
+            const doc = InkDocLoad(file)
+            var ew = 0
+            var eh = 0
+            doc.Extent(&ew, &eh)
+            if ew > 0 {
+                iw = ew
+                ih = eh
+            }
+        }
+        if iw <= 0 || ih <= 0 {
+            iw = 400
+            ih = 300
+        }
+        w = f64.From(b.Width() if b.Width() > 0 else iw)
+        if b.Kind() == BlockKind.Equation {
+            w = f64.From(iw) / 2.0
+        }
+        w = numeric.Min(w, 620.0)
+        h = f64.From(ih) * w / f64.From(iw)
+    }
+
+    fn Odt(self) Result<values.Octets, values.Fault> {
+        const zip = NewZipWriter()
+        const done = zip.AddText("mimetype", "application/vnd.oasis.opendocument.text", false) else fault { return .Err(fault) }
+        discard done
+        const ctx = NewOdtContext()
+        const body = cells.NewWriter()
+        for p in self.Pages().Items() {
+            body.Append("<text:h text:style-name=\"" + ("PageTitleBreak" if body.Len() > 0 else "Title") + "\" text:outline-level=\"1\">" + ExporterEsc(p.DisplayTitle()) + "</text:h>\n")
+            if p.Created() > 0 {
+                body.Append("<text:p text:style-name=\"Date\">" + ExporterEsc(platform.DateTimeFromUnixLocal(p.Created()).Format("%A %e %B %Y, %H:%M")) + "</text:p>\n")
+            }
+            const blocks = p.Blocks()
+            var i = 0
+            while i < blocks.Size() {
+                const b = blocks.At(i)
+                if b.Kind().IsList() {
+                    var j = i
+                    body.Append(self.OdtList(ctx, blocks, &j, b.Indent()))
+                    i = j
+                    continue
+                }
+                const level = b.Kind().HeadingLevel()
+                const subject = b.Kind()
+                if subject == BlockKind.Code {
+                    body.Append("<text:p text:style-name=\"Code\">" + values.Replaced(ExporterEsc(b.Raw()), "  ", " <text:s/>") + "</text:p>\n")
+                }
+                if subject == BlockKind.Quote {
+                    body.Append("<text:p text:style-name=\"Quote\">" + self.OdtInline(ctx, b.Spans(), b.Tags()) + "</text:p>\n")
+                }
+                if subject == BlockKind.Rule {
+                    body.Append("<text:p text:style-name=\"Rule\"/>\n")
+                }
+                if subject == BlockKind.Table {
+                    body.Append(self.OdtTable(ctx, b.Table()))
+                }
+                if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+                    while true {
+                        if b.Kind() == BlockKind.Ink {
+                            const png = self.InkPng(b)
+                            if png != "" {
+                                const copy = RichTextImageBlock(b.Alt(), png, 0)
+                                const got = self.OdtImage(ctx, copy, zip) else fault { return .Err(fault) }
+                                body.Append("<text:p text:style-name=\"Standard\">" + got + "</text:p>\n")
+                                break
+                            }
+                        }
+                        const oeq = self.EquationOf(b)
+                        if !oeq.IsNull() {
+                            const got = self.OdtFormula(ctx, b, oeq, zip) else fault { return .Err(fault) }
+                            body.Append("<text:p text:style-name=\"Formula\">" + got + "</text:p>\n")
+                            break
+                        }
+                        const got = self.OdtImage(ctx, b, zip) else fault { return .Err(fault) }
+                        body.Append("<text:p text:style-name=\"Standard\">" + got + "</text:p>\n")
+                        break
+                    }
+                }
+                if subject == BlockKind.File || subject == BlockKind.Recording {
+                    body.Append("<text:p text:style-name=\"Standard\">" + ExporterEsc(i18n.Fill1(i18n.TrIn("singularity-notes", "Attachment: %s"), b.Alt())) + "</text:p>\n")
+                }
+                if subject != BlockKind.Code && subject != BlockKind.Quote && subject != BlockKind.Rule && subject != BlockKind.Table && subject != BlockKind.Image && subject != BlockKind.Ink && subject != BlockKind.Equation && subject != BlockKind.File && subject != BlockKind.Recording {
+                    if level > 0 {
+                        body.Append("<text:h text:style-name=\"Heading_20_" + format.I32(numeric.MinInt(6, level)) + "\" text:outline-level=\"" + format.I32(numeric.MinInt(6, level + 1)) + "\">" + self.OdtInline(ctx, b.Spans(), b.Tags()) + "</text:h>\n")
+                    } else {
+                        const style = "Indent" + format.I32(numeric.MinInt(b.Indent(), 8)) if b.Indent() > 0 else "Standard"
+                        body.Append("<text:p text:style-name=\"" + style + "\">" + self.OdtInline(ctx, b.Spans(), b.Tags()) + "</text:p>\n")
+                    }
+                }
+                i += 1
+            }
+        }
+        const auto = cells.NewWriter()
+        for s in ctx.AutoStyles().Items() {
+            auto.Append(s + "\n")
+        }
+        auto.Append("<style:style style:name=\"PageTitleBreak\" style:family=\"paragraph\" style:parent-style-name=\"Title\"><style:paragraph-properties fo:break-before=\"page\"/></style:style>\n")
+        for k in range(1, 8 + 1, 1) {
+            auto.Append("<style:style style:name=\"Indent" + format.I32(k) + "\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-left=\"" + i18n.FormatFixed(f64.From(k) * 0.8, 1) + "cm\"/></style:style>\n")
+        }
+        auto.Append(self.ListStyles())
+        const content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" office:version=\"1.3\">\n<office:automatic-styles>\n" + auto.Text() + "</office:automatic-styles>\n<office:body><office:text>\n" + body.Text() + "</office:text></office:body></office:document-content>\n"
+        const done2 = zip.AddText("content.xml", content, true) else fault { return .Err(fault) }
+        discard done2
+        const done3 = zip.AddText("styles.xml", ExporterOdtStyles(), true) else fault { return .Err(fault) }
+        discard done3
+        const done4 = zip.AddText("meta.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:meta=\"urn:oasis:names:tc:opendocument:xmlns:meta:1.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" office:version=\"1.3\"><office:meta><meta:generator>Singularity Notes</meta:generator><dc:title>" + ExporterEsc(self.Pages().At(0).DisplayTitle() if self.Pages().Size() > 0 else "") + "</dc:title></office:meta></office:document-meta>\n", true) else fault { return .Err(fault) }
+        discard done4
+        const manifest = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\">\n<manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"application/vnd.oasis.opendocument.text\"/>\n<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\n<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>\n<manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>\n")
+        const table = ctx.Images()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const found = gio.ContentTypeGetMimeType(platform.GuessContentType(entry, values.NoOctets()))
+            const mime = strings.Copy(found) if found != "" else "image/png"
+            manifest.Append("<manifest:file-entry manifest:full-path=\"" + entry + "\" manifest:media-type=\"" + mime + "\"/>\n")
+        }
+        for m in ctx.Manifest().Items() {
+            manifest.Append(m + "\n")
+        }
+        manifest.Append("</manifest:manifest>\n")
+        const done5 = zip.AddText("META-INF/manifest.xml", manifest.Text(), true) else fault { return .Err(fault) }
+        discard done5
+        return .Ok(zip.Finish())
+    }
+
+    fn OdtFormula(self, ctx OdtContext, b Block, eq mathobjects.Equation, zip ZipWriter) Result<String, values.Fault> {
+        ctx.SetObjects(ctx.Objects() + 1)
+        const name = "Object " + format.I32(ctx.Objects())
+        const done = zip.AddText(name + "/content.xml", eq.ToOdfObject(), true) else fault { return .Err(fault) }
+        discard done
+        const png = self.Resolve(b.Image())
+        var data = values.NoOctets()
+        const got = values.ReadFile(png) else fault { return .Err(fault) }
+        data = got.Clone()
+        const done2 = zip.Add("ObjectReplacements/" + name, data, false) else fault { return .Err(fault) }
+        discard done2
+        ctx.Manifest().Add("<manifest:file-entry manifest:full-path=\"" + name + "/\" manifest:media-type=\"" + equations.OdfMediaType() + "\"/>")
+        ctx.Manifest().Add("<manifest:file-entry manifest:full-path=\"" + name + "/content.xml\" manifest:media-type=\"text/xml\"/>")
+        ctx.Manifest().Add("<manifest:file-entry manifest:full-path=\"ObjectReplacements/" + name + "\" manifest:media-type=\"image/png\"/>")
+        var w = 0.0
+        var h = 0.0
+        self.ImageSize(png, b, &w, &h)
+        ctx.SetFrame(ctx.Frame() + 1)
+        return .Ok("<draw:frame draw:name=\"Formula" + format.I32(ctx.Frame()) + "\" text:anchor-type=\"as-char\" svg:width=\"" + ExporterCm(w) + "\" svg:height=\"" + ExporterCm(h) + "\"><draw:object xlink:href=\"./" + name + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/><draw:image xlink:href=\"./ObjectReplacements/" + name + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/><svg:desc>" + ExporterEsc(eq.Speech()) + "</svg:desc></draw:frame>")
+    }
+
+    fn InkPng(self, b Block) String {
+        const file = self.Resolve(b.Image())
+        const doc = InkDocLoad(file)
+        if doc.Strokes().Size() == 0 return ""
+        const path = platform.OpenTemporary("notes-ink-export-XXXXXX.png") else fault {
+            discard fault
+            return ""
+        }
+        const outPath Option<String> = .Some(path)
+        var w = 0
+        var h = 0
+        doc.Extent(&w, &h)
+        const s = drawing.NewPicture(numeric.MaxInt(1, w + 8), numeric.MaxInt(1, h + 8))
+        const cr = s.Canvas()
+        for st in doc.Strokes().Items() {
+            st.Draw(cr)
+        }
+        discard drawing.StatusOf(s.WritePng(cells.OrEmpty(outPath)))
+        self.TempFiles().Add(cells.OrEmpty(outPath))
+        return cells.OrEmpty(outPath)
+    }
+
+    fn Cleanup(self) void {
+        for f in self.TempFiles().Items() {
+            discard values.RemoveFile(f)
+        }
+        self.TempFiles().Clear()
+    }
+
+    fn ListStyles(self) String {
+        const sb = cells.NewWriter()
+        sb.Append("<text:list-style style:name=\"LBullet\">")
+        for l in range(1, 10 + 1, 1) {
+            sb.Append("<text:list-level-style-bullet text:level=\"" + format.I32(l) + "\" text:bullet-char=\"" + ("•" if l % 2 == 1 else "◦") + "\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.6cm\" fo:margin-left=\"" + i18n.FormatFixed(0.6 + f64.From(l) * 0.6, 1) + "cm\"/></style:list-level-properties></text:list-level-style-bullet>")
+        }
+        sb.Append("</text:list-style>\n<text:list-style style:name=\"LNumber\">")
+        for l in range(1, 10 + 1, 1) {
+            sb.Append("<text:list-level-style-number text:level=\"" + format.I32(l) + "\" style:num-format=\"" + ("1" if l % 3 == 1 else ("a" if l % 3 == 2 else "i")) + "\" style:num-suffix=\".\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.6cm\" fo:margin-left=\"" + i18n.FormatFixed(0.6 + f64.From(l) * 0.6, 1) + "cm\"/></style:list-level-properties></text:list-level-style-number>")
+        }
+        sb.Append("</text:list-style>\n")
+        return sb.Text()
+    }
+
+    fn OdtList(self, ctx OdtContext, blocks cells.List<Block>, &i i32, level i32) String {
+        const sb = cells.NewWriter()
+        const style = "LNumber" if blocks.At(i).Kind() == BlockKind.Numbered else "LBullet"
+        sb.Append("<text:list text:style-name=\"" + style + "\">\n")
+        while i < blocks.Size() && blocks.At(i).Kind().IsList() && blocks.At(i).Indent() >= level {
+            const b = blocks.At(i)
+            if b.Indent() > level {
+                sb.Append("<text:list-item>")
+                sb.Append(self.OdtList(ctx, blocks, &i, b.Indent()))
+                sb.Append("</text:list-item>\n")
+                continue
+            }
+            if (b.Kind() == BlockKind.Numbered) != (style == "LNumber") break
+            const prefix = ("[x] " if b.Checked() else "[ ] ") if b.Kind() == BlockKind.Check else ""
+            sb.Append("<text:list-item><text:p text:style-name=\"Standard\">" + ExporterEsc(prefix) + self.OdtInline(ctx, b.Spans(), b.Tags()) + "</text:p></text:list-item>\n")
+            i += 1
+        }
+        sb.Append("</text:list>\n")
+        return sb.Text()
+    }
+
+    fn OdtTable(self, ctx OdtContext, t TableData) String {
+        t.Normalize()
+        ctx.SetTable(ctx.Table() + 1)
+        const sb = cells.NewWriter()
+        const tname = "Table" + format.I32(ctx.Table())
+        sb.Append("<table:table table:name=\"" + tname + "\">\n")
+        sb.Append("<table:table-column table:number-columns-repeated=\"" + format.I32(t.Columns()) + "\"/>\n")
+        var r = 0
+        while r < t.Rows().Size() {
+            sb.Append("<table:table-row>")
+            var c = 0
+            while c < t.Columns() {
+                const shade = t.Shade(r, c)
+                var cellStyle = "Cell"
+                if shade != "" {
+                    cellStyle = tname + "C" + format.I32(r) + "_" + format.I32(c)
+                    ctx.AutoStyles().Add("<style:style style:name=\"" + cellStyle + "\" style:family=\"table-cell\"><style:table-cell-properties fo:background-color=\"" + shade + "\" fo:border=\"0.5pt solid #999999\" fo:padding=\"0.1cm\"/></style:style>")
+                }
+                var text = ExporterEsc(t.Cell(r, c))
+                if r == 0 {
+                    text = "<text:span text:style-name=\"" + self.OdtSpanStyle(ctx, ExporterBoldSpan()) + "\">" + text + "</text:span>"
+                }
+                sb.Append("<table:table-cell table:style-name=\"" + cellStyle + "\" office:value-type=\"string\"><text:p>" + text + "</text:p></table:table-cell>")
+                c += 1
+            }
+            sb.Append("</table:table-row>\n")
+            r += 1
+        }
+        sb.Append("</table:table>\n")
+        return sb.Text()
+    }
+
+    fn DocxRun(self, s Span) String {
+        const rpr = cells.NewWriter()
+        if s.Font() != "" || s.Code() {
+            rpr.Append("<w:rFonts w:ascii=\"" + ExporterEsc("Courier New" if s.Code() else s.Font()) + "\" w:hAnsi=\"" + ExporterEsc("Courier New" if s.Code() else s.Font()) + "\" w:cs=\"" + ExporterEsc("Courier New" if s.Code() else s.Font()) + "\"/>")
+        }
+        if s.Bold() {
+            rpr.Append("<w:b/>")
+        }
+        if s.Italic() {
+            rpr.Append("<w:i/>")
+        }
+        if s.Strike() {
+            rpr.Append("<w:strike/>")
+        }
+        if s.Color() != "" {
+            rpr.Append("<w:color w:val=\"" + ExporterDocxColor(s.Color()) + "\"/>")
+        } else {
+            if s.Href() != "" {
+                rpr.Append("<w:color w:val=\"1C71D8\"/>")
+            }
+        }
+        if s.Size() > 0 {
+            rpr.Append("<w:sz w:val=\"" + format.I32(s.Size() * 2) + "\"/>")
+        }
+        if s.Underline() || s.Href() != "" {
+            rpr.Append("<w:u w:val=\"single\"/>")
+        }
+        if s.Highlight() != "" {
+            rpr.Append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"" + ExporterDocxColor(s.Highlight()) + "\"/>")
+        }
+        const pr = "<w:rPr>" + rpr.Text() + "</w:rPr>" if rpr.Len() > 0 else ""
+        return "<w:r>" + pr + "<w:t xml:space=\"preserve\">" + ExporterEsc(s.Text()) + "</w:t></w:r>"
+    }
+
+    fn DocxInline(self, ctx DocxContext, spans cells.List<Span>, tags cells.List<String>) String {
+        const sb = cells.NewWriter()
+        if tags.Size() > 0 {
+            const t = NewSpan(InlineTagLabels(tags), false, false, "")
+            t.SetBold(true)
+            t.SetColor("#9141ac")
+            sb.Append(self.DocxRun(t))
+        }
+        for s in spans.Items() {
+            if s.Text() == "" continue
+            const h = self.HrefFor(s.Href()) if s.Href() != "" else ""
+            if h != "" && !strings.StartsWith(h, "#") {
+                const before = ctx.NextRel()
+                ctx.SetNextRel(ctx.NextRel() + 1)
+                const id = "rId" + format.I32(before)
+                ctx.Rels().Add("<Relationship Id=\"" + id + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"" + ExporterEsc(h) + "\" TargetMode=\"External\"/>")
+                sb.Append("<w:hyperlink r:id=\"" + id + "\">" + self.DocxRun(s) + "</w:hyperlink>")
+            } else {
+                if strings.StartsWith(h, "#") {
+                    sb.Append("<w:hyperlink w:anchor=\"" + ExporterEsc(values.Replaced(cells.Substring(h, 1, -1), "-", "_")) + "\">" + self.DocxRun(s) + "</w:hyperlink>")
+                } else {
+                    sb.Append(self.DocxRun(s))
+                }
+            }
+        }
+        return sb.Text()
+    }
+
+    fn DocxPara(self, style String, runs String, extra String) String {
+        const ppr = "<w:pPr>" + ("<w:pStyle w:val=\"" + style + "\"/>" if style != "" else "") + extra + "</w:pPr>" if style != "" || extra != "" else ""
+        return "<w:p>" + ppr + runs + "</w:p>\n"
+    }
+
+    fn DocxImage(self, ctx DocxContext, b Block, zip ZipWriter) Result<String, values.Fault> {
+        var file Option<String> = .Some(self.Resolve(b.Image()))
+        if b.Kind() == BlockKind.Ink {
+            const png = self.InkPng(b)
+            if png == "" return .Ok("")
+            file = .Some(strings.Copy(png))
+        }
+        if !values.IsRegularFile(cells.OrEmpty(file)) return .Ok("")
+        if strings.EndsWith(cells.OrEmpty(file), ".svg") {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = drawing.OpenPicture(cells.OrEmpty(file)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const pix = got.Clone()
+                const path = platform.OpenTemporary("notes-svg-XXXXXX.png") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const png Option<String> = .Some(strings.Copy(path))
+                if !pix.WritePng(path) {
+                    failure = .Some(values.NewFault("GdkPixbuf.PixbufError.FAILED", "Failed to write " + path))
+                    break
+                }
+                self.TempFiles().Add(cells.OrEmpty(png))
+                file = cells.CopyOption(png)
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Ok("")
+                }
+                None: {}
+            }
+        }
+        var rid = ctx.ImageRels().Get(cells.OrEmpty(file))
+        if rid.IsNone() {
+            const before = ctx.NextRel()
+            ctx.SetNextRel(ctx.NextRel() + 1)
+            rid = .Some("rId" + format.I32(before))
+            const ext = values.Down(cells.Substring(cells.OrEmpty(file), values.LastIndexOf(cells.OrEmpty(file), ".", 0) + 1, -1)) if strings.Contains(cells.OrEmpty(file), ".") else "png"
+            const name = "media/image" + format.I32(ctx.ImageRels().Size() + 1) + "." + ext
+            var data = values.NoOctets()
+            const got = values.ReadFile(cells.OrEmpty(file)) else fault { return .Err(fault) }
+            data = got.Clone()
+            const done = zip.Add("word/" + name, data, false) else fault { return .Err(fault) }
+            discard done
+            ctx.Rels().Add("<Relationship Id=\"" + cells.OrEmpty(rid) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"" + name + "\"/>")
+            ctx.ImageRels().Set(cells.OrEmpty(file), cells.OrEmpty(rid))
+        }
+        const probe = RichTextImageBlock(b.Alt(), cells.OrEmpty(file), b.Width())
+        probe.SetKind(BlockKind.Image if b.Kind() == BlockKind.Ink else b.Kind())
+        var w = 0.0
+        var h = 0.0
+        self.ImageSize(cells.OrEmpty(file), probe, &w, &h)
+        const cx = values.LongOfF64(w * 9525.0)
+        const cy = values.LongOfF64(h * 9525.0)
+        ctx.SetDrawing(ctx.Drawing() + 1)
+        return .Ok("<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"" + format.I64(cx) + "\" cy=\"" + format.I64(cy) + "\"/><wp:docPr id=\"" + format.I32(ctx.Drawing()) + "\" name=\"Picture " + format.I32(ctx.Drawing()) + "\" descr=\"" + ExporterEsc(b.Alt()) + "\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"" + format.I32(ctx.Drawing()) + "\" name=\"image" + format.I32(ctx.Drawing()) + "\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"" + cells.OrEmpty(rid) + "\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + format.I64(cx) + "\" cy=\"" + format.I64(cy) + "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>")
+    }
+
+    fn Docx(self) Result<values.Octets, values.Fault> {
+        const zip = NewZipWriter()
+        const ctx = NewDocxContext()
+        const body = cells.NewWriter()
+        var first = true
+        for p in self.Pages().Items() {
+            const brk = "" if first else "<w:pageBreakBefore/>"
+            first = false
+            body.Append(self.DocxPara("Title", self.DocxRun(NewSpan(p.DisplayTitle(), false, false, "")), brk))
+            if p.Created() > 0 {
+                const d = NewSpan(platform.DateTimeFromUnixLocal(p.Created()).Format("%A %e %B %Y, %H:%M"), false, false, "")
+                d.SetColor("#77767b")
+                body.Append(self.DocxPara("", self.DocxRun(d), ""))
+            }
+            const blocks = p.Blocks()
+            var bulletNum = 0
+            var numberNum = 0
+            var inNumbered = false
+            for i in range(0, blocks.Size(), 1) {
+                const b = blocks.At(i)
+                const bm = "<w:bookmarkStart w:id=\"" + format.I32(i + 1000) + "\" w:name=\"" + values.Replaced(b.Anchor(), "-", "_") + "\"/><w:bookmarkEnd w:id=\"" + format.I32(i + 1000) + "\"/>" if b.Anchor() != "" else ""
+                if b.Kind() == BlockKind.Numbered && !inNumbered {
+                    const before = ctx.NumId()
+                    ctx.SetNumId(ctx.NumId() + 1)
+                    numberNum = before
+                    ctx.Nums().Add("<w:num w:numId=\"" + format.I32(numberNum) + "\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>")
+                }
+                inNumbered = inNumbered || b.Kind() == BlockKind.Numbered if b.Kind().IsList() else false
+                if b.Kind().IsList() && bulletNum == 0 {
+                    bulletNum = 1
+                }
+                const level = b.Kind().HeadingLevel()
+                const subject = b.Kind()
+                if subject == BlockKind.Bullet || subject == BlockKind.Check || subject == BlockKind.Numbered {
+                    const num = numberNum if b.Kind() == BlockKind.Numbered else 1
+                    const prefix = ("[x] " if b.Checked() else "[ ] ") if b.Kind() == BlockKind.Check else ""
+                    const spans = cells.Handles<Span>()
+                    if prefix != "" {
+                        spans.Add(NewSpan(prefix, false, false, ""))
+                    }
+                    for s in b.Spans().Items() {
+                        const c = s.WithText(s.Text())
+                        if b.Kind() == BlockKind.Check && b.Checked() {
+                            c.SetStrike(true)
+                        }
+                        spans.Add(c.Clone())
+                    }
+                    body.Append(self.DocxPara("ListParagraph", bm + self.DocxInline(ctx, spans, b.Tags()), "<w:numPr><w:ilvl w:val=\"" + format.I32(numeric.MinInt(b.Indent(), 8)) + "\"/><w:numId w:val=\"" + format.I32(num) + "\"/></w:numPr>"))
+                }
+                if subject == BlockKind.Code {
+                    const cs = NewSpan(b.Raw(), false, false, "")
+                    cs.SetCode(true)
+                    body.Append(self.DocxPara("Code", self.DocxRun(cs), ""))
+                }
+                if subject == BlockKind.Quote {
+                    body.Append(self.DocxPara("Quote", bm + self.DocxInline(ctx, b.Spans(), b.Tags()), ""))
+                }
+                if subject == BlockKind.Rule {
+                    body.Append(self.DocxPara("", "", "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"C0BFBC\"/></w:pBdr>"))
+                }
+                if subject == BlockKind.Table {
+                    body.Append(self.DocxTable(b.Table()))
+                }
+                if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+                    while true {
+                        const deq = self.EquationOf(b)
+                        if !deq.IsNull() {
+                            deq.SetDisplay(true)
+                            body.Append("<w:p>" + bm + deq.ToOmml() + "</w:p>\n")
+                            break
+                        }
+                        const got = self.DocxImage(ctx, b, zip) else fault { return .Err(fault) }
+                        body.Append(self.DocxPara("", bm + got, ""))
+                        break
+                    }
+                }
+                if subject == BlockKind.File || subject == BlockKind.Recording {
+                    const fs = NewSpan(i18n.Fill1(i18n.TrIn("singularity-notes", "Attachment: %s"), b.Alt()), false, false, "")
+                    fs.SetItalic(true)
+                    body.Append(self.DocxPara("", self.DocxRun(fs), ""))
+                }
+                if subject != BlockKind.Bullet && subject != BlockKind.Check && subject != BlockKind.Numbered && subject != BlockKind.Code && subject != BlockKind.Quote && subject != BlockKind.Rule && subject != BlockKind.Table && subject != BlockKind.Image && subject != BlockKind.Ink && subject != BlockKind.Equation && subject != BlockKind.File && subject != BlockKind.Recording {
+                    if level > 0 {
+                        body.Append(self.DocxPara("Heading" + format.I32(numeric.MinInt(6, level)), bm + self.DocxInline(ctx, b.Spans(), b.Tags()), ""))
+                    } else {
+                        body.Append(self.DocxPara("", bm + self.DocxInline(ctx, b.Spans(), b.Tags()), "<w:ind w:left=\"" + format.I32(b.Indent() * 454) + "\"/>" if b.Indent() > 0 else ""))
+                    }
+                }
+            }
+        }
+        const document = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n<w:body>\n" + body.Text() + "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>\n</w:body>\n</w:document>\n"
+        const rels = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\n<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>\n")
+        for r in ctx.Rels().Items() {
+            rels.Append(r + "\n")
+        }
+        rels.Append("</Relationships>\n")
+        const done = zip.AddText("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n<Default Extension=\"xml\" ContentType=\"application/xml\"/>\n<Default Extension=\"png\" ContentType=\"image/png\"/>\n<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>\n<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>\n<Default Extension=\"gif\" ContentType=\"image/gif\"/>\n<Default Extension=\"webp\" ContentType=\"image/webp\"/>\n<Default Extension=\"bmp\" ContentType=\"image/bmp\"/>\n<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\n<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\n<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>\n</Types>\n", true) else fault { return .Err(fault) }
+        discard done
+        const done2 = zip.AddText("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>\n</Relationships>\n", true) else fault { return .Err(fault) }
+        discard done2
+        const done3 = zip.AddText("word/document.xml", document, true) else fault { return .Err(fault) }
+        discard done3
+        const done4 = zip.AddText("word/_rels/document.xml.rels", rels.Text(), true) else fault { return .Err(fault) }
+        discard done4
+        const done5 = zip.AddText("word/styles.xml", ExporterDocxStyles(), true) else fault { return .Err(fault) }
+        discard done5
+        const done6 = zip.AddText("word/numbering.xml", self.Numbering(ctx), true) else fault { return .Err(fault) }
+        discard done6
+        return .Ok(zip.Finish())
+    }
+
+    fn DocxTable(self, t TableData) String {
+        t.Normalize()
+        const sb = cells.NewWriter()
+        const cols = t.Columns()
+        const w = 9638 / numeric.MaxInt(1, cols)
+        sb.Append("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders>")
+        for side in cells.TextsOf(["top", "left", "bottom", "right", "insideH", "insideV"]).Items() {
+            sb.Append("<w:" + side + " w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"999999\"/>")
+        }
+        sb.Append("</w:tblBorders></w:tblPr><w:tblGrid>")
+        for c in range(0, cols, 1) {
+            sb.Append("<w:gridCol w:w=\"" + format.I32(w) + "\"/>")
+        }
+        sb.Append("</w:tblGrid>\n")
+        var r = 0
+        while r < t.Rows().Size() {
+            sb.Append("<w:tr>")
+            for c in range(0, cols, 1) {
+                const shade = t.Shade(r, c)
+                var tcpr = "<w:tcW w:w=\"" + format.I32(w) + "\" w:type=\"dxa\"/>"
+                if shade != "" {
+                    tcpr += "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"" + ExporterDocxColor(shade) + "\"/>"
+                }
+                const s = NewSpan(t.Cell(r, c), false, false, "")
+                s.SetBold(r == 0)
+                const jc = "center" if t.Aligns().At(c) == "center" else ("right" if t.Aligns().At(c) == "right" else "")
+                const ppr = "<w:pPr><w:jc w:val=\"" + jc + "\"/></w:pPr>" if jc != "" else ""
+                sb.Append("<w:tc><w:tcPr>" + tcpr + "</w:tcPr><w:p>" + ppr + self.DocxRun(s) + "</w:p></w:tc>")
+            }
+            sb.Append("</w:tr>\n")
+            r += 1
+        }
+        sb.Append("</w:tbl>\n<w:p/>\n")
+        return sb.Text()
+    }
+
+    fn Numbering(self, ctx DocxContext) String {
+        const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n<w:abstractNum w:abstractNumId=\"0\">")
+        for l in range(0, 9, 1) {
+            sb.Append("<w:lvl w:ilvl=\"" + format.I32(l) + "\"><w:start w:val=\"1\"/><w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"" + ("•" if l % 2 == 0 else "◦") + "\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"" + format.I32(720 + l * 360) + "\" w:hanging=\"360\"/></w:pPr></w:lvl>")
+        }
+        sb.Append("</w:abstractNum>\n<w:abstractNum w:abstractNumId=\"1\">")
+        const fmts = cells.TextsOf(["decimal", "lowerLetter", "lowerRoman"])
+        for l in range(0, 9, 1) {
+            sb.Append("<w:lvl w:ilvl=\"" + format.I32(l) + "\"><w:start w:val=\"1\"/><w:numFmt w:val=\"" + fmts.At(l % 3) + "\"/><w:lvlText w:val=\"%" + format.I32(l + 1) + ".\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"" + format.I32(720 + l * 360) + "\" w:hanging=\"360\"/></w:pPr></w:lvl>")
+        }
+        sb.Append("</w:abstractNum>\n<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>\n")
+        for n in ctx.Nums().Items() {
+            sb.Append(n + "\n")
+        }
+        sb.Append("</w:numbering>\n")
+        return sb.Text()
+    }
+}
+
+fn NoExporter() Exporter { Exporter { cell = cells.NullCell<exporterData>() } }
+
+fn exporterFields() exporterData {
+
+    exporterData {
+        pages = cells.Handles<ExportPage>()
+        tempFiles = cells.Texts()
+        notesDir = ""
+    }
+}
+
+fn freshExporter() Exporter {
+
+    Exporter { cell = cells.NewCell(exporterFields()) }
+}
+
+fn NewExporter(notesDir String) Exporter {
+    const made = freshExporter()
+    made.SetNotesDir(strings.Copy(notesDir))
+    made
+}
+
+fn ExporterOdtStyles() String { "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" office:version=\"1.3\">\n<office:styles>\n<style:style style:name=\"Standard\" style:family=\"paragraph\"><style:paragraph-properties fo:margin-bottom=\"0.15cm\"/><style:text-properties fo:font-size=\"11pt\"/></style:style>\n<style:style style:name=\"Title\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"24pt\" fo:font-weight=\"bold\"/></style:style>\n<style:style style:name=\"Date\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-bottom=\"0.4cm\"/><style:text-properties fo:color=\"#77767b\" fo:font-size=\"9pt\"/></style:style>\n<style:style style:name=\"Heading_20_1\" style:display-name=\"Heading 1\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-top=\"0.4cm\"/><style:text-properties fo:font-size=\"20pt\" fo:font-weight=\"bold\"/></style:style>\n<style:style style:name=\"Heading_20_2\" style:display-name=\"Heading 2\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-top=\"0.3cm\"/><style:text-properties fo:font-size=\"16pt\" fo:font-weight=\"bold\"/></style:style>\n<style:style style:name=\"Heading_20_3\" style:display-name=\"Heading 3\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"14pt\" fo:font-weight=\"bold\"/></style:style>\n<style:style style:name=\"Heading_20_4\" style:display-name=\"Heading 4\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"12pt\" fo:font-weight=\"bold\"/></style:style>\n<style:style style:name=\"Heading_20_5\" style:display-name=\"Heading 5\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"11pt\" fo:font-weight=\"bold\"/></style:style>\n<style:style style:name=\"Heading_20_6\" style:display-name=\"Heading 6\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"11pt\" fo:font-weight=\"bold\" fo:font-style=\"italic\"/></style:style>\n<style:style style:name=\"Quote\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-left=\"0.8cm\" fo:border-left=\"1.5pt solid #c0bfbc\" fo:padding-left=\"0.3cm\"/><style:text-properties fo:font-style=\"italic\" fo:color=\"#5e5c64\"/></style:style>\n<style:style style:name=\"Code\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:background-color=\"#f3f3f5\" fo:margin-bottom=\"0cm\"/><style:text-properties style:font-name=\"Monospace\" fo:font-family=\"Monospace\" fo:font-size=\"10pt\"/></style:style>\n<style:style style:name=\"Formula\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:text-align=\"center\"/></style:style>\n<style:style style:name=\"Rule\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:border-bottom=\"0.5pt solid #c0bfbc\"/></style:style>\n<style:style style:name=\"Cell\" style:family=\"table-cell\"><style:table-cell-properties fo:border=\"0.5pt solid #999999\" fo:padding=\"0.1cm\"/></style:style>\n</office:styles>\n</office:document-styles>\n" }
+
+fn ExporterDocxStyles() String { "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"80\"/></w:pPr></w:pPrDefault></w:docDefaults>\n<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"Normal\"/><w:rPr><w:b/><w:sz w:val=\"48\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/><w:spacing w:before=\"240\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"40\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Heading2\"><w:name w:val=\"heading 2\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/><w:spacing w:before=\"200\"/><w:outlineLvl w:val=\"1\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Heading3\"><w:name w:val=\"heading 3\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/><w:outlineLvl w:val=\"2\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"28\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Heading4\"><w:name w:val=\"heading 4\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"3\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"24\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Heading5\"><w:name w:val=\"heading 5\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"4\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Heading6\"><w:name w:val=\"heading 6\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"5\"/></w:pPr><w:rPr><w:b/><w:i/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Quote\"><w:name w:val=\"Quote\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:ind w:left=\"567\"/></w:pPr><w:rPr><w:i/><w:color w:val=\"5E5C64\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"Code\"><w:name w:val=\"Code\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:spacing w:after=\"0\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F3F3F5\"/></w:pPr><w:rPr><w:rFonts w:ascii=\"Courier New\" w:hAnsi=\"Courier New\"/><w:sz w:val=\"20\"/></w:rPr></w:style>\n<w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/></w:style>\n<w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/></w:style>\n</w:styles>\n" }
+
+fn ExporterEsc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn ExporterCm(px f64) String {
+    return i18n.FormatFixed(px * 2.54 / 96.0, 3) + "cm"
+}
+
+fn ExporterBoldSpan() Span {
+    const s = NewSpan("x", false, false, "")
+    s.SetBold(true)
+    return s
+}
+
+fn ExporterDocxColor(c String) String {
+    var s = cells.Substring(c, 1, -1) if strings.StartsWith(c, "#") else strings.Copy(c)
+    if s == "yellow" return "FFE066"
+    if cells.Length(s) == 3 {
+        s = values.ByteText(cells.ByteAt(s, 0)) + values.ByteText(cells.ByteAt(s, 0)) + values.ByteText(cells.ByteAt(s, 1)) + values.ByteText(cells.ByteAt(s, 1)) + values.ByteText(cells.ByteAt(s, 2)) + values.ByteText(cells.ByteAt(s, 2))
+    }
+    return values.Up(s)
+}

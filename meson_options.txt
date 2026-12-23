@@ -1,2 +1,10 @@
 option('iride', type: 'feature', value: 'disabled',
   description: 'Compile the Iride icon next to its SVG')
+option('foundation_binary', type: 'string', value: '',
+  description: 'Install this Foundation build of Notes')
+option('foundation_card', type: 'string', value: '',
+  description: 'Install this Foundation build of the result card')
+option('foundation_widget', type: 'string', value: '',
+  description: 'Install this Foundation build of the overview widget')
+option('legacy_vala', type: 'boolean', value: false,
+  description: 'Build the legacy Vala implementation for comparison')

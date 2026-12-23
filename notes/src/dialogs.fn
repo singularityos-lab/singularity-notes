@@ -1,0 +1,813 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct linkPickerChosen {
+    label String
+    href String
+}
+
+struct plainFuncData {
+    run fn(String) String
+}
+
+struct PlainFunc implements cells.Handle<PlainFunc> {
+    cell cells.Cell<plainFuncData>
+
+    fn Clone(self) PlainFunc { PlainFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other PlainFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, text String) String { cells.Read(self.cell, fn(data plainFuncData) String capture(text) { runPlainFunc(data.run, text) }) }
+}
+
+fn NoPlainFunc() PlainFunc { PlainFunc { cell = cells.NullCell<plainFuncData>() } }
+
+fn NewPlainFunc($run fn(String) String) PlainFunc { PlainFunc { cell = cells.NewCell<plainFuncData>(plainFuncData { run = run }) } }
+
+fn runPlainFunc(call fn(String) String, text String) String { call(text) }
+
+struct tagSummaryData {
+    store Option<sinty.NoteStore>
+    locks SectionLocks
+    list Option<sit.ListBox>
+    filter Option<sit.Entry>
+    openOnly Option<sit.CheckButton>
+    grouping String
+    openHitEvent cells.Signal<TagHit>
+}
+
+struct TagSummary implements cells.Handle<TagSummary> {
+    native Option<sit.Box>
+    cell cells.Cell<tagSummaryData>
+
+    fn Clone(self) TagSummary { TagSummary { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other TagSummary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data tagSummaryData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data tagSummaryData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Locks(self) SectionLocks { cells.Read(self.cell, fn(data tagSummaryData) SectionLocks { data.locks.Clone() }) }
+
+    fn SetLocks(self, value SectionLocks) void { self.cell.Edit(fn(&data tagSummaryData) void capture(value) { data.locks = value.Clone() }) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data tagSummaryData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data tagSummaryData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Filter(self) sit.Entry { cells.Read(self.cell, fn(data tagSummaryData) sit.Entry { values.Must(data.filter) }) }
+
+    fn SetFilter(self, value sit.Entry) void { self.cell.Edit(fn(&data tagSummaryData) void capture(value) { data.filter = .Some(value) }) }
+
+    fn OpenOnly(self) sit.CheckButton { cells.Read(self.cell, fn(data tagSummaryData) sit.CheckButton { values.Must(data.openOnly) }) }
+
+    fn SetOpenOnly(self, value sit.CheckButton) void { self.cell.Edit(fn(&data tagSummaryData) void capture(value) { data.openOnly = .Some(value) }) }
+
+    fn Grouping(self) String { cells.Read(self.cell, fn(data tagSummaryData) String { strings.Copy(data.grouping) }) }
+
+    fn SetGrouping(self, value String) void { self.cell.Edit(fn(&data tagSummaryData) void capture(value) { data.grouping = strings.Copy(value) }) }
+
+    fn OnOpenHit(self, $handler fn(TagHit) void) u64 { cells.Read(self.cell, fn(data tagSummaryData) cells.Signal<TagHit> { data.openHitEvent.Clone() }).Connect($handler) }
+
+    fn EmitOpenHit(self, hit TagHit) void { cells.Read(self.cell, fn(data tagSummaryData) cells.Signal<TagHit> { data.openHitEvent.Clone() }).Emit(hit) }
+
+    fn ForgetOpenHit(self, id u64) void { cells.Read(self.cell, fn(data tagSummaryData) cells.Signal<TagHit> { data.openHitEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data tagSummaryData) cells.Signal<TagHit> { data.openHitEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Reload(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.List().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.List().Remove(values.Must(child))
+        }
+        const groups = cells.TextMap<cells.List<TagHit>>(fn(value cells.List<TagHit>) cells.List<TagHit> { value.Clone() }).Ordered(cells.CompareTexts)
+        const titles = cells.TextTable()
+        const q = platform.CaseFold(cells.Strip(self.Filter().GetText()))
+        for n in allNotes(self.Store()).Items() {
+            var body Option<String> = .Some(n.Body())
+            if SectionLocksIsLockedBody(cells.OrEmpty(body)) {
+                const plain = self.Locks().Decrypt(n.Folder(), cells.OrEmpty(body))
+                if plain.IsNone() continue
+                body = cells.CopyOption(plain)
+            }
+            titles.Set(n.Id(), PageDocTitleOf(cells.OrEmpty(body)))
+            for h in TagIndexScan(n.Id(), cells.OrEmpty(body)).Items() {
+                if self.OpenOnly().GetActive() && (!h.IsCheck() || h.Done()) continue
+                const def = TagCatalogGetDefault().Lookup(h.Tag())
+                const label = i18n.TrIn("singularity-notes", "To Do") if h.Tag() == "todo" else def.Label()
+                if q != "" && !strings.Contains(platform.CaseFold(h.Text()), q) && !strings.Contains(platform.CaseFold(label), q) continue
+                var key Option<String> = .None
+                if self.Grouping() == "tag" {
+                    key = .Some(strings.Copy(label))
+                } else {
+                    if self.Grouping() == "section" {
+                        key = .Some(values.Replaced(n.Folder(), "/", " › ")) if n.Folder() != "" else .Some(i18n.TrIn("singularity-notes", "Quick Notes"))
+                    } else {
+                        key = titles.Get(n.Id()) if !cells.IsText(titles.Get(n.Id()), "") else .Some(i18n.TrIn("singularity-notes", "Untitled Page"))
+                    }
+                }
+                if !groups.Has(cells.OrEmpty(key)) {
+                    groups.Set(cells.OrEmpty(key), cells.Handles<TagHit>())
+                }
+                values.ValueOr<cells.List<TagHit>>(groups.Get(cells.OrEmpty(key)), cells.NullList<TagHit>()).Add(h.Clone())
+            }
+        }
+        if groups.Size() == 0 {
+            const none = sit.NewLabel(i18n.TrIn("singularity-notes", "No tagged paragraphs. Tag a paragraph from the Home tab or with Ctrl+1 to Ctrl+9."))
+            none.SetWrap(true)
+            none.AddCssClass("dim-label")
+            none.SetMarginTop(24)
+            const row = sit.NewListBoxRow()
+            row.SetChild(none)
+            row.SetActivatable(false)
+            self.List().Append(row)
+            return
+        }
+        for key in groups.Keys().Items() {
+            const entry = groups.At(key)
+            const head = sit.NewLabel(key + "  (" + format.I32(entry.Size()) + ")")
+            head.SetXalign(0)
+            head.AddCssClass("heading")
+            head.SetMarginTop(12)
+            const hrow = sit.NewListBoxRow()
+            hrow.SetChild(head)
+            hrow.SetActivatable(false)
+            self.List().Append(hrow)
+            for h in entry.Items() {
+                const def = TagCatalogGetDefault().Lookup(h.Tag())
+                const box = sit.NewBox(sit.Orientation.Horizontal, 10)
+                const icon = sit.NewImageFromIconName(("checkbox-checked-symbolic" if h.Done() else "checkbox-symbolic") if h.Tag() == "todo" else def.Icon())
+                icon.AddCssClass("notes-tag-" + h.Tag())
+                box.Append(icon)
+                const text = sit.NewLabel(h.Text() if h.Text() != "" else i18n.TrIn("singularity-notes", "(empty paragraph)"))
+                text.SetXalign(0)
+                text.SetHexpand(true)
+                text.SetEllipsize(sit.EllipsizeMode.End)
+                if h.Done() {
+                    text.AddCssClass("dim-label")
+                }
+                box.Append(text)
+                const where = sit.NewLabel(cells.OrEmpty(titles.Get(h.NoteId()) if !cells.IsText(titles.Get(h.NoteId()), "") else .Some(i18n.TrIn("singularity-notes", "Untitled Page"))))
+                where.AddCssClass("dim-label")
+                where.AddCssClass("caption")
+                where.SetEllipsize(sit.EllipsizeMode.End)
+                where.SetMaxWidthChars(30)
+                box.Append(where)
+                const btn = sit.NewButton()
+                btn.AddCssClass("flat")
+                btn.SetChild(box)
+                const hit = h.Clone()
+                const owner = self.Clone()
+                const hit2 = hit.Clone()
+                discard btn.OnClicked(fn() void capture($owner, $hit2) {
+                    owner.EmitOpenHit(hit2)
+                })
+                const row = sit.NewListBoxRow()
+                row.SetChild(btn)
+                self.List().Append(row)
+            }
+        }
+    }
+}
+
+fn NoTagSummary() TagSummary { TagSummary { native = .None cell = cells.NullCell<tagSummaryData>() } }
+
+fn tagSummaryFields() tagSummaryData {
+
+    tagSummaryData {
+        store = .None
+        locks = NoSectionLocks()
+        list = .None
+        filter = .None
+        openOnly = .None
+        grouping = "tag"
+        openHitEvent = cells.NewSignal<TagHit>()
+    }
+}
+
+fn freshTagSummary() TagSummary {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    TagSummary { native = .Some(base) cell = cells.NewCell(tagSummaryFields()) }
+}
+
+fn NewTagSummary(store sinty.NoteStore, locks SectionLocks) TagSummary {
+    const made = freshTagSummary()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(8)
+    made.SetStore(store)
+    made.SetLocks(locks.Clone())
+    made.base().AddCssClass("notes-tag-summary")
+    made.base().SetMarginStart(24)
+    made.base().SetMarginEnd(24)
+    made.base().SetMarginTop(56)
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    made.SetFilter(sit.NewEntry())
+    made.Filter().SetPlaceholderText(i18n.TrIn("singularity-notes", "Filter tags and text"))
+    made.Filter().SetHexpand(true)
+    const owner = made.Clone()
+    discard made.Filter().OnChanged(fn() void capture($owner) {
+        owner.Reload()
+    })
+    bar.Append(made.Filter())
+    made.SetOpenOnly(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-notes", "Only open to-dos")))
+    const owner2 = made.Clone()
+    discard made.OpenOnly().OnToggled(fn() void capture($owner2) {
+        owner2.Reload()
+    })
+    bar.Append(made.OpenOnly())
+    const group = sinty.NewBubbleSwitcher()
+    group.AddOption("tag", i18n.TrIn("singularity-notes", "By Tag"))
+    group.AddOption("section", i18n.TrIn("singularity-notes", "By Section"))
+    group.AddOption("page", i18n.TrIn("singularity-notes", "By Page"))
+    const owner3 = made.Clone()
+    discard group.OnSelected(fn(n String) void capture($owner3) {
+        owner3.SetGrouping(strings.Copy(n))
+        owner3.Reload()
+    })
+    bar.Append(group.Root)
+    made.base().Append(bar)
+    made.SetList(sit.NewListBox())
+    made.List().AddCssClass("notes-list")
+    made.List().SetSelectionMode(sit.SelectionMode.None)
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.List())
+    made.base().Append(scroll)
+    made
+}
+
+struct linkPickerData {
+    store Option<sinty.NoteStore>
+    notebooks Notebooks
+    owner NotesWindow
+    list Option<sit.ListBox>
+    entry Option<sit.Entry>
+    chosenEvent cells.Signal<linkPickerChosen>
+}
+
+struct LinkPicker implements cells.Handle<LinkPicker> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<linkPickerData>
+
+    fn Clone(self) LinkPicker { LinkPicker { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkPicker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data linkPickerData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data linkPickerData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data linkPickerData) Notebooks { data.notebooks.Clone() }) }
+
+    fn SetNotebooks(self, value Notebooks) void { self.cell.Edit(fn(&data linkPickerData) void capture(value) { data.notebooks = value.Clone() }) }
+
+    fn Owner(self) NotesWindow { cells.Read(self.cell, fn(data linkPickerData) NotesWindow { data.owner.Clone() }) }
+
+    fn SetOwner(self, value NotesWindow) void { self.cell.Edit(fn(&data linkPickerData) void capture(value) { data.owner = value.Clone() }) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data linkPickerData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data linkPickerData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Entry(self) sit.Entry { cells.Read(self.cell, fn(data linkPickerData) sit.Entry { values.Must(data.entry) }) }
+
+    fn SetEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data linkPickerData) void capture(value) { data.entry = .Some(value) }) }
+
+    fn OnChosen(self, $handler fn(String, String) void) u64 { cells.Read(self.cell, fn(data linkPickerData) cells.Signal<linkPickerChosen> { data.chosenEvent.Clone() }).Connect(fn(value linkPickerChosen) void capture($handler) { handler(value.label, value.href) }) }
+
+    fn EmitChosen(self, label String, href String) void { cells.Read(self.cell, fn(data linkPickerData) cells.Signal<linkPickerChosen> { data.chosenEvent.Clone() }).Emit(linkPickerChosen { label = strings.Copy(label) href = strings.Copy(href) }) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data linkPickerData) cells.Signal<linkPickerChosen> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data linkPickerData) cells.Signal<linkPickerChosen> { data.chosenEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Add(self, icon String, title String, subtitle String, label String, href String) void {
+        const row = sit.NewListBoxRow()
+        const b = sit.NewBox(sit.Orientation.Horizontal, 10)
+        b.Append(sit.NewImageFromIconName(icon))
+        const labels = sit.NewBox(sit.Orientation.Vertical, 0)
+        const t = sit.NewLabel(title)
+        t.SetXalign(0)
+        t.SetEllipsize(sit.EllipsizeMode.End)
+        labels.Append(t)
+        if subtitle != "" {
+            const s = sit.NewLabel(subtitle)
+            s.SetXalign(0)
+            s.AddCssClass("dim-label")
+            s.AddCssClass("caption")
+            s.SetEllipsize(sit.EllipsizeMode.End)
+            labels.Append(s)
+        }
+        b.Append(labels)
+        row.SetChild(b)
+        sinty.SetWidgetData(row, "label", label)
+        sinty.SetWidgetData(row, "href", href)
+        self.List().Append(row)
+    }
+
+    fn Fill(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.List().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.List().Remove(values.Must(child))
+        }
+        const q = platform.CaseFold(cells.Strip(self.Entry().GetText()))
+        var n = 0
+        for s in self.Owner().AllSections(cells.NullList<FolderNode>()).Items() {
+            if q != "" && !strings.Contains(platform.CaseFold(s.Path()), q) continue
+            self.Add("text-x-generic-symbolic", s.Name(), i18n.Fill1(i18n.TrIn("singularity-notes", "Section in %s"), (values.Replaced(NotebooksParentOf(s.Path()), "/", " › ") if NotebooksParentOf(s.Path()) != "" else i18n.TrIn("singularity-notes", "Notebooks"))), s.Name(), "section:" + platform.UriEscape(s.Path(), "/", false))
+            n += 1
+            if n > 30 break
+        }
+        for note in allNotes(self.Store()).Items() {
+            const body = self.Owner().PlainBody(note)
+            var title = PageDocTitleOf(body)
+            if title == "" {
+                title = i18n.TrIn("singularity-notes", "Untitled Page")
+            }
+            if q != "" && !strings.Contains(platform.CaseFold(title), q) continue
+            self.Add("x-office-document-symbolic", title, values.Replaced(note.Folder(), "/", " › ") if note.Folder() != "" else i18n.TrIn("singularity-notes", "Quick Notes"), title, "note:" + note.Id())
+            n += 1
+            if n > 120 break
+        }
+    }
+}
+
+fn NoLinkPicker() LinkPicker { LinkPicker { native = .None cell = cells.NullCell<linkPickerData>() } }
+
+fn linkPickerFields() linkPickerData {
+
+    linkPickerData {
+        store = .None
+        notebooks = NoNotebooks()
+        owner = NoNotesWindow()
+        list = .None
+        entry = .None
+        chosenEvent = cells.NewSignal<linkPickerChosen>()
+    }
+}
+
+fn freshLinkPicker() LinkPicker {
+    const base = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    LinkPicker { native = .Some(base) cell = cells.NewCell(linkPickerFields()) }
+}
+
+fn NewLinkPicker(owner NotesWindow, store sinty.NoteStore, notebooks Notebooks) LinkPicker {
+    const made = freshLinkPicker()
+    made.SetStore(store)
+    made.SetNotebooks(notebooks.Clone())
+    made.SetOwner(owner.Clone())
+    made.base().Window.SetTransientFor(owner.Clone())
+    made.base().Window.SetTitle(i18n.TrIn("singularity-notes", "Link to a Page or Section"))
+    made.base().Window.SetDefaultSize(520, 560)
+    const box = sit.NewBox(sit.Orientation.Vertical, 10)
+    box.SetMarginStart(20)
+    box.SetMarginEnd(20)
+    box.SetMarginBottom(20)
+    made.SetEntry(sit.NewEntry())
+    made.Entry().SetPlaceholderText(i18n.TrIn("singularity-notes", "Search pages and sections"))
+    const owner2 = made.Clone()
+    discard made.Entry().OnChanged(fn() void capture($owner2) {
+        owner2.Fill()
+    })
+    const owner3 = made.Clone()
+    discard made.Entry().OnActivate(fn() void capture($owner3) {
+        const row = owner3.List().GetRowAtIndex(0)
+        if !row.IsNone() {
+            discard values.Must(row).Activate()
+        }
+    })
+    box.Append(made.Entry())
+    made.SetList(sit.NewListBox())
+    made.List().AddCssClass("notes-list")
+    const owner4 = made.Clone()
+    discard made.List().OnRowActivated(fn(row sit.ListBoxRow) void capture($owner4) {
+        owner4.EmitChosen(cells.OrEmpty(sinty.WidgetData(row, "label")), cells.OrEmpty(sinty.WidgetData(row, "href")))
+        owner4.base().CloseDialog()
+    })
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.List())
+    box.Append(scroll)
+    const hint = sit.NewLabel(i18n.TrIn("singularity-notes", "To link a paragraph, right-click it and choose Copy Link to Paragraph, then paste the link."))
+    hint.SetWrap(true)
+    hint.SetXalign(0)
+    hint.AddCssClass("dim-label")
+    hint.AddCssClass("caption")
+    box.Append(hint)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    buttons.Append(made.base().AddCancelButton(""))
+    box.Append(buttons)
+    made.base().Content.Append(box)
+    made.Fill()
+    made
+}
+
+struct templatePickerData {
+    templates Templates
+    grid Option<sit.FlowBox>
+    chosenEvent cells.Signal<PageTemplate>
+}
+
+struct TemplatePicker implements cells.Handle<TemplatePicker> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<templatePickerData>
+
+    fn Clone(self) TemplatePicker { TemplatePicker { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other TemplatePicker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn Templates(self) Templates { cells.Read(self.cell, fn(data templatePickerData) Templates { data.templates.Clone() }) }
+
+    fn SetTemplates(self, value Templates) void { self.cell.Edit(fn(&data templatePickerData) void capture(value) { data.templates = value.Clone() }) }
+
+    fn Grid(self) sit.FlowBox { cells.Read(self.cell, fn(data templatePickerData) sit.FlowBox { values.Must(data.grid) }) }
+
+    fn SetGrid(self, value sit.FlowBox) void { self.cell.Edit(fn(&data templatePickerData) void capture(value) { data.grid = .Some(value) }) }
+
+    fn OnChosen(self, $handler fn(PageTemplate) void) u64 { cells.Read(self.cell, fn(data templatePickerData) cells.Signal<PageTemplate> { data.chosenEvent.Clone() }).Connect($handler) }
+
+    fn EmitChosen(self, template PageTemplate) void { cells.Read(self.cell, fn(data templatePickerData) cells.Signal<PageTemplate> { data.chosenEvent.Clone() }).Emit(template) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data templatePickerData) cells.Signal<PageTemplate> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data templatePickerData) cells.Signal<PageTemplate> { data.chosenEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Fill(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Grid().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Grid().Remove(values.Must(child))
+        }
+        for t in self.Templates().All().Items() {
+            const b = sit.NewButton()
+            b.AddCssClass("notes-template")
+            const v = sit.NewBox(sit.Orientation.Vertical, 6)
+            const icon = sit.NewImageFromIconName(t.Icon())
+            icon.SetPixelSize(32)
+            v.Append(icon)
+            const name = sit.NewLabel(t.Name())
+            name.AddCssClass("heading")
+            name.SetWrap(true)
+            name.SetJustify(sit.Justification.Center)
+            v.Append(name)
+            const desc = sit.NewLabel(t.Description())
+            desc.SetWrap(true)
+            desc.SetJustify(sit.Justification.Center)
+            desc.AddCssClass("dim-label")
+            desc.AddCssClass("caption")
+            v.Append(desc)
+            b.SetChild(v)
+            const tt = t.Clone()
+            const owner = self.Clone()
+            const tt2 = tt.Clone()
+            discard b.OnClicked(fn() void capture($owner, $tt2) {
+                owner.EmitChosen(tt2)
+                owner.base().CloseDialog()
+            })
+            if t.Custom() {
+                const tt4 = tt.Clone()
+                const owner3 = self.Clone()
+                MenusOnSecondary(b.AsWidget(), NewBuild(fn(m sinty.ContextMenu) void capture($tt4, $owner3) {
+                    const owner2 = owner3.Clone()
+                    const tt3 = tt4.Clone()
+                    m.AddItem(i18n.TrIn("singularity-notes", "Delete Template"), "edit-delete-symbolic", fn() void capture($owner2, $tt3) {
+                        owner2.Templates().Remove(tt3)
+                        owner2.Fill()
+                    })
+                }))
+            }
+            self.Grid().Append(b)
+        }
+    }
+}
+
+fn NoTemplatePicker() TemplatePicker { TemplatePicker { native = .None cell = cells.NullCell<templatePickerData>() } }
+
+fn templatePickerFields() templatePickerData {
+
+    templatePickerData {
+        templates = NoTemplates()
+        grid = .None
+        chosenEvent = cells.NewSignal<PageTemplate>()
+    }
+}
+
+fn freshTemplatePicker() TemplatePicker {
+    const base = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    TemplatePicker { native = .Some(base) cell = cells.NewCell(templatePickerFields()) }
+}
+
+fn NewTemplatePicker(owner sit.Window, templates Templates) TemplatePicker {
+    const made = freshTemplatePicker()
+    made.SetTemplates(templates.Clone())
+    made.base().Window.SetTransientFor(owner)
+    made.base().Window.SetTitle(i18n.TrIn("singularity-notes", "New Page from a Template"))
+    made.base().Window.SetDefaultSize(640, 560)
+    const box = sit.NewBox(sit.Orientation.Vertical, 10)
+    box.SetMarginStart(20)
+    box.SetMarginEnd(20)
+    box.SetMarginBottom(20)
+    made.SetGrid(sit.NewFlowBox())
+    made.Grid().SetSelectionMode(sit.SelectionMode.None)
+    made.Grid().SetMaxChildrenPerLine(3)
+    made.Grid().SetMinChildrenPerLine(2)
+    made.Grid().SetColumnSpacing(10)
+    made.Grid().SetRowSpacing(10)
+    made.Grid().SetHomogeneous(true)
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.Grid())
+    box.Append(scroll)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    buttons.Append(made.base().AddCancelButton(""))
+    box.Append(buttons)
+    made.base().Content.Append(box)
+    made.Fill()
+    made
+}
+
+struct versionsDialogData {
+    list Option<sit.ListBox>
+    preview Option<sit.Label>
+    restoreButton Option<sit.Button>
+    selected PageVersion
+    plain PlainFunc
+    restoreEvent cells.Signal<String>
+}
+
+struct VersionsDialog implements cells.Handle<VersionsDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<versionsDialogData>
+
+    fn Clone(self) VersionsDialog { VersionsDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other VersionsDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data versionsDialogData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data versionsDialogData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Preview(self) sit.Label { cells.Read(self.cell, fn(data versionsDialogData) sit.Label { values.Must(data.preview) }) }
+
+    fn SetPreview(self, value sit.Label) void { self.cell.Edit(fn(&data versionsDialogData) void capture(value) { data.preview = .Some(value) }) }
+
+    fn RestoreButton(self) sit.Button { cells.Read(self.cell, fn(data versionsDialogData) sit.Button { values.Must(data.restoreButton) }) }
+
+    fn SetRestoreButton(self, value sit.Button) void { self.cell.Edit(fn(&data versionsDialogData) void capture(value) { data.restoreButton = .Some(value) }) }
+
+    fn Selected(self) PageVersion { cells.Read(self.cell, fn(data versionsDialogData) PageVersion { data.selected.Clone() }) }
+
+    fn SetSelected(self, value PageVersion) void { self.cell.Edit(fn(&data versionsDialogData) void capture(value) { data.selected = value.Clone() }) }
+
+    fn Plain(self) PlainFunc { cells.Read(self.cell, fn(data versionsDialogData) PlainFunc { data.plain.Clone() }) }
+
+    fn SetPlain(self, value PlainFunc) void { self.cell.Edit(fn(&data versionsDialogData) void capture(value) { data.plain = value.Clone() }) }
+
+    fn OnRestore(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data versionsDialogData) cells.Signal<String> { data.restoreEvent.Clone() }).Connect($handler) }
+
+    fn EmitRestore(self, text String) void { cells.Read(self.cell, fn(data versionsDialogData) cells.Signal<String> { data.restoreEvent.Clone() }).Emit(text) }
+
+    fn ForgetRestore(self, id u64) void { cells.Read(self.cell, fn(data versionsDialogData) cells.Signal<String> { data.restoreEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data versionsDialogData) cells.Signal<String> { data.restoreEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoVersionsDialog() VersionsDialog { VersionsDialog { native = .None cell = cells.NullCell<versionsDialogData>() } }
+
+fn versionsDialogFields() versionsDialogData {
+
+    versionsDialogData {
+        list = .None
+        preview = .None
+        restoreButton = .None
+        selected = NoPageVersion()
+        plain = NoPlainFunc()
+        restoreEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshVersionsDialog() VersionsDialog {
+    const base = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    VersionsDialog { native = .Some(base) cell = cells.NewCell(versionsDialogFields()) }
+}
+
+fn NewVersionsDialog(owner sit.Window, history History, id String, plain PlainFunc) VersionsDialog {
+    const made = freshVersionsDialog()
+    made.SetPlain(plain.Clone())
+    made.base().Window.SetTransientFor(owner)
+    made.base().Window.SetTitle(i18n.TrIn("singularity-notes", "Page Versions"))
+    made.base().Window.SetDefaultSize(820, 580)
+    const outer = sit.NewBox(sit.Orientation.Vertical, 10)
+    outer.SetMarginStart(20)
+    outer.SetMarginEnd(20)
+    outer.SetMarginBottom(20)
+    const pane = sit.NewBox(sit.Orientation.Horizontal, 12)
+    pane.SetVexpand(true)
+    made.SetList(sit.NewListBox())
+    made.List().AddCssClass("notes-list")
+    const ls = sit.NewScrolledWindow()
+    ls.SetSizeRequest(260, -1)
+    const policy = ls.GetPolicy()
+    ls.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    ls.SetChild(made.List())
+    pane.Append(ls)
+    made.SetPreview(sit.NewLabel(""))
+    made.Preview().SetXalign(0)
+    made.Preview().SetYalign(0)
+    made.Preview().SetWrap(true)
+    made.Preview().SetSelectable(true)
+    made.Preview().AddCssClass("notes-trash-preview")
+    const ps = sit.NewScrolledWindow()
+    ps.SetHexpand(true)
+    ps.SetChild(made.Preview())
+    pane.Append(ps)
+    outer.Append(pane)
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    buttons.Append(made.base().AddCancelButton(i18n.TrIn("singularity-notes", "Close")))
+    made.SetRestoreButton(sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Restore This Version")))
+    made.RestoreButton().AddCssClass("suggested-action")
+    made.RestoreButton().SetSensitive(false)
+    const owner2 = made.Clone()
+    discard made.RestoreButton().OnClicked(fn() void capture($owner2) {
+        if owner2.Selected().IsNull() return
+        owner2.EmitRestore(owner2.Selected().Text())
+        owner2.base().CloseDialog()
+    })
+    buttons.Append(made.RestoreButton())
+    outer.Append(buttons)
+    made.base().Content.Append(outer)
+    const versions = history.List(id)
+    var first = true
+    for v in versions.Items() {
+        const row = sit.NewListBoxRow()
+        const b = sit.NewBox(sit.Orientation.Vertical, 2)
+        const t = sit.NewLabel(platform.DateTimeFromUnixLocal(v.Time()).Format("%x %H:%M"))
+        t.SetXalign(0)
+        t.AddCssClass("heading")
+        b.Append(t)
+        const who = sit.NewLabel(i18n.Fill1(i18n.TrIn("singularity-notes", "Current version, %s"), v.Author()) if first else v.Author())
+        who.SetXalign(0)
+        who.AddCssClass("dim-label")
+        who.AddCssClass("caption")
+        b.Append(who)
+        row.SetChild(b)
+        made.List().Append(row)
+        first = false
+    }
+    const owner3 = made.Clone()
+    const listed = versions.Clone()
+    discard made.List().OnRowSelected(fn(row sit.ListBoxRow) void capture($owner3, $listed) {
+        const at = row.GetIndex()
+        if at < 0 || at >= listed.Size() return
+        owner3.SetSelected(listed.At(at))
+        owner3.Preview().SetLabel(PageDocParse(owner3.Plain().Call(owner3.Selected().Text())).PlainText())
+        owner3.RestoreButton().SetSensitive(at != 0)
+    })
+    if versions.Size() == 0 {
+        made.Preview().SetLabel(i18n.TrIn("singularity-notes", "No earlier versions yet. Versions are kept while you edit, every few minutes."))
+    } else {
+        made.List().SelectRow(values.Must(made.List().GetRowAtIndex(0)))
+    }
+    made
+}
+
+struct exportDialogData {
+    chosenEvent cells.Signal<ExportFormat>
+}
+
+struct ExportDialog implements cells.Handle<ExportDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<exportDialogData>
+
+    fn Clone(self) ExportDialog { ExportDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ExportDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn OnChosen(self, $handler fn(ExportFormat) void) u64 { cells.Read(self.cell, fn(data exportDialogData) cells.Signal<ExportFormat> { data.chosenEvent.Clone() }).Connect($handler) }
+
+    fn EmitChosen(self, formatValue ExportFormat) void { cells.Read(self.cell, fn(data exportDialogData) cells.Signal<ExportFormat> { data.chosenEvent.Clone() }).Emit(formatValue) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data exportDialogData) cells.Signal<ExportFormat> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data exportDialogData) cells.Signal<ExportFormat> { data.chosenEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoExportDialog() ExportDialog { ExportDialog { native = .None cell = cells.NullCell<exportDialogData>() } }
+
+fn exportDialogFields() exportDialogData {
+
+    exportDialogData {
+        chosenEvent = cells.NewSignal<ExportFormat>()
+    }
+}
+
+fn freshExportDialog() ExportDialog {
+    const base = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    ExportDialog { native = .Some(base) cell = cells.NewCell(exportDialogFields()) }
+}
+
+fn NewExportDialog(owner sit.Window, what String) ExportDialog {
+    const made = freshExportDialog()
+    made.base().Window.SetTransientFor(owner)
+    made.base().Window.SetTitle(i18n.Fill1(i18n.TrIn("singularity-notes", "Export “%s”"), what))
+    made.base().Window.SetDefaultSize(420, -1)
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.SetMarginStart(20)
+    box.SetMarginEnd(20)
+    box.SetMarginBottom(20)
+    const group = sinty.NewPreferencesGroup(i18n.TrIn("singularity-notes", "Format"))
+    const items = cells.NewList<ExportFormat>(fn(value ExportFormat) ExportFormat { value }, fn(left ExportFormat, right ExportFormat) bool { left == right })
+    items.Add(ExportFormat.Pdf)
+    items.Add(ExportFormat.Docx)
+    items.Add(ExportFormat.Odt)
+    items.Add(ExportFormat.Html)
+    items.Add(ExportFormat.Markdown)
+    items.Add(ExportFormat.Png)
+    const formats = items.Clone()
+    const notes = cells.TextsOf([i18n.TrIn("singularity-notes", "Pages as they print"), i18n.TrIn("singularity-notes", "Opens in Word and Write"), i18n.TrIn("singularity-notes", "Opens in Write and LibreOffice"), i18n.TrIn("singularity-notes", "One file with the pictures inside"), i18n.TrIn("singularity-notes", "Plain text with a folder of attachments"), i18n.TrIn("singularity-notes", "One picture for each printed page")])
+    for i in range(0, formats.Size(), 1) {
+        const row = sinty.NewActionRow(formats.At(i).Label(), notes.At(i))
+        row.Row.SetActivatable(true)
+        const f = formats.At(i)
+        const owner2 = made.Clone()
+        discard row.OnActivated(fn() void capture($owner2, f) {
+            owner2.EmitChosen(f)
+            owner2.base().CloseDialog()
+        })
+        group.AddRow(row.AsWidget())
+    }
+    box.Append(group.AsWidget())
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+    buttons.SetHalign(sit.Align.End)
+    buttons.Append(made.base().AddCancelButton(""))
+    box.Append(buttons)
+    made.base().Content.Append(box)
+    made
+}

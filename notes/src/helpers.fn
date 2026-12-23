@@ -1,0 +1,124 @@
+package notes
+
+import std.text as strings
+import sinty.collections as col
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+
+fn parsedColor(source String) sit.Rgba {
+    match sit.ParseRgba(source) {
+        Some(color): color
+        None: sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    }
+}
+
+/// Spells a color as "rgb(r,g,b)", or "rgba(r,g,b,a)" when it is not opaque.
+fn colorText(color sit.Rgba) String {
+    const parts = channelText(color.Red) + "," + channelText(color.Green) + "," + channelText(color.Blue)
+    if color.Alpha > 0.999 return "rgb(" + parts + ")"
+    "rgba(" + parts + "," + values.FormatReal(numeric.Clamp(color.Alpha, 0.0, 1.0), "%g") + ")"
+}
+
+fn channelText(value f64) String { format.I32(values.IntOfF64(0.5 + numeric.Clamp(value, 0.0, 1.0) * 255.0)) }
+
+/// The hexadecimal form of a color, each channel cut to a byte.
+fn colorHex(color sit.Rgba) String { "#" + hexChannel(color.Red) + hexChannel(color.Green) + hexChannel(color.Blue) }
+
+fn hexChannel(value f64) String { values.Hex(values.UlongOfI32(values.IntOfF64(value * 255.0)), 2) }
+
+/// The key without shift, for the letters of the shortcuts.
+fn lowerKey(keyval u32) u32 { keyval + 32 if keyval >= 65 && keyval <= 90 else keyval }
+
+fn launchFile(path String, parent Option<sit.Window>) void {
+    const launcher = sit.NewFileLauncherFor(path)
+    discard launcher.Launch(parent, .None)
+}
+
+fn launchUri(uri String, parent Option<sit.Window>) void {
+    const launcher = sit.NewUriLauncher(uri)
+    discard launcher.Launch(parent, .None)
+}
+
+fn isLink(path String) bool {
+    const facts = platform.QueryInfo(platform.FileForPath(path), false) else { return false }
+    facts.GetIsSymlink()
+}
+
+fn runningApplication() sit.Application { values.Must(sinty.DefaultApplication()) }
+
+fn windowOf(widget sit.Widget) Option<sit.Window> {
+    match widget.GetRoot() {
+        Some(root): root.AsWindow()
+        None: .None
+    }
+}
+
+fn setTransientFor(window sit.Window, parent Option<sit.Window>) void {
+    match parent {
+        Some(owner): { window.SetTransientFor(owner) }
+        None: {}
+    }
+}
+
+fn programInPath(name String) Option<String> {
+    const found = gio.FindProgramInPath(name)
+    if found == "" return .None
+    .Some(found)
+}
+
+fn boundedText(buffer sit.TextBuffer, start sit.TextIter, end sit.TextIter) String { sit.TextBufferRangeText(buffer, start, end, true) }
+
+fn storeFault() values.Fault { values.NewFault("GLib.FileError.FAILED", sinty.NoteStoreProblem()) }
+
+fn saveNote(store sinty.NoteStore, note sinty.Note, touch bool) Result<bool, values.Fault> {
+    if store.Save(note, touch) return .Ok(true)
+    .Err(storeFault())
+}
+
+fn createNote(store sinty.NoteStore, body String, folder String) Result<sinty.Note, values.Fault> {
+    match store.Create(body, folder) {
+        Some(made): .Ok(made)
+        None: .Err(storeFault())
+    }
+}
+
+fn noteList() cells.List<sinty.Note> { cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { left.Id() == right.Id() }) }
+
+fn notesOf(found col.Vec<sinty.Note>) cells.List<sinty.Note> {
+    const result = noteList()
+    for at in range(0, found.Len(), 1) { result.Add(col.At(found, at)) }
+    result
+}
+
+fn allNotes(store sinty.NoteStore) cells.List<sinty.Note> { notesOf(store.All()) }
+
+/// Turns the answer of a change of the store into the failure the store reported, if any.
+fn storeDone(done bool) Result<bool, values.Fault> {
+    if done || sinty.NoteStoreProblem() == "" return .Ok(done)
+    .Err(storeFault())
+}
+
+fn sameWidget(one sit.WidgetId, other sit.WidgetId) bool { one.Slot == other.Slot && one.Generation == other.Generation }
+
+fn textsOf(found col.Vec<String>) cells.List<String> {
+    const all = cells.Texts()
+    for i in range(0, found.Len(), 1) { all.Add(strings.Copy(col.At(found, i))) }
+    all
+}
+
+/// Reads the size of a picture file; it stays as it was when the file is not a picture.
+fn pictureFileSize(path String, &width i32, &height i32) void {
+    const picture = drawing.OpenPicture(path) else fault {
+        discard fault
+        return
+    }
+    width = picture.Width()
+    height = picture.Height()
+}

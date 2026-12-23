@@ -1,0 +1,559 @@
+package notes
+
+import sinty.collections as col
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+enum SyncStatus {
+    Off
+    Idle
+    Syncing
+    Done
+    Failed
+    Attention
+}
+
+methods SyncStatus {
+    fn Value(self) i32 {
+        match self {
+            Off: 0
+            Idle: 1
+            Syncing: 2
+            Done: 3
+            Failed: 4
+            Attention: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SyncStatusOf(value i32) SyncStatus {
+    if value == 1 return SyncStatus.Idle
+    if value == 2 return SyncStatus.Syncing
+    if value == 3 return SyncStatus.Done
+    if value == 4 return SyncStatus.Failed
+    if value == 5 return SyncStatus.Attention
+    SyncStatus.Off
+}
+
+struct syncControllerData {
+    manager Option<sinty.AccountsManager>
+    running bool
+    again bool
+    applying bool
+    debounce u32
+    periodic u32
+    cancellable streams.Cancellable
+    presence cells.Map<String, cells.List<Presence>>
+    sharedPoll u32
+    store Option<sinty.NoteStore>
+    settings appcore.Settings
+    status SyncStatus
+    message String
+    lastSync i64
+    account Option<sinty.Account>
+    notebooks Notebooks
+    currentPage String
+    currentFolder String
+    me String
+    changedEvent cells.Signal<bool>
+    accountsChangedEvent cells.Signal<bool>
+    metaUpdatedEvent cells.Signal<bool>
+    presenceChangedEvent cells.Signal<bool>
+}
+
+struct SyncController implements cells.Handle<SyncController> {
+    cell cells.Cell<syncControllerData>
+
+    fn Clone(self) SyncController { SyncController { cell = self.cell.Clone() } }
+
+    fn Same(self, other SyncController) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Manager(self) Option<sinty.AccountsManager> { cells.Read(self.cell, fn(data syncControllerData) Option<sinty.AccountsManager> { data.manager }) }
+
+    fn SetManager(self, value Option<sinty.AccountsManager>) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.manager = value }) }
+
+    fn Running(self) bool { cells.Read(self.cell, fn(data syncControllerData) bool { data.running }) }
+
+    fn SetRunning(self, value bool) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.running = value }) }
+
+    fn Again(self) bool { cells.Read(self.cell, fn(data syncControllerData) bool { data.again }) }
+
+    fn SetAgain(self, value bool) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.again = value }) }
+
+    fn Applying(self) bool { cells.Read(self.cell, fn(data syncControllerData) bool { data.applying }) }
+
+    fn SetApplying(self, value bool) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.applying = value }) }
+
+    fn Debounce(self) u32 { cells.Read(self.cell, fn(data syncControllerData) u32 { data.debounce }) }
+
+    fn SetDebounce(self, value u32) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.debounce = value }) }
+
+    fn Periodic(self) u32 { cells.Read(self.cell, fn(data syncControllerData) u32 { data.periodic }) }
+
+    fn SetPeriodic(self, value u32) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.periodic = value }) }
+
+    fn Cancellable(self) streams.Cancellable { cells.Read(self.cell, fn(data syncControllerData) streams.Cancellable { data.cancellable.Clone() }) }
+
+    fn SetCancellable(self, value streams.Cancellable) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.cancellable = value.Clone() }) }
+
+    fn Presence(self) cells.Map<String, cells.List<Presence>> { cells.Read(self.cell, fn(data syncControllerData) cells.Map<String, cells.List<Presence>> { data.presence.Clone() }) }
+
+    fn SetPresence(self, value cells.Map<String, cells.List<Presence>>) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.presence = value.Clone() }) }
+
+    fn SharedPoll(self) u32 { cells.Read(self.cell, fn(data syncControllerData) u32 { data.sharedPoll }) }
+
+    fn SetSharedPoll(self, value u32) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.sharedPoll = value }) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data syncControllerData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data syncControllerData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Status(self) SyncStatus { cells.Read(self.cell, fn(data syncControllerData) SyncStatus { data.status }) }
+
+    fn SetStatus(self, value SyncStatus) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.status = value }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data syncControllerData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn LastSync(self) i64 { cells.Read(self.cell, fn(data syncControllerData) i64 { data.lastSync }) }
+
+    fn SetLastSync(self, value i64) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.lastSync = value }) }
+
+    fn Account(self) Option<sinty.Account> { cells.Read(self.cell, fn(data syncControllerData) Option<sinty.Account> { data.account.Clone() }) }
+
+    fn SetAccount(self, value Option<sinty.Account>) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.account = value.Clone() }) }
+
+    fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data syncControllerData) Notebooks { data.notebooks.Clone() }) }
+
+    fn SetNotebooks(self, value Notebooks) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.notebooks = value.Clone() }) }
+
+    fn CurrentPage(self) String { cells.Read(self.cell, fn(data syncControllerData) String { strings.Copy(data.currentPage) }) }
+
+    fn SetCurrentPage(self, value String) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.currentPage = strings.Copy(value) }) }
+
+    fn CurrentFolder(self) String { cells.Read(self.cell, fn(data syncControllerData) String { strings.Copy(data.currentFolder) }) }
+
+    fn SetCurrentFolder(self, value String) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.currentFolder = strings.Copy(value) }) }
+
+    fn Me(self) String { cells.Read(self.cell, fn(data syncControllerData) String { strings.Copy(data.me) }) }
+
+    fn SetMe(self, value String) void { self.cell.Edit(fn(&data syncControllerData) void capture(value) { data.me = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnAccountsChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.accountsChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitAccountsChanged(self) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.accountsChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetAccountsChanged(self, id u64) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.accountsChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnMetaUpdated(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.metaUpdatedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitMetaUpdated(self) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.metaUpdatedEvent.Clone() }).Emit(true) }
+
+    fn ForgetMetaUpdated(self, id u64) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.metaUpdatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPresenceChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.presenceChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPresenceChanged(self) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.presenceChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPresenceChanged(self, id u64) void { cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.presenceChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.accountsChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.metaUpdatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data syncControllerData) cells.Signal<bool> { data.presenceChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Start(self) void {
+        self.SetManager(.Some(sinty.AccountsManagerDefault()))
+        const manager = sinty.AccountsManagerDefault()
+        discard fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(manager) {
+            manager.Load(fn() void capture($answer) { answer.Give(true) })
+        })
+        const owner = self.Clone()
+        discard values.Must(self.Manager()).OnAccountAdded(fn(valueValue sinty.Account) void capture($owner) {
+            owner.OnAccounts()
+        })
+        const owner2 = self.Clone()
+        discard values.Must(self.Manager()).OnAccountRemoved(fn(valueValue sinty.Account) void capture($owner2) {
+            owner2.OnAccounts()
+        })
+        const owner3 = self.Clone()
+        discard values.Must(self.Manager()).OnAccountChanged(fn(valueValue sinty.Account) void capture($owner3) {
+            owner3.OnAccounts()
+        })
+        if !self.Settings().IsNull() {
+            const owner4 = self.Clone()
+            discard self.Settings().OnChanged("sync-account", fn(key String) void capture($owner4) {
+                owner4.OnAccounts()
+            })
+        }
+        const owner5 = self.Clone()
+        discard self.Store().ConnectChanged(fn() void capture($owner5) {
+            if owner5.Account().IsNone() && owner5.SharedNotebooks().Size() == 0 return
+            if owner5.Applying() {
+                owner5.SetAgain(true)
+                return
+            }
+            if owner5.Settings().IsNull() || owner5.Settings().GetBoolean("sync-on-edit") { owner5.Schedule(3000) }
+        })
+        if !self.Settings().IsNull() {
+            const owner4 = self.Clone()
+            discard self.Settings().OnChanged("sync-interval", fn(value1 String) void capture($owner4) { discard owner4.RestartPeriodic() })
+        }
+        self.RestartPeriodic()
+        self.OnAccounts()
+    }
+
+    fn RestartPeriodic(self) void {
+        if self.Periodic() != 0 {
+            discard sit.RemoveSource(self.Periodic())
+        }
+        const minutes = self.Settings().GetInt("sync-interval") if !self.Settings().IsNull() else 5
+        const owner = self.Clone()
+        self.SetPeriodic(sit.AddTimeoutSeconds(0, values.MulU32(values.UintOfI32(numeric.MaxInt(1, minutes)), 60), fn() bool capture($owner) {
+            if !owner.Account().IsNone() {
+                owner.SyncNow()
+            }
+            return true
+        }))
+    }
+
+    fn Accounts(self) cells.List<sinty.Account> {
+        const list = cells.NewList<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() }, fn(left sinty.Account, right sinty.Account) bool { false })
+        if self.Manager().IsNone() return list
+        const found = values.Must(self.Manager()).GetAccounts()
+        const each = cells.NewList<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() }, fn(left sinty.Account, right sinty.Account) bool { false })
+        for at in range(0, found.Len(), 1) {
+            each.Add(col.At(found, at))
+        }
+        for a in each.Items() {
+            if SyncControllerEligible(a) {
+                list.Add(a)
+            }
+        }
+        return list
+    }
+
+    fn ChosenId(self) String {
+        return self.Settings().GetString("sync-account") if !self.Settings().IsNull() else ""
+    }
+
+    fn Choose(self, id String) void {
+        if !self.Settings().IsNull() {
+            discard self.Settings().SetString("sync-account", id)
+        }
+    }
+
+    fn OnAccounts(self) void {
+        self.EmitAccountsChanged()
+        const id = self.ChosenId()
+        var found Option<sinty.Account> = .None
+        if id != "" && !self.Manager().IsNone() {
+            const a = values.Must(self.Manager()).GetAccount(id)
+            if !a.IsNone() && SyncControllerEligible(values.Must(a)) {
+                found = a.Clone()
+            }
+        }
+        if !found.Same(self.Account()) {
+            self.SetAccount(found.Clone())
+            if !self.Cancellable().IsNull() {
+                self.Cancellable().Cancel()
+            }
+            self.SetLastSync(0)
+        }
+        if self.Account().IsNone() {
+            self.UpdateStatus(SyncStatus.Off, "")
+            return
+        }
+        if values.Must(self.Account()).Attention() != "" {
+            self.UpdateStatus(SyncStatus.Attention, i18n.TrIn("singularity-notes", "Sign in again in Settings to keep syncing"))
+            return
+        }
+        if self.Status() == SyncStatus.Off {
+            self.UpdateStatus(SyncStatus.Idle, "")
+        }
+        self.Schedule(500)
+    }
+
+    fn UpdateStatus(self, s SyncStatus, msg String) void {
+        self.SetStatus(s)
+        self.SetMessage(strings.Copy(msg))
+        self.EmitChanged()
+    }
+
+    fn Schedule(self, ms u32) void {
+        if self.Debounce() != 0 {
+            discard sit.RemoveSource(self.Debounce())
+        }
+        const owner = self.Clone()
+        self.SetDebounce(sit.AddTimeout(0, ms, fn() bool capture($owner) {
+            owner.SetDebounce(0)
+            owner.SyncNow()
+            return false
+        }))
+    }
+
+    fn Request(self) void {
+        if self.Account().IsNone() && self.SharedNotebooks().Size() == 0 || self.Applying() return
+        if self.Settings().IsNull() || self.Settings().GetBoolean("sync-on-edit") {
+            self.Schedule(3000)
+        }
+    }
+
+    fn RemoteFor(self, a sinty.Account) NotesRemote {
+        if a.HasCapability(sinty.AccountsCapability.Notes) && !a.GetEndpoint("notes").IsNone() return NewNextcloudNotesRemote(a).base.Clone()
+        return NewWebDavNotesRemote(a, WebDavNotesRemoteFolder()).base.Clone()
+    }
+
+    fn SharedNotebooks(self) cells.List<FolderInfo> {
+        const list = cells.Handles<FolderInfo>()
+        if self.Notebooks().IsNull() || self.Manager().IsNone() return list
+        for info in self.Notebooks().Shared().Items() {
+            const acc = values.Must(self.Manager()).GetAccount(info.ShareAccount())
+            if !acc.IsNone() && values.Must(acc).HasCapability(sinty.AccountsCapability.Files) && !values.Must(acc).GetEndpoint("webdav").IsNone() {
+                list.Add(info.Clone())
+            }
+        }
+        return list
+    }
+
+    fn WatchShared(self) void {
+        if self.SharedPoll() != 0 return
+        const owner = self.Clone()
+        self.SetSharedPoll(sit.AddTimeoutSeconds(0, 30, fn() bool capture($owner) {
+            if owner.SharedNotebooks().Size() > 0 && !owner.Running() {
+                owner.SyncNow()
+            }
+            return true
+        }))
+    }
+
+    fn SyncNow(self) void {
+        const shared = self.SharedNotebooks()
+        if self.Account().IsNone() && shared.Size() == 0 return
+        if self.Running() {
+            self.SetAgain(true)
+            return
+        }
+        self.SetRunning(true)
+        self.SetCancellable(streams.NewCancellable())
+        self.UpdateStatus(SyncStatus.Syncing, "")
+        self.SetApplying(true)
+        const owner = self.Clone()
+        const shared2 = shared.Clone()
+        fibers.Start(fn() void capture($owner, $shared2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const outcome = owner.RunAll(owner.Account(), shared2, owner.Cancellable())
+                owner.SetApplying(false)
+                owner.SetRunning(false)
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const report = got.Clone()
+                owner.SetLastSync(values.RealMicros() / 1000000)
+                if report.Conflicts() > 0 {
+                    owner.UpdateStatus(SyncStatus.Done, i18n.Fill1(i18n.TrNIn("singularity-notes", "%d note changed on both sides; your version was kept as a copy", "%d notes changed on both sides; your versions were kept as copies", report.Conflicts()), format.I32(report.Conflicts())))
+                } else {
+                    owner.UpdateStatus(SyncStatus.Done, "")
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("GLib.IOError.CANCELLED") {
+                        const e = raised.Clone()
+                        owner.UpdateStatus(SyncStatus.Idle if !owner.Account().IsNone() else SyncStatus.Off, "")
+                    } else {
+                        if raised.Matches("Singularity.Accounts.AccountsError.NEEDS_REAUTH") {
+                            const e = raised.Clone()
+                            owner.UpdateStatus(SyncStatus.Attention, i18n.TrIn("singularity-notes", "Sign in again in Settings to keep syncing"))
+                        } else {
+                            const e = raised.Clone()
+                            values.Warn("notes sync failed: " + e.Message)
+                            owner.UpdateStatus(SyncStatus.Failed, e.Message)
+                        }
+                    }
+                }
+                None: {}
+            }
+            if owner.Again() {
+                owner.SetAgain(false)
+                owner.Schedule(1000)
+            }
+        })
+    }
+
+    fn RunAll(self, mainValue Option<sinty.Account>, shared cells.List<FolderInfo>, cancellable streams.Cancellable) Result<SyncReport, values.Fault> {
+        const total = NewSyncReport()
+        var excluded = cells.Texts()
+        for info in shared.Items() {
+            excluded.Add(info.Path())
+        }
+        if !mainValue.IsNone() {
+            const engine = NewSyncEngine(self.Store(), self.RemoteFor(values.Must(mainValue)), SyncEngineStatePathFor(self.Store(), values.Must(mainValue).Id()))
+            engine.SetExcludePrefixes(excluded.Copy())
+            const got = engine.Sync(cancellable) else fault { return .Err(fault) }
+            const report = got.Clone()
+            values.Say("notes sync " + values.Must(mainValue).Id() + ": " + report.Describe())
+            if engine.MetaChanged() {
+                self.EmitMetaUpdated()
+            }
+            total.SetConflicts(total.Conflicts() + report.Conflicts())
+        }
+        for info2 in shared.Items() {
+            const acc = values.Must(self.Manager()).GetAccount(info2.ShareAccount())
+            if acc.IsNone() continue
+            const key = values.Must(acc).Id() + "-share-" + cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha1, info2.SharePath()), 0, 12)
+            const sharedRemote = NewWebDavNotesRemote(values.Must(acc), info2.SharePath())
+            const engine = NewSyncEngine(self.Store(), sharedRemote.base, SyncEngineStatePathFor(self.Store(), key))
+            engine.SetIncludePrefix(info2.Path())
+            engine.SetSyncNotebooks(false)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = engine.Sync(cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const report = got.Clone()
+                values.Say("notes shared sync " + info2.Path() + ": " + report.Describe())
+                total.SetConflicts(total.Conflicts() + report.Conflicts())
+                const who = self.Me() if self.Me() != "" else HistoryAuthorName()
+                const here = SyncEngineUnder(self.CurrentFolder(), info2.Path())
+                const done = sharedRemote.PutPresence(who, self.CurrentPage() if here else "", cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const others = cells.Handles<Presence>()
+                const now = values.RealMicros() / 1000000
+                const got2 = sharedRemote.ListPresence(cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                for p in got2.Items() {
+                    if p.Name() == who || now - p.Time() > 150 continue
+                    others.Add(p.Clone())
+                }
+                self.Presence().Set(info2.Path(), others.Clone())
+                self.EmitPresenceChanged()
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("GLib.IOError.CANCELLED") {
+                        const e = raised.Clone()
+                        return .Err(e.Clone())
+                    } else {
+                        const e = raised.Clone()
+                        values.Warn("notes shared sync " + info2.Path() + " failed: " + e.Message)
+                        if mainValue.IsNone() {
+                            return .Err(e.Clone())
+                        }
+                    }
+                }
+                None: {}
+            }
+        }
+        return .Ok(total)
+    }
+
+    fn Stop(self) void {
+        if self.Debounce() != 0 {
+            discard sit.RemoveSource(self.Debounce())
+        }
+        if self.Periodic() != 0 {
+            discard sit.RemoveSource(self.Periodic())
+        }
+        if self.SharedPoll() != 0 {
+            discard sit.RemoveSource(self.SharedPoll())
+        }
+        self.SetDebounce(0)
+        self.SetPeriodic(0)
+        self.SetSharedPoll(0)
+        if !self.Cancellable().IsNull() {
+            self.Cancellable().Cancel()
+        }
+    }
+}
+
+fn NoSyncController() SyncController { SyncController { cell = cells.NullCell<syncControllerData>() } }
+
+fn syncControllerFields() syncControllerData {
+
+    syncControllerData {
+        manager = .None
+        running = false
+        again = false
+        applying = false
+        debounce = 0
+        periodic = 0
+        cancellable = streams.NoCancellable()
+        presence = cells.TextMap<cells.List<Presence>>(fn(value cells.List<Presence>) cells.List<Presence> { value.Clone() })
+        sharedPoll = 0
+        store = .None
+        settings = appcore.NoSettings()
+        status = SyncStatus.Off
+        message = ""
+        lastSync = 0
+        account = .None
+        notebooks = NoNotebooks()
+        currentPage = ""
+        currentFolder = ""
+        me = ""
+        changedEvent = cells.NewSignal<bool>()
+        accountsChangedEvent = cells.NewSignal<bool>()
+        metaUpdatedEvent = cells.NewSignal<bool>()
+        presenceChangedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshSyncController() SyncController {
+
+    SyncController { cell = cells.NewCell(syncControllerFields()) }
+}
+
+fn NewSyncController(store sinty.NoteStore, settings appcore.Settings) SyncController {
+    const made = freshSyncController()
+    made.SetStore(store)
+    made.SetSettings(settings.Clone())
+    made
+}
+
+fn SyncControllerEligible(a sinty.Account) bool {
+    if a.HasCapability(sinty.AccountsCapability.Notes) && !a.GetEndpoint("notes").IsNone() return true
+    return a.HasCapability(sinty.AccountsCapability.Files) && !a.GetEndpoint("webdav").IsNone()
+}
+
+fn SyncControllerMethodLabel(a sinty.Account) String {
+    if a.HasCapability(sinty.AccountsCapability.Notes) && !a.GetEndpoint("notes").IsNone() return i18n.TrIn("singularity-notes", "Nextcloud Notes")
+    return i18n.TrIn("singularity-notes", "Notes folder on WebDAV")
+}

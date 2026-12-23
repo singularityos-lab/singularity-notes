@@ -1,0 +1,1684 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.mathobjects
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct fileChosenData {
+    run fn(platform.File) void
+}
+
+struct FileChosen implements cells.Handle<FileChosen> {
+    cell cells.Cell<fileChosenData>
+
+    fn Clone(self) FileChosen { FileChosen { cell = self.cell.Clone() } }
+
+    fn Same(self, other FileChosen) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, f platform.File) void { self.cell.With(fn(data fileChosenData) void capture(f) { runFileChosen(data.run, f) }) }
+}
+
+fn NoFileChosen() FileChosen { FileChosen { cell = cells.NullCell<fileChosenData>() } }
+
+fn NewFileChosen($run fn(platform.File) void) FileChosen { FileChosen { cell = cells.NewCell<fileChosenData>(fileChosenData { run = run }) } }
+
+fn runFileChosen(call fn(platform.File) void, f platform.File) void { call(f) }
+
+struct pageViewData {
+    titleEntry Option<sit.Entry>
+    dateButton Option<sit.Button>
+    dateLabel Option<sit.Label>
+    presenceLabel Option<sit.Label>
+    modeStack Option<sit.Stack>
+    flowEditor RichEditor
+    flowScroll Option<sit.ScrolledWindow>
+    canvas CanvasView
+    findBar Option<sinty.FindReplaceBar>
+    findRevealer Option<sit.Revealer>
+    recordRevealer Option<sit.Revealer>
+    recordLabel Option<sit.Label>
+    header Option<sit.Box>
+    pageBox Option<sit.Box>
+    loading bool
+    emitSource u32
+    lastBody String
+    undoStack cells.List<String>
+    redoStack cells.List<String>
+    recorder Recorder
+    recordingInfo RecordingInfo
+    recordingLine i32
+    recordingEditor RichEditor
+    recordTick u32
+    liveSeen String
+    cursorSource u32
+    liveRemoteId u64
+    livePeersId u64
+    liveClosedId u64
+    lastQuery String
+    notesDir String
+    noteId String
+    activeEditor RichEditor
+    doc PageDoc
+    created i64
+    live CollabClient
+    cosmetic bool
+    editedEvent cells.Signal<String>
+    statusEvent cells.Signal<String>
+    navigateEvent cells.Signal<String>
+    activeChangedEvent cells.Signal<bool>
+    pageLinkRequestedEvent cells.Signal<RichEditor>
+    linkDialogRequestedEvent cells.Signal<RichEditor>
+    dateChangedEvent cells.Signal<i64>
+    liveEndedEvent cells.Signal<String>
+}
+
+struct PageView implements cells.Handle<PageView> {
+    native Option<sit.Box>
+    cell cells.Cell<pageViewData>
+
+    fn Clone(self) PageView { PageView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other PageView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn TitleEntry(self) sit.Entry { cells.Read(self.cell, fn(data pageViewData) sit.Entry { values.Must(data.titleEntry) }) }
+
+    fn SetTitleEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.titleEntry = .Some(value) }) }
+
+    fn DateButton(self) sit.Button { cells.Read(self.cell, fn(data pageViewData) sit.Button { values.Must(data.dateButton) }) }
+
+    fn SetDateButton(self, value sit.Button) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.dateButton = .Some(value) }) }
+
+    fn DateLabel(self) sit.Label { cells.Read(self.cell, fn(data pageViewData) sit.Label { values.Must(data.dateLabel) }) }
+
+    fn SetDateLabel(self, value sit.Label) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.dateLabel = .Some(value) }) }
+
+    fn PresenceLabel(self) sit.Label { cells.Read(self.cell, fn(data pageViewData) sit.Label { values.Must(data.presenceLabel) }) }
+
+    fn SetPresenceLabel(self, value sit.Label) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.presenceLabel = .Some(value) }) }
+
+    fn ModeStack(self) sit.Stack { cells.Read(self.cell, fn(data pageViewData) sit.Stack { values.Must(data.modeStack) }) }
+
+    fn SetModeStack(self, value sit.Stack) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.modeStack = .Some(value) }) }
+
+    fn FlowEditor(self) RichEditor { cells.Read(self.cell, fn(data pageViewData) RichEditor { data.flowEditor.Clone() }) }
+
+    fn SetFlowEditor(self, value RichEditor) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.flowEditor = value.Clone() }) }
+
+    fn FlowScroll(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data pageViewData) sit.ScrolledWindow { values.Must(data.flowScroll) }) }
+
+    fn SetFlowScroll(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.flowScroll = .Some(value) }) }
+
+    fn Canvas(self) CanvasView { cells.Read(self.cell, fn(data pageViewData) CanvasView { data.canvas.Clone() }) }
+
+    fn SetCanvas(self, value CanvasView) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.canvas = value.Clone() }) }
+
+    fn FindBar(self) sinty.FindReplaceBar { cells.Read(self.cell, fn(data pageViewData) sinty.FindReplaceBar { values.Must(data.findBar) }) }
+
+    fn SetFindBar(self, value sinty.FindReplaceBar) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.findBar = .Some(value) }) }
+
+    fn FindRevealer(self) sit.Revealer { cells.Read(self.cell, fn(data pageViewData) sit.Revealer { values.Must(data.findRevealer) }) }
+
+    fn SetFindRevealer(self, value sit.Revealer) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.findRevealer = .Some(value) }) }
+
+    fn RecordRevealer(self) sit.Revealer { cells.Read(self.cell, fn(data pageViewData) sit.Revealer { values.Must(data.recordRevealer) }) }
+
+    fn SetRecordRevealer(self, value sit.Revealer) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recordRevealer = .Some(value) }) }
+
+    fn RecordLabel(self) sit.Label { cells.Read(self.cell, fn(data pageViewData) sit.Label { values.Must(data.recordLabel) }) }
+
+    fn SetRecordLabel(self, value sit.Label) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recordLabel = .Some(value) }) }
+
+    fn Header(self) sit.Box { cells.Read(self.cell, fn(data pageViewData) sit.Box { values.Must(data.header) }) }
+
+    fn SetHeader(self, value sit.Box) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.header = .Some(value) }) }
+
+    fn PageBox(self) sit.Box { cells.Read(self.cell, fn(data pageViewData) sit.Box { values.Must(data.pageBox) }) }
+
+    fn SetPageBox(self, value sit.Box) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.pageBox = .Some(value) }) }
+
+    fn Loading(self) bool { cells.Read(self.cell, fn(data pageViewData) bool { data.loading }) }
+
+    fn SetLoading(self, value bool) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.loading = value }) }
+
+    fn EmitSource(self) u32 { cells.Read(self.cell, fn(data pageViewData) u32 { data.emitSource }) }
+
+    fn SetEmitSource(self, value u32) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.emitSource = value }) }
+
+    fn LastBody(self) String { cells.Read(self.cell, fn(data pageViewData) String { strings.Copy(data.lastBody) }) }
+
+    fn SetLastBody(self, value String) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.lastBody = strings.Copy(value) }) }
+
+    fn UndoStack(self) cells.List<String> { cells.Read(self.cell, fn(data pageViewData) cells.List<String> { data.undoStack.Clone() }) }
+
+    fn SetUndoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.undoStack = value.Clone() }) }
+
+    fn RedoStack(self) cells.List<String> { cells.Read(self.cell, fn(data pageViewData) cells.List<String> { data.redoStack.Clone() }) }
+
+    fn SetRedoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.redoStack = value.Clone() }) }
+
+    fn Recorder(self) Recorder { cells.Read(self.cell, fn(data pageViewData) Recorder { data.recorder.Clone() }) }
+
+    fn SetRecorder(self, value Recorder) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recorder = value.Clone() }) }
+
+    fn RecordingInfo(self) RecordingInfo { cells.Read(self.cell, fn(data pageViewData) RecordingInfo { data.recordingInfo.Clone() }) }
+
+    fn SetRecordingInfo(self, value RecordingInfo) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recordingInfo = value.Clone() }) }
+
+    fn RecordingLine(self) i32 { cells.Read(self.cell, fn(data pageViewData) i32 { data.recordingLine }) }
+
+    fn SetRecordingLine(self, value i32) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recordingLine = value }) }
+
+    fn RecordingEditor(self) RichEditor { cells.Read(self.cell, fn(data pageViewData) RichEditor { data.recordingEditor.Clone() }) }
+
+    fn SetRecordingEditor(self, value RichEditor) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recordingEditor = value.Clone() }) }
+
+    fn RecordTick(self) u32 { cells.Read(self.cell, fn(data pageViewData) u32 { data.recordTick }) }
+
+    fn SetRecordTick(self, value u32) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.recordTick = value }) }
+
+    fn LiveSeen(self) String { cells.Read(self.cell, fn(data pageViewData) String { strings.Copy(data.liveSeen) }) }
+
+    fn SetLiveSeen(self, value String) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.liveSeen = strings.Copy(value) }) }
+
+    fn CursorSource(self) u32 { cells.Read(self.cell, fn(data pageViewData) u32 { data.cursorSource }) }
+
+    fn SetCursorSource(self, value u32) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.cursorSource = value }) }
+
+    fn LiveRemoteId(self) u64 { cells.Read(self.cell, fn(data pageViewData) u64 { data.liveRemoteId }) }
+
+    fn SetLiveRemoteId(self, value u64) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.liveRemoteId = value }) }
+
+    fn LivePeersId(self) u64 { cells.Read(self.cell, fn(data pageViewData) u64 { data.livePeersId }) }
+
+    fn SetLivePeersId(self, value u64) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.livePeersId = value }) }
+
+    fn LiveClosedId(self) u64 { cells.Read(self.cell, fn(data pageViewData) u64 { data.liveClosedId }) }
+
+    fn SetLiveClosedId(self, value u64) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.liveClosedId = value }) }
+
+    fn LastQuery(self) String { cells.Read(self.cell, fn(data pageViewData) String { strings.Copy(data.lastQuery) }) }
+
+    fn SetLastQuery(self, value String) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.lastQuery = strings.Copy(value) }) }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data pageViewData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn NoteId(self) String { cells.Read(self.cell, fn(data pageViewData) String { strings.Copy(data.noteId) }) }
+
+    fn SetNoteId(self, value String) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.noteId = strings.Copy(value) }) }
+
+    fn ActiveEditor(self) RichEditor { cells.Read(self.cell, fn(data pageViewData) RichEditor { data.activeEditor.Clone() }) }
+
+    fn SetActiveEditor(self, value RichEditor) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.activeEditor = value.Clone() }) }
+
+    fn Doc(self) PageDoc { cells.Read(self.cell, fn(data pageViewData) PageDoc { data.doc.Clone() }) }
+
+    fn SetDoc(self, value PageDoc) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data pageViewData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.created = value }) }
+
+    fn Live(self) CollabClient { cells.Read(self.cell, fn(data pageViewData) CollabClient { data.live.Clone() }) }
+
+    fn SetLive(self, value CollabClient) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.live = value.Clone() }) }
+
+    fn Cosmetic(self) bool { cells.Read(self.cell, fn(data pageViewData) bool { data.cosmetic }) }
+
+    fn SetCosmetic(self, value bool) void { self.cell.Edit(fn(&data pageViewData) void capture(value) { data.cosmetic = value }) }
+
+    fn OnEdited(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.editedEvent.Clone() }).Connect($handler) }
+
+    fn EmitEdited(self, body String) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.editedEvent.Clone() }).Emit(body) }
+
+    fn ForgetEdited(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.editedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, message String) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(message) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn OnNavigate(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.navigateEvent.Clone() }).Connect($handler) }
+
+    fn EmitNavigate(self, uri String) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.navigateEvent.Clone() }).Emit(uri) }
+
+    fn ForgetNavigate(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.navigateEvent.Clone() }).Disconnect(id) }
+
+    fn OnActiveChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<bool> { data.activeChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitActiveChanged(self) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<bool> { data.activeChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetActiveChanged(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<bool> { data.activeChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPageLinkRequested(self, $handler fn(RichEditor) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.pageLinkRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitPageLinkRequested(self, editor RichEditor) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.pageLinkRequestedEvent.Clone() }).Emit(editor) }
+
+    fn ForgetPageLinkRequested(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.pageLinkRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkDialogRequested(self, $handler fn(RichEditor) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.linkDialogRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitLinkDialogRequested(self, editor RichEditor) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.linkDialogRequestedEvent.Clone() }).Emit(editor) }
+
+    fn ForgetLinkDialogRequested(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.linkDialogRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDateChanged(self, $handler fn(i64) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<i64> { data.dateChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitDateChanged(self, created i64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<i64> { data.dateChangedEvent.Clone() }).Emit(created) }
+
+    fn ForgetDateChanged(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<i64> { data.dateChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLiveEnded(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.liveEndedEvent.Clone() }).Connect($handler) }
+
+    fn EmitLiveEnded(self, reason String) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.liveEndedEvent.Clone() }).Emit(reason) }
+
+    fn ForgetLiveEnded(self, id u64) void { cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.liveEndedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.editedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.navigateEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<bool> { data.activeChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.pageLinkRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<RichEditor> { data.linkDialogRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<i64> { data.dateChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data pageViewData) cells.Signal<String> { data.liveEndedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn IsCanvas(self) bool {
+        return self.Doc().Meta().IsCanvas()
+    }
+
+    fn Pending(self) bool {
+        return self.EmitSource() != 0
+    }
+
+    fn CanUndo(self) bool {
+        return self.UndoStack().Size() > 0 || self.Pending()
+    }
+
+    fn CanRedo(self) bool {
+        return self.RedoStack().Size() > 0
+    }
+
+    fn Background(self) String {
+        return self.Doc().Meta().Background()
+    }
+
+    fn Rule(self) String {
+        return self.Doc().Meta().Rule()
+    }
+
+    fn Recording(self) bool {
+        return !self.Recorder().IsNull() && self.Recorder().Running()
+    }
+
+    fn FocusInside(self) bool {
+        const root = windowOf(self.base())
+        if root.IsNone() return false
+        var f = values.Must(root).GetFocus()
+        while !f.IsNone() {
+            if f.Same(self) return true
+            f = values.Must(f).GetParent()
+        }
+        return false
+    }
+
+    fn NewEditor(self, margin i32) RichEditor {
+        const ed = NewRichEditor(margin)
+        self.WireEditor(ed)
+        return ed
+    }
+
+    fn WireEditor(self, ed RichEditor) void {
+        ed.SetNotesDir(self.NotesDir())
+        ed.SetNoteId(self.NoteId())
+        const owner = self.Clone()
+        const ed2 = ed.Clone()
+        discard ed.OnChanged(fn() void capture($owner, $ed2) {
+            if owner.Loading() return
+            if !owner.Recorder().IsNull() && owner.Recorder().Running() && !owner.RecordingInfo().IsNull() {
+                const t = ed2.LineText(ed2.CurrentLine())
+                if t != "" {
+                    owner.RecordingInfo().Mark(owner.Recorder().Elapsed(), t)
+                }
+            }
+            owner.ScheduleEmit()
+        })
+        const owner2 = self.Clone()
+        discard ed.OnStatus(fn(m String) void capture($owner2) {
+            owner2.EmitStatus(m)
+        })
+        const owner3 = self.Clone()
+        discard ed.OnNavigate(fn(u String) void capture($owner3) {
+            owner3.EmitNavigate(u)
+        })
+        const owner4 = self.Clone()
+        const ed3 = ed.Clone()
+        discard ed.OnActivated(fn() void capture($owner4, $ed3) {
+            if !owner4.ActiveEditor().Same(ed3) {
+                owner4.SetActiveEditor(ed3.Clone())
+                owner4.EmitActiveChanged()
+            }
+        })
+        const owner5 = self.Clone()
+        const ed4 = ed.Clone()
+        discard ed.OnCursorMoved(fn() void capture($owner5, $ed4) {
+            if owner5.ActiveEditor().Same(ed4) {
+                owner5.EmitActiveChanged()
+            }
+            if !owner5.Live().IsNull() {
+                owner5.ScheduleCursor()
+            }
+        })
+        const owner6 = self.Clone()
+        const ed5 = ed.Clone()
+        discard ed.OnPageLinkRequested(fn() void capture($owner6, $ed5) {
+            owner6.EmitPageLinkRequested(ed5)
+        })
+        const owner7 = self.Clone()
+        const ed6 = ed.Clone()
+        discard ed.OnLinkDialogRequested(fn() void capture($owner7, $ed6) {
+            owner7.EmitLinkDialogRequested(ed6)
+        })
+        const owner8 = self.Clone()
+        const ed7 = ed.Clone()
+        discard ed.OnTaskRequested(fn() void capture($owner8, $ed7) {
+            owner8.SetActiveEditor(ed7.Clone())
+            owner8.AddTask()
+        })
+        const owner9 = self.Clone()
+        const ed8 = ed.Clone()
+        discard ed.OnTranslateRequested(fn() void capture($owner9, $ed8) {
+            owner9.SetActiveEditor(ed8.Clone())
+            owner9.Translate()
+        })
+        const owner10 = self.Clone()
+        const ed9 = ed.Clone()
+        discard ed.OnPlayHereRequested(fn() void capture($owner10, $ed9) {
+            owner10.SetActiveEditor(ed9.Clone())
+            owner10.PlayFromCurrentLine()
+        })
+        const owner11 = self.Clone()
+        const ed10 = ed.Clone()
+        discard ed.OnPrintoutRequested(fn(path String, line i32) void capture($owner11, $ed10) {
+            owner11.InsertPrintout(ed10, path, line)
+        })
+        const owner12 = self.Clone()
+        const ed11 = ed.Clone()
+        discard ed.OnAttachRequested(fn(file platform.File, line i32) void capture($owner12, $ed11) {
+            owner12.AttachPdf(ed11, file, line, true)
+        })
+    }
+
+    fn Editors(self) cells.List<RichEditor> {
+        if self.Doc().Meta().IsCanvas() return self.Canvas().Editors()
+        const l = cells.Handles<RichEditor>()
+        l.Add(self.FlowEditor())
+        return l
+    }
+
+    fn Load(self, id String, body String, createdTime i64) void {
+        const same = id == self.NoteId()
+        self.SetNoteId(strings.Copy(id))
+        self.SetCreated(createdTime)
+        if !same {
+            self.UndoStack().Clear()
+            self.RedoStack().Clear()
+            self.StopRecording()
+            self.CloseFind()
+        }
+        self.LoadBody(body)
+        self.SetLastBody(self.Serialize())
+    }
+
+    fn LoadBody(self, body String) void {
+        self.SetLoading(true)
+        if self.EmitSource() != 0 {
+            discard sit.RemoveSource(self.EmitSource())
+            self.SetEmitSource(0)
+        }
+        self.SetDoc(PageDocParse(body))
+        self.TitleEntry().SetText(self.Doc().Title())
+        self.UpdateDateLabel()
+        self.FlowEditor().SetNotesDir(self.NotesDir())
+        self.FlowEditor().SetNoteId(self.NoteId())
+        self.Canvas().SetNotesDir(self.NotesDir())
+        self.Canvas().SetNoteId(self.NoteId())
+        if self.Doc().Meta().IsCanvas() {
+            if !self.Header().GetParent().IsNone() {
+                values.Must(values.Must(self.Header().GetParent()).AsBox()).Remove(self.Header())
+            }
+            self.Canvas().base().Prepend(self.Header())
+            self.Canvas().Load(self.Doc())
+            self.ModeStack().SetVisibleChildName("canvas")
+            const eds = self.Canvas().Editors()
+            self.SetActiveEditor(eds.At(0) if eds.Size() > 0 else NoRichEditor())
+        } else {
+            if !self.Header().GetParent().Same(self.PageBox()) {
+                if !self.Header().GetParent().IsNone() {
+                    values.Must(values.Must(self.Header().GetParent()).AsBox()).Remove(self.Header())
+                }
+                self.PageBox().Prepend(self.Header())
+            }
+            self.FlowEditor().Load(self.Doc().Body())
+            self.FlowEditor().SetTrailingNewline(false)
+            self.ModeStack().SetVisibleChildName("flow")
+            self.SetActiveEditor(self.FlowEditor())
+        }
+        self.ApplyBackground()
+        self.SetLoading(false)
+        self.EmitActiveChanged()
+    }
+
+    fn ApplyBackground(self) void {
+        for c in cells.TextsOf(["yellow", "green", "blue", "pink", "purple", "grey", "orange"]).Items() {
+            self.base().RemoveCssClass("notes-bg-" + c)
+        }
+        if self.Doc().Meta().Background() != "" {
+            self.base().AddCssClass("notes-bg-" + self.Doc().Meta().Background())
+        }
+        self.FlowEditor().View().SetRule(self.Doc().Meta().Rule())
+        self.FlowEditor().View().base().QueueDraw()
+        self.Canvas().SetRule(self.Doc().Meta().Rule())
+        self.Canvas().base().QueueDraw()
+    }
+
+    fn UpdateDateLabel(self) void {
+        if self.Created() <= 0 {
+            self.DateLabel().SetLabel("")
+            return
+        }
+        const t = platform.DateTimeFromUnixLocal(self.Created())
+        self.DateLabel().SetLabel(t.Format(i18n.TrIn("singularity-notes", "%A, %e %B %Y   %H:%M")))
+    }
+
+    fn Serialize(self) String {
+        self.Doc().SetTitle(cells.Strip(self.TitleEntry().GetText()))
+        if self.Doc().Meta().IsCanvas() {
+            self.Canvas().Fill(self.Doc())
+        } else {
+            self.Doc().SetBody(self.FlowEditor().Serialize())
+        }
+        self.Doc().SetTrailingNewline(false)
+        return self.Doc().Serialize()
+    }
+
+    fn ScheduleEmit(self) void {
+        self.SetCosmetic(false)
+        if self.EmitSource() != 0 {
+            discard sit.RemoveSource(self.EmitSource())
+        }
+        const owner = self.Clone()
+        self.SetEmitSource(sit.AddTimeout(0, 120 if !self.Live().IsNull() else 500, fn() bool capture($owner) {
+            owner.SetEmitSource(0)
+            owner.Flush()
+            return false
+        }))
+    }
+
+    fn Flush(self) void {
+        if self.EmitSource() != 0 {
+            discard sit.RemoveSource(self.EmitSource())
+            self.SetEmitSource(0)
+        }
+        if self.NoteId() == "" || self.Loading() return
+        for ed in self.Editors().Items() {
+            for o in ed.AllObjects().Items() {
+                if o.IsInkObject() {
+                    o.AsInkObject().Commit()
+                }
+            }
+        }
+        const body = self.Serialize()
+        if body == self.LastBody() return
+        self.UndoStack().Add(self.LastBody())
+        if self.UndoStack().Size() > 200 {
+            discard self.UndoStack().RemoveAt(0)
+        }
+        self.RedoStack().Clear()
+        self.SetLastBody(strings.Copy(body))
+        self.EmitEdited(body)
+        self.SetCosmetic(false)
+        if !self.Live().IsNull() && self.Live().Connected() {
+            self.Live().LocalChange(body)
+            self.SetLiveSeen(self.Live().Text())
+        }
+    }
+
+    fn AttachLive(self, client CollabClient) void {
+        self.DetachLive()
+        self.SetLive(client.Clone())
+        const owner = self.Clone()
+        self.SetLiveRemoteId(client.OnRemoteText(fn(text String, op TextOperation) void capture($owner) {
+            owner.ApplyRemote(op)
+        }))
+        const owner2 = self.Clone()
+        self.SetLivePeersId(client.OnPeersChanged(fn() void capture($owner2) {
+            owner2.UpdateLivePeers()
+        }))
+        const owner3 = self.Clone()
+        self.SetLiveClosedId(client.OnClosed(fn(reason String) void capture($owner3) {
+            owner3.DetachLive()
+            owner3.EmitLiveEnded(reason)
+        }))
+        if client.Connected() {
+            const current = self.Serialize()
+            if current != client.Text() {
+                self.Reload(client.Text())
+                const normalized = self.Serialize()
+                self.SetLastBody(strings.Copy(normalized))
+                if normalized != client.Text() {
+                    client.LocalChange(normalized)
+                }
+            }
+            self.SetLiveSeen(client.Text())
+            self.UpdateLivePeers()
+            self.ScheduleCursor()
+        }
+    }
+
+    fn DetachLive(self) void {
+        if self.Live().IsNull() return
+        const c = self.Live()
+        self.SetLive(NoCollabClient())
+        if self.LiveRemoteId() != 0 {
+            c.DisconnectHandler(self.LiveRemoteId())
+        }
+        if self.LivePeersId() != 0 {
+            c.DisconnectHandler(self.LivePeersId())
+        }
+        if self.LiveClosedId() != 0 {
+            c.DisconnectHandler(self.LiveClosedId())
+        }
+        self.SetLiveClosedId(0)
+        self.SetLivePeersId(self.LiveClosedId())
+        self.SetLiveRemoteId(self.LivePeersId())
+        if self.CursorSource() != 0 {
+            discard sit.RemoveSource(self.CursorSource())
+            self.SetCursorSource(0)
+        }
+        for ed in self.Editors().Items() {
+            ed.SetCarets(cells.Handles<RemoteCaret>())
+        }
+        self.PresenceLabel().SetVisible(false)
+    }
+
+    fn ScheduleCursor(self) void {
+        if self.CursorSource() != 0 return
+        const owner = self.Clone()
+        self.SetCursorSource(sit.AddTimeout(0, 80, fn() bool capture($owner) {
+            owner.SetCursorSource(0)
+            if owner.Live().IsNull() || owner.ActiveEditor().IsNull() return false
+            const index = owner.Editors().IndexOf(owner.ActiveEditor())
+            owner.Live().SendCursor(numeric.MaxInt(0, index), owner.ActiveEditor().CurrentLine(), owner.ActiveEditor().CurrentColumn())
+            return false
+        }))
+    }
+
+    fn UpdateLivePeers(self) void {
+        if self.Live().IsNull() return
+        const eds = self.Editors()
+        const per = cells.IntMap<cells.List<RemoteCaret>>(fn(value cells.List<RemoteCaret>) cells.List<RemoteCaret> { value.Clone() })
+        var names = cells.Texts()
+        for p in self.Live().Peers().Values().Items() {
+            names.Add(p.Name())
+            if p.Line() < 0 continue
+            const c = NewRemoteCaret()
+            c.SetName(p.Name())
+            c.SetColor(p.Color())
+            c.SetLine(p.Line())
+            c.SetColumn(p.Column())
+            if !per.Has(p.Editor()) {
+                per.Set(p.Editor(), cells.Handles<RemoteCaret>())
+            }
+            values.ValueOr<cells.List<RemoteCaret>>(per.Get(p.Editor()), cells.NullList<RemoteCaret>()).Add(c.Clone())
+        }
+        for i in range(0, eds.Size(), 1) {
+            eds.At(i).SetCarets(values.ValueOr<cells.List<RemoteCaret>>(per.Get(i), cells.NullList<RemoteCaret>()) if per.Has(i) else cells.Handles<RemoteCaret>())
+        }
+        if names.Size() == 0 {
+            self.PresenceLabel().SetLabel(i18n.TrIn("singularity-notes", "Live session: waiting for others to join"))
+        } else {
+            self.PresenceLabel().SetLabel(i18n.Fill1(i18n.TrIn("singularity-notes", "Editing live with %s"), cells.Join(", ", names)))
+        }
+        self.PresenceLabel().SetVisible(true)
+    }
+
+    fn ApplyRemote(self, op TextOperation) void {
+        if self.Live().IsNull() return
+        if self.EmitSource() != 0 {
+            discard sit.RemoveSource(self.EmitSource())
+            self.SetEmitSource(0)
+        }
+        var target = self.Live().Text()
+        const mine = self.Serialize()
+        if mine != self.LiveSeen() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const local = TextOperationDiff(self.LiveSeen(), mine)
+                var local2 = NoTextOperation()
+                var remote2 = NoTextOperation()
+                const done = TextOperationTransform(local, op, &local2, &remote2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const got = local2.Apply(self.Live().Text()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                target = strings.Copy(got)
+                break
+            }
+            match failure {
+                Some(e): {
+                    target = self.Live().Text()
+                }
+                None: {}
+            }
+        }
+        const ed = self.ActiveEditor()
+        const index = self.Editors().IndexOf(ed) if !ed.IsNull() else 0
+        const line = ed.CurrentLine() if !ed.IsNull() else 0
+        const column = ed.CurrentColumn() if !ed.IsNull() else 0
+        const lineText = ed.LineText(line) if !ed.IsNull() else ""
+        const focused = !ed.IsNull() && ed.View().base().HasFocus()
+        self.LoadBody(target)
+        const normalized = self.Serialize()
+        self.SetLastBody(strings.Copy(normalized))
+        if normalized != self.Live().Text() {
+            self.Live().LocalChange(normalized)
+        }
+        self.SetLiveSeen(self.Live().Text())
+        const eds = self.Editors()
+        if index >= 0 && index < eds.Size() {
+            const ne = eds.At(index)
+            self.SetActiveEditor(ne.Clone())
+            var best = line
+            if lineText != "" && ne.LineText(line) != lineText {
+                for d in range(1, 400, 1) {
+                    if line - d >= 0 && ne.LineText(line - d) == lineText {
+                        best = line - d
+                        break
+                    }
+                    if line + d < ne.LineCount() && ne.LineText(line + d) == lineText {
+                        best = line + d
+                        break
+                    }
+                    if line - d < 0 && line + d >= ne.LineCount() break
+                }
+            }
+            ne.PlaceCursorQuiet(numeric.MinInt(best, ne.LineCount() - 1), column)
+            if focused {
+                discard ne.View().base().GrabFocus()
+            }
+        }
+        self.EmitEdited(normalized)
+        self.UpdateLivePeers()
+    }
+
+    fn Reload(self, body String) void {
+        const line = self.ActiveEditor().CurrentLine() if !self.ActiveEditor().IsNull() else 0
+        const focused = !self.ActiveEditor().IsNull() && self.ActiveEditor().View().base().HasFocus()
+        self.LoadBody(body)
+        self.SetLastBody(self.Serialize())
+        if !self.Live().IsNull() && self.Live().Connected() {
+            self.Live().LocalChange(self.LastBody())
+            self.SetLiveSeen(self.Live().Text())
+        }
+        if !self.ActiveEditor().IsNull() && !self.Doc().Meta().IsCanvas() {
+            const ed = self.ActiveEditor()
+            if focused {
+                ed.FocusLine(numeric.MinInt(line, ed.LineCount() - 1))
+            }
+        }
+    }
+
+    fn SaveHistory(self) appcore.Variant {
+        return appcore.VariantTuple(appcore.VariantsOf([appcore.VariantStrv(self.UndoStack().Copy()), appcore.VariantStrv(self.RedoStack().Copy()), appcore.VariantString(self.LastBody())]))
+    }
+
+    fn RestoreHistory(self, history appcore.Variant) void {
+        self.UndoStack().Clear()
+        self.RedoStack().Clear()
+        for b in history.GetChildValue(0).GetStrv().Items() {
+            self.UndoStack().Add(strings.Copy(b))
+        }
+        for b2 in history.GetChildValue(1).GetStrv().Items() {
+            self.RedoStack().Add(strings.Copy(b2))
+        }
+        self.SetLastBody(history.GetChildValue(2).GetString())
+        if self.Serialize() != self.LastBody() {
+            self.LoadBody(self.LastBody())
+        }
+    }
+
+    fn Undo(self) void {
+        self.Flush()
+        if self.UndoStack().Size() == 0 return
+        self.RedoStack().Add(self.LastBody())
+        const prev = self.UndoStack().RemoveAt(self.UndoStack().Size() - 1)
+        self.Restore(prev)
+    }
+
+    fn Redo(self) void {
+        self.Flush()
+        if self.RedoStack().Size() == 0 return
+        self.UndoStack().Add(self.LastBody())
+        const next = self.RedoStack().RemoveAt(self.RedoStack().Size() - 1)
+        self.Restore(next)
+    }
+
+    fn Restore(self, body String) void {
+        const line = self.ActiveEditor().CurrentLine() if !self.ActiveEditor().IsNull() else 0
+        self.LoadBody(body)
+        self.SetLastBody(self.Serialize())
+        if !self.ActiveEditor().IsNull() {
+            self.ActiveEditor().FocusLine(numeric.MinInt(line, self.ActiveEditor().LineCount() - 1))
+        }
+        self.EmitEdited(self.LastBody())
+    }
+
+    fn SetLayout(self, canvasMode bool) void {
+        if canvasMode == self.Doc().Meta().IsCanvas() return
+        self.Flush()
+        const md = self.Serialize()
+        const d = PageDocParse(md)
+        if canvasMode {
+            const flow = d.Body()
+            d.Meta().SetLayout("canvas")
+            d.Containers().Clear()
+            if cells.Strip(flow) != "" {
+                d.Containers().Add(NewContainer(40, 24, 640, flow))
+            } else {
+                d.Containers().Add(NewContainer(40, 24, 640, ""))
+            }
+        } else {
+            var flow = d.FlowMarkdown()
+            if d.Meta().Ink() != "" {
+                flow = flow + ("\n" if flow != "" else "") + ("![" + i18n.TrIn("singularity-notes", "Drawing") + "](" + d.Meta().Ink() + ")")
+                d.Meta().SetInk("")
+            }
+            d.Meta().SetLayout("")
+            d.Containers().Clear()
+            d.SetBody(strings.Copy(flow))
+        }
+        self.LoadBody(d.Serialize())
+        self.ScheduleEmit()
+    }
+
+    fn ApplyBackground(self, color String) void {
+        self.Doc().Meta().SetBackground(strings.Copy(color))
+        self.ApplyBackground()
+        self.ScheduleEmit()
+        self.SetCosmetic(true)
+    }
+
+    fn ApplyRule(self, rule String) void {
+        self.Doc().Meta().SetRule(strings.Copy(rule))
+        self.ApplyBackground()
+        self.ScheduleEmit()
+        self.SetCosmetic(true)
+    }
+
+    fn EditDate(self) void {
+        const app = runningApplication()
+        const dialog = sinty.NewApplicationConfirmDialog(app, i18n.TrIn("singularity-notes", "Page Date and Time"), "x-office-calendar", i18n.TrIn("singularity-notes", "Choose when this page was written."), i18n.TrIn("singularity-notes", "Change"), sinty.ConfirmActionStyle.Suggested)
+        setTransientFor(dialog.Dialog.Window, windowOf(self.base()))
+        const cal = sit.NewCalendar()
+        const whenValue = platform.DateTimeFromUnixLocal(self.Created() if self.Created() > 0 else values.RealMicros() / 1000000)
+        const day = whenValue
+        cal.SelectDay(day.GetYear(), day.GetMonth(), day.GetDayOfMonth())
+        dialog.CustomArea().Append(cal)
+        const timeRow = sit.NewBox(sit.Orientation.Horizontal, 6)
+        timeRow.SetHalign(sit.Align.Center)
+        const timePicker = sinty.NewTimePicker("00:00")
+        timePicker.SetHour(whenValue.GetHour())
+        timePicker.SetMinute(whenValue.GetMinute())
+        timeRow.Append(timePicker.AsWidget())
+        dialog.CustomArea().Append(timeRow)
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(cal, timePicker, $owner, dialog) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                const d = platform.DateTimeLocal(cal.GetYear(), cal.GetMonth() + 1, cal.GetDay(), 0, 0, 0.0)
+                const t = platform.DateTimeLocal(d.GetYear(), d.GetMonth(), d.GetDayOfMonth(), timePicker.Hour(), timePicker.Minute(), 0.0)
+                owner.SetCreated(t.ToUnix())
+                owner.UpdateDateLabel()
+                owner.EmitDateChanged(owner.Created())
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn OpenFind(self, replaceValue bool) void {
+        self.FindRevealer().SetRevealChild(true)
+        const sel = self.ActiveEditor().SelectedText() if !self.ActiveEditor().IsNull() else ""
+        if sel != "" && !strings.Contains(sel, "\n") {
+            self.FindBar().SetFindText(sel)
+        }
+        if replaceValue {
+            self.FindBar().OpenReplace()
+        } else {
+            self.FindBar().OpenFind()
+        }
+    }
+
+    fn CloseFind(self) void {
+        self.FindRevealer().SetRevealChild(false)
+        for ed in self.Editors().Items() {
+            ed.ClearFind()
+        }
+    }
+
+    fn FindStep(self, query String, forward bool) void {
+        const eds = self.Editors()
+        if query != self.LastQuery() {
+            self.SetLastQuery(strings.Copy(query))
+            var total = 0
+            for ed in eds.Items() {
+                total += ed.Find(query)
+            }
+            self.FindBar().SetMatchInfo(1 if total > 0 else 0, total)
+            for ed2 in eds.Items() {
+                if ed2.FindCount() > 0 {
+                    const idx = ed2.FindStep(true)
+                    self.SetActiveEditor(ed2.Clone())
+                    self.FindBar().SetMatchInfo(idx + 1, total)
+                    break
+                }
+            }
+            return
+        }
+        var ed = self.ActiveEditor()
+        if ed.IsNull() return
+        var total = 0
+        for e in eds.Items() {
+            total += e.FindCount()
+        }
+        if ed.FindCount() == 0 {
+            for e2 in eds.Items() {
+                if e2.FindCount() > 0 {
+                    ed = e2.Clone()
+                }
+            }
+        }
+        const idx = ed.FindStep(forward)
+        var before = 0
+        for e2 in eds.Items() {
+            if e2.Same(ed) break
+            before += e2.FindCount()
+        }
+        self.FindBar().SetMatchInfo(before + idx + 1 if idx >= 0 else 0, total)
+    }
+
+    fn ReplaceOne(self, query String, replacement String) void {
+        if self.ActiveEditor().IsNull() return
+        if self.ActiveEditor().ReplaceCurrent(replacement) > 0 {
+            self.SetLastQuery("")
+            self.FindStep(query, true)
+        }
+    }
+
+    fn ReplaceAll(self, query String, replacement String) void {
+        var n = 0
+        for ed in self.Editors().Items() {
+            n += ed.ReplaceAll(query, replacement)
+        }
+        self.SetLastQuery("")
+        self.FindBar().SetMatchInfo(0, 0)
+        self.EmitStatus(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d replacement", "%d replacements", n), format.I32(n)))
+    }
+
+    fn InsertTable(self, rows i32, cols i32) void {
+        if self.ActiveEditor().IsNull() return
+        const b = NewBlock(BlockKind.Table)
+        b.SetTable(TableObjectEmpty(rows, cols))
+        self.ActiveEditor().InsertBlockAtCursor(b)
+    }
+
+    fn InsertRule(self) void {
+        if self.ActiveEditor().IsNull() return
+        self.ActiveEditor().InsertBlockAtCursor(NewBlock(BlockKind.Rule))
+    }
+
+    fn EnsureInkSpace(self) void {
+        const t = InkToolsGetDefault().Tool()
+        if t == InkTool.None || t == InkTool.Eraser || t == InkTool.Lasso return
+        if !self.base().GetMapped() || self.ActiveEditor().IsNull() || self.NoteId() == "" || self.Doc().Meta().IsCanvas() return
+        for o in self.ActiveEditor().AllObjects().Items() {
+            if o.IsInkObject() return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = InkObjectCreateNew(self.NotesDir(), self.NoteId(), self.ActiveEditor().AvailableWidth()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.ActiveEditor().InsertBlockAtCursor(got)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't add the drawing space"))
+            }
+            None: {}
+        }
+    }
+
+    fn InsertDrawing(self) void {
+        if self.ActiveEditor().IsNull() || self.NoteId() == "" return
+        if self.Doc().Meta().IsCanvas() {
+            InkToolsGetDefault().SetTool(InkTool.Pen)
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = InkObjectCreateNew(self.NotesDir(), self.NoteId(), self.ActiveEditor().AvailableWidth()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.ActiveEditor().InsertBlockAtCursor(got)
+            InkToolsGetDefault().SetTool(InkTool.Pen)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitStatus(i18n.TrIn("singularity-notes", "Couldn't add the drawing space"))
+            }
+            None: {}
+        }
+    }
+
+    fn InsertDateTime(self, withTime bool) void {
+        if self.ActiveEditor().IsNull() return
+        const now = platform.DateTimeNowLocal()
+        self.ActiveEditor().InsertPlain(now.Format("%x %H:%M") if withTime else now.Format("%x"))
+    }
+
+    fn ChooseFile(self, title String, filter Option<sit.FileFilter>, cb FileChosen) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(title)
+        if !filter.IsNone() {
+            const filters = sinty.NewFileFilters()
+            filters.Append(values.Must(filter))
+            dialog.SetFilters(filters)
+        }
+        const owner = self.Clone()
+        const cb2 = cb.Clone()
+        fibers.Start(fn() void capture(dialog, $owner, $cb2) {
+            const file = appcore.ChooseOpen(windowOf(owner.base()), dialog) else { return }
+            cb2.Call(file)
+        })
+    }
+
+    fn InsertPicture(self) void {
+        const filter = sit.NewFileFilter()
+        filter.SetName(i18n.TrIn("singularity-notes", "Pictures"))
+        filter.AddMimeType("image/*")
+        const owner = self.Clone()
+        self.ChooseFile(i18n.TrIn("singularity-notes", "Add Picture"), .Some(filter), NewFileChosen(fn(f platform.File) void capture($owner) {
+            if !owner.ActiveEditor().IsNull() {
+                owner.ActiveEditor().InsertFile(f)
+            }
+        }))
+    }
+
+    fn InsertAttachment(self) void {
+        const owner = self.Clone()
+        self.ChooseFile(i18n.TrIn("singularity-notes", "Attach File"), .None, NewFileChosen(fn(f platform.File) void capture($owner) {
+            if owner.ActiveEditor().IsNull() || owner.NoteId() == "" return
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = AttachmentsImportFile(owner.NotesDir(), owner.NoteId(), f, .None) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const rel = strings.Copy(got)
+                const b = NewBlock(BlockKind.File)
+                b.SetAlt(cells.Or(f.GetBasename(), ""))
+                b.SetImage(strings.Copy(rel))
+                owner.ActiveEditor().InsertBlockAtCursor(b)
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "The file could not be added: %s"), e.Message))
+                }
+                None: {}
+            }
+        }))
+    }
+
+    fn InsertPrintoutFile(self) void {
+        const filter = sit.NewFileFilter()
+        filter.SetName(i18n.TrIn("singularity-notes", "Documents"))
+        filter.AddMimeType("application/pdf")
+        for pat in cells.TextsOf(["*.docx", "*.odt", "*.md", "*.txt", "*.html", "*.htm"]).Items() {
+            filter.AddPattern(pat)
+        }
+        const owner = self.Clone()
+        self.ChooseFile(i18n.TrIn("singularity-notes", "Insert Printout"), .Some(filter), NewFileChosen(fn(f platform.File) void capture($owner) {
+            if owner.ActiveEditor().IsNull() return
+            owner.AttachPdf(owner.ActiveEditor(), f, owner.ActiveEditor().CurrentLine(), true)
+        }))
+    }
+
+    fn AttachPdf(self, ed RichEditor, file platform.File, line i32, printout bool) void {
+        if self.NoteId() == "" return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = AttachmentsImportFile(self.NotesDir(), self.NoteId(), file, .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rel = strings.Copy(got)
+            const b = NewBlock(BlockKind.File)
+            b.SetAlt(cells.Or(file.GetBasename(), ""))
+            b.SetImage(strings.Copy(rel))
+            ed.InsertBlockAtLineEnd(line, b, false)
+            if printout {
+                self.InsertPrintout(ed, values.JoinPath([self.NotesDir(), strings.Copy(rel)]), ed.CurrentLine() - 1)
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "The file could not be added: %s"), e.Message))
+            }
+            None: {}
+        }
+    }
+
+    fn InsertPrintout(self, ed RichEditor, pdf String, line i32) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            var chosen cells.List<String> = cells.NullList<String>()
+            if AttachmentsIsPdf(pdf) {
+                const got = AttachmentsPdfPrintout(self.NotesDir(), self.NoteId(), pdf, 110.0) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                chosen = got.Clone()
+            } else {
+                const got2 = AttachmentsDocumentPrintout(self.NotesDir(), self.NoteId(), pdf) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                chosen = got2.Clone()
+            }
+            const pages = chosen.Clone()
+            var at = line
+            var n = 1
+            const name = values.BaseName(pdf)
+            for rel in pages.Items() {
+                const before = n
+                n += 1
+                ed.InsertBlockAtLineEnd(at, RichTextImageBlock(i18n.Fill2(i18n.TrIn("singularity-notes", "%s, page %d"), name, format.I32(before)), rel, 0), false)
+                at = ed.CurrentLine() - 1
+            }
+            if AttachmentsIsPdf(pdf) {
+                OcrIndexStore(pdf, AttachmentsPdfText(pdf))
+            }
+            self.EmitStatus(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d page inserted", "%d pages inserted", pages.Size()), format.I32(pages.Size())))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitStatus(i18n.Fill1(i18n.TrIn("singularity-notes", "The printout could not be made: %s"), e.Message))
+            }
+            None: {}
+        }
+    }
+
+    fn InsertEquation(self) void {
+        if self.ActiveEditor().IsNull() || self.NoteId() == "" return
+        const ed = self.ActiveEditor()
+        const eq = mathobjects.NewEquationFromLatex("")
+        const eq2 = eq.Clone()
+        const owner = self.Clone()
+        const ed2 = ed.Clone()
+        fibers.Start(fn() void capture($eq2, $owner, $ed2) {
+            const outcome = EquationFilesEditAndSave(eq2, owner.NotesDir(), owner.NoteId(), windowOf(owner.base()))
+            const rel = cells.CopyOption(outcome)
+            if rel.IsNone() {
+                if EquationFilesLastError() != "" {
+                    owner.EmitStatus(EquationFilesLastError())
+                }
+                return
+            }
+            ed2.InsertBlockAtCursor(RichTextImageBlock(eq2.Latex() if eq2.Latex() != "" else eq2.Speech(), cells.OrEmpty(rel), 0))
+        })
+    }
+
+    fn TranscribeAll(self) void {
+        var n = 0
+        for ed in self.Editors().Items() {
+            for o in ed.AllObjects().Items() {
+                const r = o.AsRecordingObject()
+                if !r.IsNull() {
+                    r.Transcribe()
+                    n += 1
+                }
+            }
+        }
+        if n == 0 {
+            self.EmitStatus(i18n.TrIn("singularity-notes", "This page has no recordings"))
+        }
+    }
+
+    fn AddTask(self) void {
+        if self.ActiveEditor().IsNull() return
+        const ed = self.ActiveEditor()
+        const line = ed.CurrentLine()
+        var text = cells.Strip(ed.SelectedText())
+        if text == "" {
+            text = ed.LineText(line)
+        }
+        const uid = values.NewUuid()
+        const ed2 = ed.Clone()
+        const uid2 = strings.Copy(uid)
+        const owner = self.Clone()
+        TaskBridgeAsk(windowOf(self.base()), text, cells.Strip(self.TitleEntry().GetText()), uid, NewClosure(fn() void capture($ed2, line, $uid2, $owner) {
+            ed2.FocusLine(line)
+            ed2.ToggleTag(LinkedTasksTagPrefix() + uid2)
+            owner.EmitStatus(i18n.TrIn("singularity-notes", "Task added to Tasks"))
+        }))
+    }
+
+    fn Translate(self) void {
+        if self.ActiveEditor().IsNull() return
+        const ed = self.ActiveEditor()
+        var text = cells.Strip(ed.SelectedText())
+        const whole = text == ""
+        if whole {
+            text = cells.Strip(self.PlainText())
+        }
+        const start = values.NewIntVar(0)
+        const end = values.NewIntVar(0)
+        var result i32 = 0
+        var result2 i32 = 0
+        const outcome = ed.SelectionOffsets(&result, &result2)
+        start.Set(result)
+        end.Set(result2)
+        const sel = outcome
+        const ed2 = ed.Clone()
+        const start2 = start.Clone()
+        const end2 = end.Clone()
+        TranslateBridgeOpen(windowOf(self.base()), text, NewApply(fn(result3 String, replaceValue bool) void capture(sel, $ed2, $start2, $end2) {
+            if replaceValue && sel {
+                var a = sit.TextBufferIterAtOffset(ed2.Buffer(), start2.Get())
+                var b = sit.TextBufferIterAtOffset(ed2.Buffer(), end2.Get())
+                const offset = sit.TextIterOffset(a)
+                sit.TextBufferDeleteRange(ed2.Buffer(), a, b)
+                a = sit.TextBufferIterAtOffset(ed2.Buffer(), offset)
+                b = sit.TextBufferIterAtOffset(ed2.Buffer(), offset)
+                const offset2 = sit.TextIterOffset(a)
+                const inserted = result3
+                sit.TextBufferInsertAt(ed2.Buffer(), a, inserted)
+                a = sit.TextBufferIterAtOffset(ed2.Buffer(), offset2 + cells.CharCount(inserted))
+            } else {
+                ed2.FocusEnd()
+                ed2.InsertPlain("\n" + result3)
+            }
+            ed2.EmitChanged()
+        }))
+    }
+
+    fn OpenReader(self) void {
+        var body = ""
+        for ed in self.Editors().Items() {
+            var l = 0
+            while l < ed.LineCount() {
+                const t = ed.LineText(l)
+                if t != "" {
+                    body += t + "\n"
+                }
+                l += 1
+            }
+        }
+        const reader = NewImmersiveReader(windowOf(self.base()), cells.Strip(self.TitleEntry().GetText()) if cells.Strip(self.TitleEntry().GetText()) != "" else i18n.TrIn("singularity-notes", "Untitled Page"), body)
+        reader.base().OpenDialog()
+    }
+
+    fn OpenMathAssistant(self) void {
+        if self.ActiveEditor().IsNull() return
+        MathAssistantOpen(self.ActiveEditor(), self.ActiveEditor().SelectedText())
+    }
+
+    fn StartRecording(self, video bool) void {
+        if self.Recording() || self.NoteId() == "" || self.ActiveEditor().IsNull() return
+        const ext = "webm" if video else RecorderAudioExtension()
+        const stamp = platform.DateTimeNowLocal().Format("%Y%m%d-%H%M%S")
+        const dir = AttachmentsDirFor(self.NotesDir(), self.NoteId())
+        discard values.MakePrivateDirectories(dir)
+        const path = values.JoinPath([strings.Copy(dir), "recording-" + stamp + "." + ext])
+        self.SetRecorder(NewRecorder(path, video))
+        self.SetRecordingInfo(NewRecordingInfo())
+        self.RecordingInfo().SetPath(strings.Copy(path))
+        self.SetRecordingEditor(self.ActiveEditor())
+        self.SetRecordingLine(self.ActiveEditor().CurrentLine())
+        const owner = self.Clone()
+        discard self.Recorder().OnStopped(fn(value1 String, value2 bool) void capture($owner) { discard owner.OnRecordingStopped(value1, value2) })
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Recorder().Start() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetRecorder(NoRecorder())
+                self.EmitStatus(e.Message)
+                return
+            }
+            None: {}
+        }
+        self.RecordRevealer().SetRevealChild(true)
+        self.RecordLabel().SetLabel(i18n.TrIn("singularity-notes", "Recording video 0:00") if video else i18n.TrIn("singularity-notes", "Recording audio 0:00"))
+        const owner2 = self.Clone()
+        self.SetRecordTick(sit.AddTimeout(0, 500, fn() bool capture($owner2) {
+            if owner2.Recorder().IsNull() || !owner2.Recorder().Running() {
+                owner2.SetRecordTick(0)
+                return false
+            }
+            const t = RecordingObjectFormatTime(owner2.Recorder().Elapsed())
+            owner2.RecordLabel().SetLabel(i18n.Fill1(i18n.TrIn("singularity-notes", "Recording video %s"), t) if owner2.Recorder().Video() else i18n.Fill1(i18n.TrIn("singularity-notes", "Recording audio %s"), t))
+            return true
+        }))
+        self.EmitActiveChanged()
+    }
+
+    fn StopRecording(self) void {
+        if self.Recorder().IsNull() return
+        if !self.RecordingInfo().IsNull() {
+            self.RecordingInfo().SetDuration(self.Recorder().Elapsed())
+        }
+        self.Recorder().Stop()
+    }
+
+    fn OnRecordingStopped(self, path String, ok bool) void {
+        self.RecordRevealer().SetRevealChild(false)
+        if self.RecordTick() != 0 {
+            discard sit.RemoveSource(self.RecordTick())
+            self.SetRecordTick(0)
+        }
+        const info = self.RecordingInfo()
+        var ed = self.RecordingEditor()
+        self.SetRecorder(NoRecorder())
+        self.SetRecordingInfo(NoRecordingInfo())
+        self.SetRecordingEditor(NoRichEditor())
+        self.EmitActiveChanged()
+        if !ok || info.IsNull() {
+            self.EmitStatus(i18n.TrIn("singularity-notes", "The recording failed"))
+            return
+        }
+        info.Save()
+        if ed.IsNull() || !self.Editors().Contains(ed) {
+            ed = self.ActiveEditor()
+        }
+        if ed.IsNull() return
+        const b = NewBlock(BlockKind.Recording)
+        const whenValue = platform.DateTimeNowLocal()
+        b.SetAlt(i18n.Fill1(i18n.TrIn("singularity-notes", "Video recording, %s"), whenValue.Format("%x %H:%M")) if strings.EndsWith(path, ".webm") else i18n.Fill1(i18n.TrIn("singularity-notes", "Audio recording, %s"), whenValue.Format("%x %H:%M")))
+        b.SetImage(AttachmentsRelative(self.NoteId(), path))
+        const line = numeric.MinInt(self.RecordingLine(), ed.LineCount() - 1)
+        ed.InsertBlockAtLineEnd(numeric.MaxInt(0, line - 1), b, false)
+        self.EmitStatus(i18n.TrIn("singularity-notes", "Recording added to the page"))
+    }
+
+    fn FindRecordingForLine(self, ed RichEditor, line i32) RecordingObject {
+        const text = ed.LineText(line)
+        for e in self.Editors().Items() {
+            for o in e.AllObjects().Items() {
+                const r = o.AsRecordingObject()
+                if !r.IsNull() && !values.IsGap(r.TimeForText(text)) return r.Clone()
+            }
+        }
+        return NoRecordingObject()
+    }
+
+    fn PlayFromCurrentLine(self) void {
+        if self.ActiveEditor().IsNull() return
+        const line = self.ActiveEditor().CurrentLine()
+        const r = self.FindRecordingForLine(self.ActiveEditor(), line)
+        if r.IsNull() {
+            self.EmitStatus(i18n.TrIn("singularity-notes", "Nothing was recorded while this line was written"))
+            return
+        }
+        r.PlayFrom(numeric.Max(0.0, r.TimeForText(self.ActiveEditor().LineText(line)) - 2.0))
+    }
+
+    fn PlainText(self) String {
+        const sb = cells.NewWriter()
+        sb.Append(self.TitleEntry().GetText() + "\n")
+        for ed in self.Editors().Items() {
+            var l = 0
+            while l < ed.LineCount() {
+                sb.Append(ed.LineText(l) + "\n")
+                l += 1
+            }
+            for o in ed.AllObjects().Items() {
+                sb.Append(o.SearchText() + "\n")
+            }
+        }
+        return sb.Text()
+    }
+
+    fn SetPresence(self, people cells.List<Presence>) void {
+        if !self.Live().IsNull() return
+        if people.IsNull() || people.Size() == 0 {
+            self.PresenceLabel().SetVisible(false)
+            return
+        }
+        var here = cells.Texts()
+        var around = cells.Texts()
+        for p in people.Items() {
+            if p.Page() == self.NoteId() && self.NoteId() != "" {
+                here.Add(p.Name())
+            } else {
+                around.Add(p.Name())
+            }
+        }
+        if here.Size() > 0 {
+            self.PresenceLabel().SetLabel(i18n.Fill1(i18n.TrIn("singularity-notes", "Also on this page: %s"), cells.Join(", ", here)))
+        } else {
+            self.PresenceLabel().SetLabel(i18n.Fill1(i18n.TrIn("singularity-notes", "In this notebook now: %s"), cells.Join(", ", around)))
+        }
+        self.PresenceLabel().SetVisible(true)
+    }
+
+    fn FocusStart(self) void {
+        if self.ActiveEditor().IsNull() return
+        const it = sit.TextBufferIterAtOffset(self.ActiveEditor().Buffer(), 0)
+        sit.TextBufferPlaceCursor(self.ActiveEditor().Buffer(), it)
+        discard self.ActiveEditor().View().base().GrabFocus()
+    }
+
+    fn FocusTitle(self) void {
+        discard self.TitleEntry().GrabFocus()
+    }
+
+    fn FocusBody(self) void {
+        if !self.ActiveEditor().IsNull() {
+            self.ActiveEditor().FocusEnd()
+        }
+    }
+
+    fn JumpToAnchor(self, anchor String) void {
+        for ed in self.Editors().Items() {
+            const l = ed.LineOfAnchor(anchor)
+            if l >= 0 {
+                self.SetActiveEditor(ed.Clone())
+                ed.FocusLine(l)
+                ed.HighlightLines(cells.IntsOf([l]))
+                const ed2 = ed.Clone()
+                discard sit.AddTimeout(0, 1600, fn() bool capture($ed2) {
+                    ed2.HighlightLines(cells.Ints())
+                    return false
+                })
+                return
+            }
+        }
+    }
+
+    fn JumpToBlock(self, index i32) void {
+        var i = 0
+        for ed in self.Editors().Items() {
+            if index < i + ed.LineCount() {
+                self.SetActiveEditor(ed.Clone())
+                ed.FocusLine(index - i)
+                return
+            }
+            i += ed.LineCount()
+        }
+    }
+
+    fn AddCanvasContainer(self) void {
+        if !self.Doc().Meta().IsCanvas() return
+        var y = 40
+        for ed in self.Canvas().Editors().Items() {
+            y = numeric.MaxInt(y, ed.View().base().GetHeight() + 80)
+        }
+        self.SetActiveEditor(self.Canvas().AddContainerAt(40, y, ""))
+    }
+}
+
+fn NoPageView() PageView { PageView { native = .None cell = cells.NullCell<pageViewData>() } }
+
+fn pageViewFields() pageViewData {
+
+    pageViewData {
+        titleEntry = .None
+        dateButton = .None
+        dateLabel = .None
+        presenceLabel = .None
+        modeStack = .None
+        flowEditor = NoRichEditor()
+        flowScroll = .None
+        canvas = NoCanvasView()
+        findBar = .None
+        findRevealer = .None
+        recordRevealer = .None
+        recordLabel = .None
+        header = .None
+        pageBox = .None
+        loading = false
+        emitSource = 0
+        lastBody = ""
+        undoStack = cells.Texts()
+        redoStack = cells.Texts()
+        recorder = NoRecorder()
+        recordingInfo = NoRecordingInfo()
+        recordingLine = 0
+        recordingEditor = NoRichEditor()
+        recordTick = 0
+        liveSeen = ""
+        cursorSource = 0
+        liveRemoteId = 0
+        livePeersId = 0
+        liveClosedId = 0
+        lastQuery = ""
+        notesDir = ""
+        noteId = ""
+        activeEditor = NoRichEditor()
+        doc = NewPageDoc()
+        created = 0
+        live = NoCollabClient()
+        cosmetic = false
+        editedEvent = cells.NewSignal<String>()
+        statusEvent = cells.NewSignal<String>()
+        navigateEvent = cells.NewSignal<String>()
+        activeChangedEvent = cells.NewSignal<bool>()
+        pageLinkRequestedEvent = cells.NewSignal<RichEditor>()
+        linkDialogRequestedEvent = cells.NewSignal<RichEditor>()
+        dateChangedEvent = cells.NewSignal<i64>()
+        liveEndedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshPageView() PageView {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    PageView { native = .Some(base) cell = cells.NewCell(pageViewFields()) }
+}
+
+fn NewPageView() PageView {
+    const made = freshPageView()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base().AddCssClass("notes-page")
+    const owner = made.Clone()
+    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner) { discard owner.EnsureInkSpace() })
+    made.SetFindBar(sinty.NewFindReplaceBar())
+    const owner2 = made.Clone()
+    discard made.FindBar().OnFindNext(fn(q String) void capture($owner2) {
+        owner2.FindStep(q, true)
+    })
+    const owner3 = made.Clone()
+    discard made.FindBar().OnFindPrevious(fn(q String) void capture($owner3) {
+        owner3.FindStep(q, false)
+    })
+    const owner4 = made.Clone()
+    discard made.FindBar().OnReplaceOne(fn(q String, r String) void capture($owner4) {
+        owner4.ReplaceOne(q, r)
+    })
+    const owner5 = made.Clone()
+    discard made.FindBar().OnReplaceAll(fn(q String, r String) void capture($owner5) {
+        owner5.ReplaceAll(q, r)
+    })
+    const owner6 = made.Clone()
+    discard made.FindBar().OnClosed(fn() void capture($owner6) {
+        owner6.CloseFind()
+    })
+    made.SetFindRevealer(sit.NewRevealer())
+    made.FindRevealer().SetChild(made.FindBar().Box)
+    made.base().Append(made.FindRevealer())
+    const recordBox = sit.NewBox(sit.Orientation.Horizontal, 10)
+    recordBox.AddCssClass("notes-record-bar")
+    const dot = sit.NewImageFromIconName("media-record-symbolic")
+    dot.AddCssClass("notes-record-dot")
+    recordBox.Append(dot)
+    made.SetRecordLabel(sit.NewLabel(""))
+    made.RecordLabel().AddCssClass("numeric")
+    made.RecordLabel().SetHexpand(true)
+    made.RecordLabel().SetXalign(0)
+    recordBox.Append(made.RecordLabel())
+    const stop = sit.NewButtonWithLabel(i18n.TrIn("singularity-notes", "Stop Recording"))
+    stop.AddCssClass("destructive-action")
+    const owner7 = made.Clone()
+    discard stop.OnClicked(fn() void capture($owner7) {
+        owner7.StopRecording()
+    })
+    recordBox.Append(stop)
+    made.SetRecordRevealer(sit.NewRevealer())
+    made.RecordRevealer().SetChild(recordBox)
+    made.base().Append(made.RecordRevealer())
+    made.SetHeader(sit.NewBox(sit.Orientation.Vertical, 2))
+    made.Header().AddCssClass("notes-page-header")
+    made.SetTitleEntry(sit.NewEntry())
+    made.TitleEntry().SetHasFrame(false)
+    made.TitleEntry().SetPlaceholderText(i18n.TrIn("singularity-notes", "Page Title"))
+    made.TitleEntry().AddCssClass("notes-title-entry")
+    const owner8 = made.Clone()
+    discard made.TitleEntry().OnChanged(fn() void capture($owner8) {
+        if !owner8.Loading() {
+            owner8.ScheduleEmit()
+        }
+    })
+    const owner9 = made.Clone()
+    discard made.TitleEntry().OnActivate(fn() void capture($owner9) {
+        if !owner9.ActiveEditor().IsNull() {
+            if owner9.Doc().Meta().IsCanvas() {
+                discard owner9.ActiveEditor().View().base().GrabFocus()
+            } else {
+                owner9.FlowEditor().FocusLine(0)
+            }
+        }
+    })
+    made.Header().Append(made.TitleEntry())
+    made.SetDateButton(sit.NewButton())
+    made.DateButton().AddCssClass("flat")
+    made.DateButton().AddCssClass("notes-date-button")
+    made.DateButton().SetHalign(sit.Align.Start)
+    made.SetDateLabel(sit.NewLabel(""))
+    made.DateLabel().AddCssClass("dim-label")
+    made.DateButton().SetChild(made.DateLabel())
+    made.DateButton().SetTooltipText(i18n.TrIn("singularity-notes", "Change the date and time of this page"))
+    const owner10 = made.Clone()
+    discard made.DateButton().OnClicked(fn() void capture($owner10) {
+        owner10.EditDate()
+    })
+    const metaRow = sit.NewBox(sit.Orientation.Horizontal, 12)
+    metaRow.Append(made.DateButton())
+    made.SetPresenceLabel(sit.NewLabel(""))
+    made.PresenceLabel().AddCssClass("notes-presence")
+    made.PresenceLabel().SetVisible(false)
+    made.PresenceLabel().SetEllipsize(sit.EllipsizeMode.End)
+    metaRow.Append(made.PresenceLabel())
+    made.Header().Append(metaRow)
+    made.SetFlowEditor(made.NewEditor(32))
+    made.SetPageBox(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.PageBox().Append(made.Header())
+    made.FlowEditor().View().base().SetVexpand(true)
+    made.SetFlowScroll(sit.NewScrolledWindow())
+    const policy = made.FlowScroll().GetPolicy()
+    made.FlowScroll().SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    made.FlowScroll().SetVexpand(true)
+    made.FlowScroll().SetChild(made.FlowEditor().View().base())
+    made.PageBox().Append(made.FlowScroll())
+    made.SetCanvas(NewCanvasView())
+    const owner11 = made.Clone()
+    discard made.Canvas().OnEditorCreated(fn(ed RichEditor) void capture($owner11) {
+        owner11.WireEditor(ed)
+    })
+    const owner12 = made.Clone()
+    discard made.Canvas().OnChanged(fn() void capture($owner12) {
+        if !owner12.Loading() {
+            owner12.ScheduleEmit()
+        }
+    })
+    const canvasScroll = sit.NewScrolledWindow()
+    canvasScroll.SetVexpand(true)
+    const canvasPort = sit.NewViewport(.None, .None)
+    canvasPort.SetScrollToFocus(false)
+    canvasPort.SetChild(made.Canvas().base())
+    canvasScroll.SetChild(canvasPort)
+    made.SetModeStack(sit.NewStack())
+    made.ModeStack().SetVexpand(true)
+    discard made.ModeStack().AddNamed(made.PageBox(), "flow")
+    discard made.ModeStack().AddNamed(canvasScroll, "canvas")
+    made.base().Append(made.ModeStack())
+    made.SetActiveEditor(made.FlowEditor())
+    const keys = sit.NewEventControllerKey()
+    keys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner13 = made.Clone()
+    discard keys.OnKeyPressed(fn(kv u32, code u32, stateValue u32) bool capture($owner13) {
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const k = lowerKey(kv)
+        if ctrl && k == sit.Keyz() && !shift {
+            owner13.Undo()
+            return true
+        }
+        if ctrl && (k == sit.Keyy() || k == sit.Keyz() && shift) {
+            owner13.Redo()
+            return true
+        }
+        if ctrl && k == sit.Keyf() && !shift && owner13.FocusInside() {
+            owner13.OpenFind(false)
+            return true
+        }
+        if ctrl && k == sit.Keyh() && !shift && owner13.FocusInside() {
+            owner13.OpenFind(true)
+            return true
+        }
+        return false
+    })
+    made.base().AddController(keys)
+    made
+}

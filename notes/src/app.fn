@@ -1,0 +1,682 @@
+package notes
+
+import sit.gio
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+import texts
+
+struct weakNotesApp {
+    cell cells.Weak<notesAppData>
+
+    fn Clone(self) weakNotesApp { weakNotesApp { cell = self.cell.Clone() } }
+
+    fn Get(self) NotesApp { NotesApp { cell = self.cell.Get() } }
+}
+
+struct notesAppData {
+    host Option<sinty.AppHost>
+    window NotesWindow
+    store Option<sinty.NoteStore>
+    settings appcore.Settings
+    sync SyncController
+    notebooks Notebooks
+    locks SectionLocks
+    trash Trash
+    history History
+    templates Templates
+    lockedFiles LockedFiles
+    webAccess WebAccess
+    collab NotesCollab
+}
+
+/// The application as its windows see it. Copies reach the same application.
+struct NotesApp implements cells.Handle<NotesApp> {
+    cell cells.Cell<notesAppData>
+
+    fn Clone(self) NotesApp { NotesApp { cell = self.cell.Clone() } }
+
+    fn Same(self, other NotesApp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Host(self) sinty.AppHost {
+        cells.Read(self.cell, fn(data notesAppData) sinty.AppHost {
+            match data.host {
+                Some(host): sinty.AppHost { Application = sinty.ApplicationHandle(host.Application) }
+                None: panic("the application has not started")
+            }
+        })
+    }
+
+    fn base(self) sinty.Application { self.Host().Application }
+
+    fn Weak(self) weakNotesApp { weakNotesApp { cell = self.cell.Weak() } }
+
+    /// Runs an action of the application with a value.
+    fn ActivateAction(self, name String, value appcore.Variant) void { self.base().Native.ActivateAction(name, .Some(value.Value())) }
+
+    fn Window(self) NotesWindow { cells.Read(self.cell, fn(data notesAppData) NotesWindow { data.window.Clone() }) }
+
+    fn SetWindow(self, value NotesWindow) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.window = value.Clone() }) }
+
+    fn HasStore(self) bool { cells.Read(self.cell, fn(data notesAppData) bool { data.store.IsSome() }) }
+
+    fn Store(self) sinty.NoteStore { cells.Read(self.cell, fn(data notesAppData) sinty.NoteStore { values.Must(data.store) }) }
+
+    fn SetStore(self, value sinty.NoteStore) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.store = .Some(value) }) }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data notesAppData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Sync(self) SyncController { cells.Read(self.cell, fn(data notesAppData) SyncController { data.sync.Clone() }) }
+
+    fn SetSync(self, value SyncController) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.sync = value.Clone() }) }
+
+    fn Notebooks(self) Notebooks { cells.Read(self.cell, fn(data notesAppData) Notebooks { data.notebooks.Clone() }) }
+
+    fn SetNotebooks(self, value Notebooks) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.notebooks = value.Clone() }) }
+
+    fn Locks(self) SectionLocks { cells.Read(self.cell, fn(data notesAppData) SectionLocks { data.locks.Clone() }) }
+
+    fn SetLocks(self, value SectionLocks) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.locks = value.Clone() }) }
+
+    fn Trash(self) Trash { cells.Read(self.cell, fn(data notesAppData) Trash { data.trash.Clone() }) }
+
+    fn SetTrash(self, value Trash) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.trash = value.Clone() }) }
+
+    fn History(self) History { cells.Read(self.cell, fn(data notesAppData) History { data.history.Clone() }) }
+
+    fn SetHistory(self, value History) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.history = value.Clone() }) }
+
+    fn Templates(self) Templates { cells.Read(self.cell, fn(data notesAppData) Templates { data.templates.Clone() }) }
+
+    fn SetTemplates(self, value Templates) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.templates = value.Clone() }) }
+
+    fn LockedFiles(self) LockedFiles { cells.Read(self.cell, fn(data notesAppData) LockedFiles { data.lockedFiles.Clone() }) }
+
+    fn SetLockedFiles(self, value LockedFiles) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.lockedFiles = value.Clone() }) }
+
+    fn WebAccess(self) WebAccess { cells.Read(self.cell, fn(data notesAppData) WebAccess { data.webAccess.Clone() }) }
+
+    fn SetWebAccess(self, value WebAccess) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.webAccess = value.Clone() }) }
+
+    fn Collab(self) NotesCollab { cells.Read(self.cell, fn(data notesAppData) NotesCollab { data.collab.Clone() }) }
+
+    fn SetCollab(self, value NotesCollab) void { self.cell.Edit(fn(&data notesAppData) void capture(value) { data.collab = value.Clone() }) }
+
+    fn Startup(self) void {
+        NotesIntentsInstall(self)
+        self.Host().AddIcons("singularity-notes/icons")
+        const provider = sit.NewCssProvider()
+        provider.LoadFromString(NotesAppCss() + NoteRowStyle())
+        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), provider, values.UintOfI32(sit.StyleProviderPriorityUser() + 1))
+        if gio.SchemaInstalled("dev.sinty.notes") { self.SetSettings(appcore.NewSettings("dev.sinty.notes")) }
+        self.SetStore(sinty.DefaultNoteStore())
+        self.SetCollab(NewNotesCollab(self))
+        const owner = self.Clone()
+        discard self.Collab().OnStatus(fn(message String) void capture($owner) {
+            if !owner.Window().IsNull() {
+                owner.Window().base().AddLiveToast(sinty.NewLiveToast(message))
+            }
+        })
+        self.SetNotebooks(NewNotebooks(self.Store().Dir()))
+        TagCatalogGetDefault().SetNotebooks(self.Notebooks())
+        self.SetLocks(NewSectionLocks(self.Notebooks()))
+        self.SetLockedFiles(NewLockedFiles(self.Locks(), self.Store().Dir()))
+        self.SetTrash(NewTrash(self.Store().Dir()))
+        self.WatchTasks()
+        self.SetWebAccess(NewWebAccess(self.Store(), self.Notebooks()))
+        discard self.Trash().PurgeOld()
+        self.SetHistory(NewHistory(self.Store().Dir()))
+        self.SetTemplates(NewTemplates(self.Store().Dir()))
+        self.SetSync(NewSyncController(self.Store(), self.Settings()))
+        self.Sync().SetNotebooks(self.Notebooks())
+        const owner2 = self.Clone()
+        discard self.Sync().OnMetaUpdated(fn() void capture($owner2) {
+            owner2.Notebooks().Load()
+            owner2.Notebooks().EmitChanged()
+        })
+        const owner3 = self.Clone()
+        fibers.Start(fn() void capture($owner3) {
+            owner3.Sync().Start()
+        })
+        const owner4 = self.Clone()
+        discard self.Notebooks().OnChanged(fn() void capture($owner4) {
+            owner4.Sync().Request()
+        })
+        self.Sync().WatchShared()
+        const menu = sit.NewMenu()
+        const fileMenu = sit.NewMenu()
+        const fileNew = sit.NewMenu()
+        fileNew.Append(.Some(i18n.TrIn("singularity-notes", "New Page")), .Some("win.new-note"))
+        fileNew.Append(.Some(i18n.TrIn("singularity-notes", "New Subpage")), .Some("win.new-subpage"))
+        fileNew.Append(.Some(i18n.TrIn("singularity-notes", "New Page from Template…")), .Some("win.new-from-template"))
+        fileNew.Append(.Some(i18n.TrIn("singularity-notes", "New Section…")), .Some("win.new-folder"))
+        fileNew.Append(.Some(i18n.TrIn("singularity-notes", "New Section Group…")), .Some("win.new-group"))
+        fileNew.Append(.Some(i18n.TrIn("singularity-notes", "New Notebook…")), .Some("win.new-notebook"))
+        fileMenu.AppendSection(.None, fileNew)
+        const fileIo = sit.NewMenu()
+        fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Import…")), .Some("win.import"))
+        fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Export Page…")), .Some("win.export-page"))
+        fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Export Section…")), .Some("win.export-section"))
+        if sinty.HasApp("dev.sinty.slides") {
+            fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Create Presentation")), .Some("win.create-presentation"))
+        }
+        fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Print…")), .Some("win.print"))
+        fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Share…")), .Some("win.share"))
+        fileIo.Append(.Some(i18n.TrIn("singularity-notes", "Save as Template…")), .Some("win.save-template"))
+        fileMenu.AppendSection(.None, fileIo)
+        const fileLive = sit.NewMenu()
+        fileLive.Append(.Some(i18n.TrIn("singularity-notes", "Start Live Session…")), .Some("win.live-start"))
+        fileLive.Append(.Some(i18n.TrIn("singularity-notes", "Join Live Session…")), .Some("win.live-join"))
+        fileLive.Append(.Some(i18n.TrIn("singularity-notes", "Leave Live Session")), .Some("win.live-leave"))
+        fileLive.Append(.Some(i18n.TrIn("singularity-notes", "Phone and Browser Access…")), .Some("win.web-access"))
+        fileMenu.AppendSection(.None, fileLive)
+        const fileClose = sit.NewMenu()
+        fileClose.Append(.Some(i18n.TrIn("singularity-notes", "Lock Protected Sections")), .Some("win.lock-all"))
+        fileClose.Append(.Some(i18n.TrIn("singularity-notes", "Close Window")), .Some("win.close"))
+        fileClose.Append(.Some(i18n.TrIn("singularity-notes", "Quit")), .Some("app.quit"))
+        fileMenu.AppendSection(.None, fileClose)
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-notes", "File")), fileMenu)
+        const editMenu = sit.NewMenu()
+        const editUndo = sit.NewMenu()
+        editUndo.Append(.Some(i18n.TrIn("singularity-notes", "Undo")), .Some("win.undo"))
+        editUndo.Append(.Some(i18n.TrIn("singularity-notes", "Redo")), .Some("win.redo"))
+        editMenu.AppendSection(.None, editUndo)
+        const editFind = sit.NewMenu()
+        editFind.Append(.Some(i18n.TrIn("singularity-notes", "Search All Notes")), .Some("win.find"))
+        editFind.Append(.Some(i18n.TrIn("singularity-notes", "Find in Page")), .Some("win.find-in-page"))
+        editMenu.AppendSection(.None, editFind)
+        const editPage = sit.NewMenu()
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Pin or Unpin")), .Some("win.pin"))
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Make Subpage")), .Some("win.demote"))
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Promote Subpage")), .Some("win.promote"))
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Move Page Up")), .Some("win.move-up"))
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Move Page Down")), .Some("win.move-down"))
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Page Versions…")), .Some("win.versions"))
+        editPage.Append(.Some(i18n.TrIn("singularity-notes", "Delete Page")), .Some("win.delete"))
+        editMenu.AppendSection(.None, editPage)
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-notes", "Edit")), editMenu)
+        const viewMenu = sit.NewMenu()
+        viewMenu.Append(.Some(i18n.TrIn("singularity-notes", "Tags")), .Some("win.tags"))
+        viewMenu.Append(.Some(i18n.TrIn("singularity-notes", "Recycle Bin")), .Some("win.trash"))
+        viewMenu.Append(.Some(i18n.TrIn("singularity-notes", "Math Assistant")), .Some("win.math"))
+        viewMenu.Append(.Some(i18n.TrIn("singularity-notes", "Immersive Reader")), .Some("win.immersive-reader"))
+        if sinty.CapabilityAvailable(sinty.ContractTranslation()) {
+            viewMenu.Append(.Some(i18n.TrIn("singularity-notes", "Translate…")), .Some("win.translate"))
+        }
+        const insertMenu = sit.NewMenu()
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Table")), .Some("win.insert-table"))
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Drawing Space")), .Some("win.insert-drawing"))
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Equation…")), .Some("win.insert-equation"))
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Record Audio")), .Some("win.record-audio"))
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Record Video")), .Some("win.record-video"))
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Stop Recording")), .Some("win.stop-recording"))
+        insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Transcribe Recordings")), .Some("win.transcribe"))
+        if sinty.CapabilityAvailable(sinty.ContractTasks()) {
+            insertMenu.Append(.Some(i18n.TrIn("singularity-notes", "Add to Tasks…")), .Some("win.add-task"))
+        }
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-notes", "Insert")), insertMenu)
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-notes", "View")), viewMenu)
+        const syncMenu = sit.NewMenu()
+        syncMenu.Append(.Some(i18n.TrIn("singularity-notes", "Sync Now")), .Some("win.sync-now"))
+        syncMenu.Append(.Some(i18n.TrIn("singularity-notes", "Online Accounts…")), .Some("win.accounts"))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-notes", "Sync")), syncMenu)
+        self.base().SetMenubar(menu)
+        self.installActions()
+        self.installAccels()
+    }
+
+    fn installActions(self) void {
+        const host = self.Host()
+        const closing = self.Clone()
+        discard host.AddCommand("quit", fn() void capture($closing) {
+            if !closing.Window().IsNull() { closing.Window().Flush() }
+            closing.base().Native.Quit()
+        })
+        const showing = self.Clone()
+        discard host.AddValueCommand("show-note", "s", fn(value sinty.Variant) void capture($showing) {
+            discard showing.ShowWindow()
+            showing.Window().ShowNote(value.Text())
+        })
+        const creating = self.Clone()
+        discard host.AddCommand("new-note", fn() void capture($creating) {
+            discard creating.ShowWindow()
+            creating.Window().NewNote("")
+        })
+        const clipping = self.Clone()
+        discard host.AddValueCommand("clip-text", "s", fn(value sinty.Variant) void capture($clipping) {
+            discard clipping.ShowWindow()
+            clipping.Clip(value.Text())
+        })
+        const taking = self.Clone()
+        discard host.AddValueCommand("clip-files", "as", fn(value sinty.Variant) void capture($taking) {
+            discard taking.ShowWindow()
+            taking.ClipUris(values.PlainList(value.Strings()))
+        })
+    }
+
+    fn installAccels(self) void {
+        self.base().SetAccels("win.new-note", ["<Control>n"])
+        self.base().SetAccels("win.new-subpage", ["<Control><Shift>n"])
+        self.base().SetAccels("win.demote", ["<Control><Alt>bracketright"])
+        self.base().SetAccels("win.promote", ["<Control><Alt>bracketleft"])
+        self.base().SetAccels("win.move-up", ["<Alt><Shift>Up"])
+        self.base().SetAccels("win.move-down", ["<Alt><Shift>Down"])
+        self.base().SetAccels("win.print", ["<Control>p"])
+        self.base().SetAccels("win.find-in-page", ["<Control>f"])
+        self.base().SetAccels("win.undo", ["<Control>z"])
+        self.base().SetAccels("win.redo", ["<Control>y", "<Control><Shift>z"])
+        self.base().SetAccels("win.find", ["<Control>e"])
+        self.base().SetAccels("win.close", ["<Control>w"])
+        self.base().SetAccels("app.quit", ["<Control>q"])
+        self.base().SetAccels("win.pin", ["<Control>d"])
+        self.base().SetAccels("win.delete", ["<Control>Delete"])
+    }
+
+    fn WatchTasks(self) void {
+        const cap = sinty.CapabilityProvider(sinty.ContractTasks()) else { return }
+        const owner = self.Clone()
+        match appcore.SessionLink() {
+            Ok(bus): {
+                discard bus.Subscribe(cap.BusName, sinty.ContractTasks(), "Changed", cap.ObjectPath, fn(path String, iface String, member String, args appcore.Variant) void capture($owner) { owner.followTasks() })
+            }
+            Err(fault): { values.Warn("Notes: cannot watch Tasks: " + fault.Message) }
+        }
+        self.followTasks()
+    }
+
+    fn followTasks(self) void {
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) { LinkedTasksSyncFromTasks(owner.Store()) })
+    }
+
+    fn Shutdown(self) void {
+        if !self.Window().IsNull() { self.Window().Flush() }
+        if !self.Sync().IsNull() { self.Sync().Stop() }
+        if !self.LockedFiles().IsNull() { self.LockedFiles().DestroyAll() }
+    }
+
+    /// Serves the words after the name of the program.
+    fn ServeArguments(self, args cells.List<String>, directory String) void {
+        if args.Contains("--new-note") { self.Window().NewNote("") }
+        var i = 1
+        while i < args.Size() {
+            if args.At(i) == "--clip" && i + 1 < args.Size() {
+                i += 1
+                self.Clip(args.At(i))
+            } else {
+                if args.At(i) == "--import" && i + 1 < args.Size() {
+                    i += 1
+                    self.ClipUris(cells.TextsOf([commandLineUri(args.At(i), directory)]))
+                }
+            }
+            i += 1
+        }
+    }
+
+    fn Clip(self, text String) void {
+        if self.Window().IsNull() return
+        const t = cells.Strip(text)
+        if t == "" return
+        if ClipperIsUrl(t) {
+            const w = self.Window()
+            const placeholderId = values.NewTextVar("")
+            const n = w.CreatePage("", "", 0, 0.0)
+            if n.IsNone() return
+            placeholderId.Set(values.Must(n).Id())
+            w.base().AddLiveToast(sinty.NewLiveToast(i18n.TrIn("singularity-notes", "Clipping the page…")))
+            const t2 = strings.Copy(t)
+            const owner = self.Clone()
+            const placeholderId2 = placeholderId.Clone()
+            const w2 = w.Clone()
+            fibers.Start(fn() void capture($t2, $owner, $placeholderId2, $w2) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const outcome = ClipperClip(t2, owner.Store().Dir(), placeholderId2.Get(), streams.NoCancellable())
+                    const got = outcome else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const got2 = got.Clone()
+                    const note = owner.Store().Lookup(placeholderId2.Get())
+                    if note.IsNone() return
+                    const d = PageDocParse(values.Must(note).Body())
+                    d.SetTitle(got2.Title())
+                    d.SetBody(got2.Body())
+                    const c = values.Must(note).Copy()
+                    c.SetBody(d.Serialize())
+                    const kept = saveNote(owner.Store(), c, true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    w2.ShowNote(placeholderId2.Get())
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        const note = owner.Store().Lookup(placeholderId2.Get())
+                        if !note.IsNone() {
+                            const d = PageDocParse(values.Must(note).Body())
+                            d.SetTitle(strings.Copy(t2))
+                            const link = NewBlock(BlockKind.Paragraph)
+                            link.Add(NewSpan(t2, false, false, values.Replaced(values.Replaced(t2, " ", "%20"), ")", "%29")))
+                            d.SetBody(RichTextRenderBlock(link, 1))
+                            const c = values.Must(note).Copy()
+                            c.SetBody(d.Serialize())
+                            discard owner.Store().Save(c.Clone(), true)
+                            w2.ShowNote(placeholderId2.Get())
+                        }
+                        w2.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-notes", "The page could not be clipped: %s"), e.Message)))
+                    }
+                    None: {}
+                }
+            })
+            return
+        }
+        const d = NewPageDoc()
+        const first = cells.Strip(cells.Split(t, "\n", 0).At(0))
+        d.SetTitle(cells.Substring(first, 0, cells.CharOffset(first, 80)) if cells.Length(first) > 80 else strings.Copy(first))
+        d.SetBody(strings.Copy(t))
+        self.Window().NewNote(d.Serialize())
+    }
+
+    fn ClipUris(self, uris cells.List<String>) void {
+        if self.Window().IsNull() || uris.Size() == 0 return
+        const n = self.Window().CreatePage("", "", 0, 0.0)
+        if n.IsNone() return
+        const sb = cells.NewWriter()
+        var title = ""
+        for u in uris.Items() {
+            const f = platform.FileForUri(u)
+            const path = cells.Or(f.GetPath(), "")
+            if path == "" {
+                if ClipperIsUrl(u) {
+                    self.Clip(u)
+                }
+                continue
+            }
+            if title == "" {
+                title = cells.Or(f.GetBasename(), "")
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                if ImporterSupported(path) && uris.Size() == 1 && !strings.EndsWith(values.Down(path), ".txt") {
+                    const gone = storeDone(self.Store().Remove(values.Must(n).Id())) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const f2 = f.Clone()
+                    const owner = self.Clone()
+                    fibers.Start(fn() void capture($f2, $owner) {
+                        var failure2 Option<values.Fault> = .None
+                        while true {
+                            const outcome = ImporterImportFile(f2, owner.Store(), "")
+                            const got = outcome else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            const got2 = got.Clone()
+                            owner.Window().base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrNIn("singularity-notes", "%d page imported", "%d pages imported", got2.Size()), format.I32(got2.Size()))))
+                            break
+                        }
+                        match failure2 {
+                            Some(e): {
+                                owner.Window().base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                            }
+                            None: {}
+                        }
+                    })
+                    return
+                }
+                const got = AttachmentsImportFile(self.Store().Dir(), values.Must(n).Id(), f, .None) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const rel = strings.Copy(got)
+                if AttachmentsIsImage(path) {
+                    sb.Append("![" + RichTextEscape(cells.Or(f.GetBasename(), "")) + "](" + rel + ")\n")
+                } else {
+                    sb.Append("[" + RichTextEscape(cells.Or(f.GetBasename(), "")) + "](" + rel + ")\n")
+                    if AttachmentsIsPdf(path) {
+                        var page = 1
+                        const got2 = AttachmentsPdfPrintout(self.Store().Dir(), values.Must(n).Id(), values.JoinPath([self.Store().Dir(), strings.Copy(rel)]), 110.0) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        for img in got2.Items() {
+                            const before = page
+                            page += 1
+                            sb.Append("![" + RichTextEscape(i18n.Fill2(i18n.TrIn("singularity-notes", "%s, page %d"), cells.OrEmpty(f.GetBasename()), format.I32(before))) + "](" + img + ")\n")
+                        }
+                    }
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.Window().base().AddLiveToast(sinty.NewLiveToast(e.Message))
+                }
+                None: {}
+            }
+        }
+        if sb.Len() == 0 {
+            discard self.Store().Remove(values.Must(n).Id())
+            return
+        }
+        const d = NewPageDoc()
+        d.SetTitle(strings.Copy(title))
+        d.SetBody(sb.Text())
+        const c = values.Must(n).Copy()
+        c.SetBody(d.Serialize())
+        discard self.Store().Save(c.Clone(), true)
+        self.Window().ShowNote(values.Must(n).Id())
+    }
+
+    fn ShowWindow(self) sit.Window {
+        if self.Window().IsNull() { self.Adopt(NewNotesWindow(self)) }
+        self.Window().base().Present()
+        self.Window().base().Window
+    }
+
+    fn Adopt(self, w NotesWindow) void {
+        self.SetWindow(w.Clone())
+        const w2 = w.Clone()
+        const owner = self.Clone()
+        discard w.base().Window.OnCloseRequest(fn() bool capture($w2, $owner) {
+            w2.Flush()
+            if owner.Window().Same(w2) {
+                owner.SetWindow(NoNotesWindow())
+            }
+            return false
+        })
+    }
+
+    fn PrepareMove(self) Result<bool, values.Fault> {
+        if !self.Window().IsNull() {
+            const done = self.Window().PrepareMove() else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn SaveModel(self) appcore.Variant {
+        return appcore.NewVariantDict(appcore.NoVariant()).End()
+    }
+
+    fn WindowKind(self, w sit.Window) String {
+        return "notes" if !NotesWindowOf(.Some(w)).IsNull() else ""
+    }
+
+    fn SaveWindow(self, w sit.Window) appcore.Variant {
+        return NotesWindowOf(.Some(w)).SaveMigration()
+    }
+
+    fn Files(self) cells.List<String> {
+        return self.Window().MigrationFiles() if !self.Window().IsNull() else cells.Texts()
+    }
+
+    fn RebuildWindow(self, kind String, data appcore.Variant) Option<sit.Window> {
+        if kind != "notes" return .None
+        if !self.Window().IsNull() {
+            self.Window().base().Destroy()
+        }
+        const w = NewNotesWindow(self)
+        self.Adopt(w)
+        w.RestoreMigration(data)
+        return .Some(w.base().Window)
+    }
+
+    fn OpenNote(self, id String) void {
+        self.base().Hold()
+        discard self.ShowWindow()
+        self.Window().ShowNote(id)
+        self.base().Release()
+    }
+}
+
+fn NoNotesApp() NotesApp { NotesApp { cell = cells.NullCell<notesAppData>() } }
+
+fn NewNotesApp(host sinty.AppHost) NotesApp {
+    NotesApp {
+        cell = cells.NewCell(notesAppData {
+            host = .Some(sinty.AppHost { Application = sinty.ApplicationHandle(host.Application) })
+            window = NoNotesWindow()
+            store = .None
+            settings = appcore.NoSettings()
+            sync = NoSyncController()
+            notebooks = NoNotebooks()
+            locks = NoSectionLocks()
+            trash = NoTrash()
+            history = NoHistory()
+            templates = NoTemplates()
+            lockedFiles = NoLockedFiles()
+            webAccess = NoWebAccess()
+            collab = NoNotesCollab()
+        })
+    }
+}
+
+/// The address of a file named on the command line, seen from the folder of the caller.
+fn commandLineUri(argument String, directory String) String {
+    if strings.Contains(argument, "://") || strings.StartsWith(argument, "file:") return strings.Copy(argument)
+    if strings.StartsWith(argument, "/") || directory == "" return platform.FileForCommandLine(argument).GetUri()
+    platform.FileForPath(values.JoinPath([strings.Copy(directory), strings.Copy(argument)])).GetUri()
+}
+
+fn collabCode() u64 { 1 }
+
+fn notesCode() u64 { 2 }
+
+/// The state that RunApp serves.
+struct NotesState implements sinty.AppState<NotesState> {
+    app NotesApp
+    collab Option<own sinty.Export>
+    notes Option<own sinty.Export>
+    pending cells.List<String>
+    folder String
+
+    fn Startup(&self, host sinty.AppHost) void {
+        self.notes = exportObject(host, "/dev/sinty/notes/Notes", NotesBusXml(), "dev.sinty.Notes1", notesCode())
+        self.collab = exportObject(host, "/dev/sinty/notes/Collab", NoteCollabBusXml(), "dev.sinty.Collab.Note1", collabCode())
+        NotesIntentsInstall(self.app)
+        self.app.Startup()
+    }
+
+    fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
+        self.pending = values.PlainList(arguments)
+        self.folder = strings.Copy(directory)
+        .Some(sinty.NewStartupRequest(.Activate, texts.NewList(), ""))
+    }
+
+    fn HasSearch(self) bool { true }
+
+    fn Search(&self, call sinty.SearchCall) void { NotesSearchAnswer(self.app, call) }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<NotesState> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<NotesState>("notes-1")
+        sinty.SingleTaskPlan<NotesState>("notes-1", "window", .Shell, fn(&state NotesState, context sinty.StartupContext) Result<void, sinty.StartupError> {
+            context.SetWindow(.Some(state.app.ShowWindow()))
+            state.serveArguments()
+            .Ok
+        })
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void {
+        discard request
+        discard self.app.ShowWindow()
+        self.serveArguments()
+    }
+
+    fn serveArguments(&self) void {
+        const args = replace self.pending with cells.Texts()
+        self.app.ServeArguments(args, self.folder)
+    }
+
+    fn Message(&self, code u64, $item Option<sinty.EventItem>) void {
+        const found = item else { return }
+        if code == notesCode() { NotesBusAnswer(self.app, sinty.CallOf($found)) } else {
+            if code == collabCode() { NoteCollabBusAnswer(self.app, sinty.CallOf($found)) }
+        }
+    }
+
+    fn Shutdown(&self) void {
+        self.app.Shutdown()
+        self.notes = .None
+        self.collab = .None
+    }
+
+    fn PrepareMove(&self) Result<void, sinty.MigrationError> {
+        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = strings.Copy(fault.Message) }) }
+        discard ready
+        .Ok
+    }
+
+    fn SaveModel(&self) sinty.Variant { appcore.SintyVariant(self.app.SaveModel()) }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String { self.app.WindowKind(window) }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant { appcore.SintyVariant(self.app.SaveWindow(window)) }
+
+    fn MigrationFiles(&self) texts.List { values.PlainTexts(self.app.Files()) }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> { self.app.RebuildWindow(kind, appcore.VariantFromSinty(data)) }
+}
+
+fn exportObject(host sinty.AppHost, path String, xml String, iface String, code u64) Option<own sinty.Export> {
+    const bus = host.Application.Bus() else { return .None }
+    match sinty.ExportCalls(bus, path, xml, iface, host.Emitter(), code) {
+        Ok(held): .Some($held)
+        Err(problem): {
+            values.Warn(problem)
+            .None
+        }
+    }
+}
+
+/// Runs the application to its end.
+fn Main(args [String]) i32 {
+    i18n.SetLocale("singularity-notes", i18n.ProgramLocaleDirectory())
+    sinty.RunApp<NotesState>("dev.sinty.notes", "singularity-notes", i18n.TrIn("singularity-notes", "Notes"), true, args, fn(host sinty.AppHost) NotesState {
+        NotesState { app = NewNotesApp(host) collab = .None notes = .None pending = cells.Texts() folder = "" }
+    })
+}
+
+fn NotesAppCss() String { "\n.notes-list {\n    background: transparent;\n    padding: 0 10px 16px 10px;\n}\n\n.notes-list > row {\n    border-radius: 12px;\n    padding: 9px 10px;\n    margin: 1px 0;\n}\n\n.notes-list > row:selected {\n    background-color: alpha(@accent_bg_color, 0.16);\n    color: inherit;\n}\n\n.notes-expander {\n    min-width: 20px;\n    min-height: 20px;\n    padding: 0;\n}\n\n.notes-pin,\n.notes-pinned image {\n    color: #e5a50a;\n}\n\n.notes-count {\n    font-size: 12px;\n    font-feature-settings: \"tnum\";\n    opacity: 0.55;\n}\n\n.notes-text,\n.notes-text text {\n    background: transparent;\n    font-size: 15px;\n    caret-color: currentColor;\n}\n\n.notes-format-bar {\n    border-bottom: 1px solid alpha(currentColor, 0.08);\n}\n\n.notes-page-header {\n    padding: 18px 32px 4px 32px;\n}\n\n.notes-title-entry {\n    font-size: 26px;\n    font-weight: 700;\n    background: transparent;\n    padding: 0;\n    min-height: 40px;\n}\n\n.notes-date-button {\n    padding: 2px 0;\n    min-height: 0;\n}\n\n.notes-date-button label {\n    font-size: 12px;\n}\n\n.notes-image {\n    border-radius: 10px;\n}\n\n.notes-resize-handle {\n    background: alpha(@accent_bg_color, 0.85);\n    border-radius: 7px 0 10px 0;\n    opacity: 0.0;\n}\n\n.notes-image-object:hover .notes-resize-handle {\n    opacity: 1.0;\n}\n\n.notes-file {\n    padding: 8px 12px;\n    border-radius: 12px;\n    background: alpha(currentColor, 0.05);\n}\n\n.notes-file-name {\n    font-weight: 600;\n}\n\n.notes-table {\n    border: 1px solid alpha(currentColor, 0.18);\n    border-radius: 6px;\n}\n\n.notes-cell {\n    border-right: 1px solid alpha(currentColor, 0.14);\n    border-bottom: 1px solid alpha(currentColor, 0.14);\n    border-radius: 0;\n    min-height: 30px;\n    padding: 2px 8px;\n    background: transparent;\n}\n\n.notes-cell-header {\n    font-weight: 700;\n    background: alpha(currentColor, 0.05);\n}\n\n.notes-shade-0, .notes-shade-0 text { background: alpha(#fff3bf, 0.9); color: #1e1e1e; }\n.notes-shade-1, .notes-shade-1 text { background: alpha(#d3f9d8, 0.9); color: #1e1e1e; }\n.notes-shade-2, .notes-shade-2 text { background: alpha(#d0ebff, 0.9); color: #1e1e1e; }\n.notes-shade-3, .notes-shade-3 text { background: alpha(#ffe3e3, 0.9); color: #1e1e1e; }\n.notes-shade-4, .notes-shade-4 text { background: alpha(#f3d9fa, 0.9); color: #1e1e1e; }\n.notes-shade-5, .notes-shade-5 text { background: alpha(#e9ecef, 0.9); color: #1e1e1e; }\n.notes-shade-6, .notes-shade-6 text { background: alpha(#ffd8a8, 0.9); color: #1e1e1e; }\n\n.notes-ink-frame {\n    border: 1px dashed alpha(currentColor, 0.18);\n    border-radius: 8px;\n}\n\n.notes-ink-handle {\n    min-width: 80px;\n    border-radius: 4px;\n    background: alpha(currentColor, 0.12);\n}\n\n.notes-ink-handle:hover {\n    background: alpha(@accent_bg_color, 0.6);\n}\n\n.notes-canvas {\n    background: transparent;\n}\n\n.notes-container {\n    border-radius: 8px;\n    border: 1px solid transparent;\n}\n\n.notes-container:hover,\n.notes-container:focus-within {\n    border-color: alpha(currentColor, 0.18);\n}\n\n.notes-container-grip {\n    border-radius: 8px 8px 0 0;\n}\n\n.notes-container.page-selected {\n    border-color: @accent_bg_color;\n    background: alpha(@accent_bg_color, 0.12);\n}\n\n.notes-container:hover .notes-container-grip,\n.notes-container:focus-within .notes-container-grip {\n    background: alpha(currentColor, 0.08);\n}\n\n.notes-container-edge:hover {\n    background: alpha(@accent_bg_color, 0.35);\n}\n\n.notes-recording {\n    padding: 6px 10px;\n    border-radius: 12px;\n    background: alpha(currentColor, 0.05);\n}\n\n.notes-transcript {\n    font-style: italic;\n    opacity: 0.8;\n    margin-top: 4px;\n}\n\n.notes-record-bar {\n    padding: 8px 24px;\n    background: alpha(#e01b24, 0.1);\n}\n\n.notes-record-dot {\n    color: #e01b24;\n}\n\n.notes-tag-chip {\n    color: #9141ac;\n}\n\n.notes-tag-important, .notes-tag-critical { color: #e5a50a; }\n.notes-tag-question { color: #1c71d8; }\n.notes-tag-idea { color: #e5a50a; }\n.notes-tag-highlight { color: #c88800; }\n.notes-tag-password, .notes-tag-priority-1 { color: #e01b24; }\n.notes-tag-priority-2 { color: #ff7800; }\n.notes-tag-contact, .notes-tag-phone, .notes-tag-callback, .notes-tag-address { color: #2ec27e; }\n\n.notes-bg-yellow .notes-text, .notes-bg-yellow .notes-canvas, .notes-bg-yellow .notes-page-header { background-color: #fff9db; color: #1e1e22; }\n.notes-bg-green .notes-text, .notes-bg-green .notes-canvas, .notes-bg-green .notes-page-header { background-color: #ebfbee; color: #1e1e22; }\n.notes-bg-blue .notes-text, .notes-bg-blue .notes-canvas, .notes-bg-blue .notes-page-header { background-color: #e7f5ff; color: #1e1e22; }\n.notes-bg-pink .notes-text, .notes-bg-pink .notes-canvas, .notes-bg-pink .notes-page-header { background-color: #fff0f6; color: #1e1e22; }\n.notes-bg-purple .notes-text, .notes-bg-purple .notes-canvas, .notes-bg-purple .notes-page-header { background-color: #f3f0ff; color: #1e1e22; }\n.notes-bg-grey .notes-text, .notes-bg-grey .notes-canvas, .notes-bg-grey .notes-page-header { background-color: #f1f3f5; color: #1e1e22; }\n.notes-bg-orange .notes-text, .notes-bg-orange .notes-canvas, .notes-bg-orange .notes-page-header { background-color: #fff4e6; color: #1e1e22; }\n\n.notes-bg-yellow entry, .notes-bg-yellow entry text, .notes-bg-yellow .notes-page-header label, .notes-bg-yellow .notes-canvas label { color: #1e1e22; }\n.notes-bg-green entry, .notes-bg-green entry text, .notes-bg-green .notes-page-header label, .notes-bg-green .notes-canvas label { color: #1e1e22; }\n.notes-bg-blue entry, .notes-bg-blue entry text, .notes-bg-blue .notes-page-header label, .notes-bg-blue .notes-canvas label { color: #1e1e22; }\n.notes-bg-pink entry, .notes-bg-pink entry text, .notes-bg-pink .notes-page-header label, .notes-bg-pink .notes-canvas label { color: #1e1e22; }\n.notes-bg-purple entry, .notes-bg-purple entry text, .notes-bg-purple .notes-page-header label, .notes-bg-purple .notes-canvas label { color: #1e1e22; }\n.notes-bg-grey entry, .notes-bg-grey entry text, .notes-bg-grey .notes-page-header label, .notes-bg-grey .notes-canvas label { color: #1e1e22; }\n.notes-bg-orange entry, .notes-bg-orange entry text, .notes-bg-orange .notes-page-header label, .notes-bg-orange .notes-canvas label { color: #1e1e22; }\n.notes-bg-yellow .notes-check check:not(:checked):not(:indeterminate), .notes-bg-green .notes-check check:not(:checked):not(:indeterminate), .notes-bg-blue .notes-check check:not(:checked):not(:indeterminate), .notes-bg-pink .notes-check check:not(:checked):not(:indeterminate), .notes-bg-purple .notes-check check:not(:checked):not(:indeterminate), .notes-bg-grey .notes-check check:not(:checked):not(:indeterminate), .notes-bg-orange .notes-check check:not(:checked):not(:indeterminate) { background-color: rgba(30, 30, 34, 0.06); background-image: none; border-color: rgba(30, 30, 34, 0.45); }\n.notes-bg-yellow .notes-check check:hover, .notes-bg-green .notes-check check:hover, .notes-bg-blue .notes-check check:hover, .notes-bg-pink .notes-check check:hover, .notes-bg-purple .notes-check check:hover, .notes-bg-grey .notes-check check:hover, .notes-bg-orange .notes-check check:hover { border-color: @accent_color; }\n\n.notes-trash-preview {\n    font-size: 14px;\n    padding: 4px;\n}\n\n.notes-template {\n    padding: 14px 10px;\n    border-radius: 14px;\n}\n\n.notes-math-steps {\n    font-family: monospace;\n    font-size: 14px;\n}\n\n.notes-presence {\n    font-size: 12px;\n    font-weight: 600;\n    color: #26a269;\n}\n\n.notes-reader-text {\n    font-family: serif;\n}\n\n.notes-reader-light, .notes-reader-light text { background-color: #ffffff; color: #1e1e22; }\n.notes-reader-sepia, .notes-reader-sepia text { background-color: #f4ecd8; color: #3b2f1e; }\n.notes-reader-dark, .notes-reader-dark text { background-color: #1e1e22; color: #e8e8ea; }\n\n.notes-translation {\n    font-size: 15px;\n}\n\n.notes-add-page {\n    border-radius: 10px;\n}\n" }

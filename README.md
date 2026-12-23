@@ -9,9 +9,9 @@ Notes for the [Singularity Desktop Environment](https://github.com/singularityos
 ## Requirements
 
 - [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4, libgee-0.8, json-glib-1.0, libsoup-3.0, gstreamer-1.0, poppler-glib, libxml-2.0, zlib, gnutls, pangocairo
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- [Foundation](https://github.com/mirkobrombin/foundation-lang) SDK
+- gstreamer-1.0, poppler-glib, libxml-2.0, zlib, gnutls
+- [SIT](https://github.com/singularityos-lab/sit) and [libsinty](https://github.com/singularityos-lab/libsinty)
 
 ## Build & Install
 
@@ -23,7 +23,7 @@ meson install -C build
 
 ## Third-party code
 
-- `tests/onenote_test.vala`: the ink test fixture comes from [onenote.rs](https://github.com/msiemens/onenote.rs), Mozilla Public License 2.0.
+- `legacy/tests/onenote_test.vala`: the ink test fixture comes from [onenote.rs](https://github.com/msiemens/onenote.rs), Mozilla Public License 2.0.
 
 ## License
 

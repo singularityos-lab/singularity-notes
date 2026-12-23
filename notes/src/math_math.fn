@@ -1,0 +1,1278 @@
+package notes
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct mathNodeData {
+    made bool
+}
+
+enum mathNodeSort {
+    Plain
+    NumNode(cells.Cell<numNodeData>)
+    VarNode(cells.Cell<varNodeData>)
+    BinNode(cells.Cell<binNodeData>)
+    NegNode(cells.Cell<negNodeData>)
+    FuncNode(cells.Cell<funcNodeData>)
+}
+
+methods mathNodeSort {
+    fn Clone(self) mathNodeSort {
+        match self {
+            Plain: .Plain
+            NumNode(held): .NumNode(held.Clone())
+            VarNode(held): .VarNode(held.Clone())
+            BinNode(held): .BinNode(held.Clone())
+            NegNode(held): .NegNode(held.Clone())
+            FuncNode(held): .FuncNode(held.Clone())
+        }
+    }
+
+    fn asNumNode(self, node MathNode) NumNode {
+        match self {
+            NumNode(held): NumNode { base = node.Clone() cell = held.Clone() }
+            _: NoNumNode()
+        }
+    }
+
+    fn isNumNode(self) bool {
+        match self {
+            NumNode(_held): true
+            _: false
+        }
+    }
+
+    fn asVarNode(self, node MathNode) VarNode {
+        match self {
+            VarNode(held): VarNode { base = node.Clone() cell = held.Clone() }
+            _: NoVarNode()
+        }
+    }
+
+    fn isVarNode(self) bool {
+        match self {
+            VarNode(_held): true
+            _: false
+        }
+    }
+
+    fn asBinNode(self, node MathNode) BinNode {
+        match self {
+            BinNode(held): BinNode { base = node.Clone() cell = held.Clone() }
+            _: NoBinNode()
+        }
+    }
+
+    fn isBinNode(self) bool {
+        match self {
+            BinNode(_held): true
+            _: false
+        }
+    }
+
+    fn asNegNode(self, node MathNode) NegNode {
+        match self {
+            NegNode(held): NegNode { base = node.Clone() cell = held.Clone() }
+            _: NoNegNode()
+        }
+    }
+
+    fn isNegNode(self) bool {
+        match self {
+            NegNode(_held): true
+            _: false
+        }
+    }
+
+    fn asFuncNode(self, node MathNode) FuncNode {
+        match self {
+            FuncNode(held): FuncNode { base = node.Clone() cell = held.Clone() }
+            _: NoFuncNode()
+        }
+    }
+
+    fn isFuncNode(self) bool {
+        match self {
+            FuncNode(_held): true
+            _: false
+        }
+    }
+}
+
+struct MathNode implements cells.Handle<MathNode> {
+    cell cells.Cell<mathNodeData>
+    sort mathNodeSort
+
+    fn Clone(self) MathNode { MathNode { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other MathNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Eval(self, x f64) Result<f64, values.Fault> {
+        if self.IsFuncNode() return self.AsFuncNode().Eval(x)
+        if self.IsNegNode() return self.AsNegNode().Eval(x)
+        if self.IsBinNode() return self.AsBinNode().Eval(x)
+        if self.IsVarNode() return self.AsVarNode().Eval(x)
+        if self.IsNumNode() return self.AsNumNode().Eval(x)
+        panic("abstract")
+    }
+
+    fn UsesX(self) bool {
+        if self.IsFuncNode() return self.AsFuncNode().UsesX()
+        if self.IsNegNode() return self.AsNegNode().UsesX()
+        if self.IsBinNode() return self.AsBinNode().UsesX()
+        if self.IsVarNode() return self.AsVarNode().UsesX()
+        if self.IsNumNode() return self.AsNumNode().UsesX()
+        panic("abstract")
+    }
+
+    fn AsNumNode(self) NumNode { self.sort.asNumNode(self) }
+
+    fn IsNumNode(self) bool { self.sort.isNumNode() }
+
+    fn AsVarNode(self) VarNode { self.sort.asVarNode(self) }
+
+    fn IsVarNode(self) bool { self.sort.isVarNode() }
+
+    fn AsBinNode(self) BinNode { self.sort.asBinNode(self) }
+
+    fn IsBinNode(self) bool { self.sort.isBinNode() }
+
+    fn AsNegNode(self) NegNode { self.sort.asNegNode(self) }
+
+    fn IsNegNode(self) bool { self.sort.isNegNode() }
+
+    fn AsFuncNode(self) FuncNode { self.sort.asFuncNode(self) }
+
+    fn IsFuncNode(self) bool { self.sort.isFuncNode() }
+}
+
+fn NoMathNode() MathNode { MathNode { cell = cells.NullCell<mathNodeData>() sort = .Plain } }
+
+fn mathNodeFields() mathNodeData {
+
+    mathNodeData {
+        made = true
+    }
+}
+
+struct numNodeData {
+    value f64
+}
+
+struct NumNode implements cells.Handle<NumNode> {
+    base MathNode
+    cell cells.Cell<numNodeData>
+
+    fn Clone(self) NumNode { NumNode { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other NumNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Value(self) f64 { cells.Read(self.cell, fn(data numNodeData) f64 { data.value }) }
+
+    fn SetValue(self, value f64) void { self.cell.Edit(fn(&data numNodeData) void capture(value) { data.value = value }) }
+
+    fn Eval(self, x f64) f64 {
+        return self.Value()
+    }
+
+    fn UsesX(self) bool {
+        return false
+    }
+}
+
+fn NoNumNode() NumNode { NumNode { base = NoMathNode() cell = cells.NullCell<numNodeData>() } }
+
+fn numNodeFields() numNodeData {
+
+    numNodeData {
+        value = 0.0
+    }
+}
+
+fn freshNumNode() NumNode {
+    const cell0 = cells.NewCell(numNodeFields())
+    NumNode { base = MathNode { cell = cells.NewCell(mathNodeFields()) sort = .NumNode(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewNumNode(v f64) NumNode {
+    const made = freshNumNode()
+    made.SetValue(v)
+    made
+}
+
+struct varNodeData {
+    made bool
+}
+
+struct VarNode implements cells.Handle<VarNode> {
+    base MathNode
+    cell cells.Cell<varNodeData>
+
+    fn Clone(self) VarNode { VarNode { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other VarNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Eval(self, x f64) f64 {
+        return x
+    }
+
+    fn UsesX(self) bool {
+        return true
+    }
+}
+
+fn NoVarNode() VarNode { VarNode { base = NoMathNode() cell = cells.NullCell<varNodeData>() } }
+
+fn varNodeFields() varNodeData {
+
+    varNodeData {
+        made = true
+    }
+}
+
+fn freshVarNode() VarNode {
+    const cell0 = cells.NewCell(varNodeFields())
+    VarNode { base = MathNode { cell = cells.NewCell(mathNodeFields()) sort = .VarNode(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewVarNode() VarNode {
+    const made = freshVarNode()
+    made
+}
+
+struct binNodeData {
+    op u8
+    a MathNode
+    b MathNode
+}
+
+struct BinNode implements cells.Handle<BinNode> {
+    base MathNode
+    cell cells.Cell<binNodeData>
+
+    fn Clone(self) BinNode { BinNode { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other BinNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Op(self) u8 { cells.Read(self.cell, fn(data binNodeData) u8 { data.op }) }
+
+    fn SetOp(self, value u8) void { self.cell.Edit(fn(&data binNodeData) void capture(value) { data.op = value }) }
+
+    fn A(self) MathNode { cells.Read(self.cell, fn(data binNodeData) MathNode { data.a.Clone() }) }
+
+    fn SetA(self, value MathNode) void { self.cell.Edit(fn(&data binNodeData) void capture(value) { data.a = value.Clone() }) }
+
+    fn B(self) MathNode { cells.Read(self.cell, fn(data binNodeData) MathNode { data.b.Clone() }) }
+
+    fn SetB(self, value MathNode) void { self.cell.Edit(fn(&data binNodeData) void capture(value) { data.b = value.Clone() }) }
+
+    fn Eval(self, x f64) Result<f64, values.Fault> {
+        const got = self.A().Eval(x) else fault { return .Err(fault) }
+        const l = got
+        const got2 = self.B().Eval(x) else fault { return .Err(fault) }
+        const r = got2
+        const subject = self.Op()
+        if subject == 43 return .Ok(l + r)
+        if subject == 45 return .Ok(l - r)
+        if subject == 42 return .Ok(l * r)
+        if subject == 47 {
+            if r == 0.0 {
+                return .Err(values.NewFault("Singularity.Apps.Notes.MathError.DOMAIN", i18n.TrIn("singularity-notes", "Division by zero")))
+            }
+            return .Ok(l / r)
+        }
+        if subject == 94 return .Ok(numeric.Pow(l, r))
+        return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", "op"))
+    }
+
+    fn UsesX(self) bool {
+        return self.A().UsesX() || self.B().UsesX()
+    }
+}
+
+fn NoBinNode() BinNode { BinNode { base = NoMathNode() cell = cells.NullCell<binNodeData>() } }
+
+fn binNodeFields() binNodeData {
+
+    binNodeData {
+        op = 0
+        a = NoMathNode()
+        b = NoMathNode()
+    }
+}
+
+fn freshBinNode() BinNode {
+    const cell0 = cells.NewCell(binNodeFields())
+    BinNode { base = MathNode { cell = cells.NewCell(mathNodeFields()) sort = .BinNode(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewBinNode(op u8, a MathNode, b MathNode) BinNode {
+    const made = freshBinNode()
+    made.SetOp(op)
+    made.SetA(a.Clone())
+    made.SetB(b.Clone())
+    made
+}
+
+struct negNodeData {
+    a MathNode
+}
+
+struct NegNode implements cells.Handle<NegNode> {
+    base MathNode
+    cell cells.Cell<negNodeData>
+
+    fn Clone(self) NegNode { NegNode { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other NegNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn A(self) MathNode { cells.Read(self.cell, fn(data negNodeData) MathNode { data.a.Clone() }) }
+
+    fn SetA(self, value MathNode) void { self.cell.Edit(fn(&data negNodeData) void capture(value) { data.a = value.Clone() }) }
+
+    fn Eval(self, x f64) Result<f64, values.Fault> {
+        const got = self.A().Eval(x) else fault { return .Err(fault) }
+        return .Ok(-got)
+    }
+
+    fn UsesX(self) bool {
+        return self.A().UsesX()
+    }
+}
+
+fn NoNegNode() NegNode { NegNode { base = NoMathNode() cell = cells.NullCell<negNodeData>() } }
+
+fn negNodeFields() negNodeData {
+
+    negNodeData {
+        a = NoMathNode()
+    }
+}
+
+fn freshNegNode() NegNode {
+    const cell0 = cells.NewCell(negNodeFields())
+    NegNode { base = MathNode { cell = cells.NewCell(mathNodeFields()) sort = .NegNode(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewNegNode(a MathNode) NegNode {
+    const made = freshNegNode()
+    made.SetA(a.Clone())
+    made
+}
+
+struct funcNodeData {
+    name String
+    arg MathNode
+}
+
+struct FuncNode implements cells.Handle<FuncNode> {
+    base MathNode
+    cell cells.Cell<funcNodeData>
+
+    fn Clone(self) FuncNode { FuncNode { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other FuncNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data funcNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data funcNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Arg(self) MathNode { cells.Read(self.cell, fn(data funcNodeData) MathNode { data.arg.Clone() }) }
+
+    fn SetArg(self, value MathNode) void { self.cell.Edit(fn(&data funcNodeData) void capture(value) { data.arg = value.Clone() }) }
+
+    fn Eval(self, x f64) Result<f64, values.Fault> {
+        const got = self.Arg().Eval(x) else fault { return .Err(fault) }
+        const v = got
+        const subject = self.Name()
+        if subject == "sin" return .Ok(numeric.Sin(v))
+        if subject == "cos" return .Ok(numeric.Cos(v))
+        if subject == "tan" return .Ok(numeric.Tan(v))
+        if subject == "asin" || subject == "arcsin" return .Ok(numeric.Asin(v))
+        if subject == "acos" || subject == "arccos" return .Ok(numeric.Acos(v))
+        if subject == "atan" || subject == "arctan" return .Ok(numeric.Atan(v))
+        if subject == "sqrt" {
+            if v < 0.0 {
+                return .Err(values.NewFault("Singularity.Apps.Notes.MathError.DOMAIN", i18n.TrIn("singularity-notes", "Square root of a negative number")))
+            }
+            return .Ok(numeric.Sqrt(v))
+        }
+        if subject == "ln" {
+            if v <= 0.0 {
+                return .Err(values.NewFault("Singularity.Apps.Notes.MathError.DOMAIN", i18n.TrIn("singularity-notes", "Logarithm of a non-positive number")))
+            }
+            return .Ok(numeric.Log(v))
+        }
+        if subject == "log" {
+            if v <= 0.0 {
+                return .Err(values.NewFault("Singularity.Apps.Notes.MathError.DOMAIN", i18n.TrIn("singularity-notes", "Logarithm of a non-positive number")))
+            }
+            return .Ok(numeric.Log10(v))
+        }
+        if subject == "exp" return .Ok(numeric.Exp(v))
+        if subject == "abs" return .Ok(numeric.Abs(v))
+        return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-notes", "Unknown function %s"), self.Name())))
+    }
+
+    fn UsesX(self) bool {
+        return self.Arg().UsesX()
+    }
+}
+
+fn NoFuncNode() FuncNode { FuncNode { base = NoMathNode() cell = cells.NullCell<funcNodeData>() } }
+
+fn funcNodeFields() funcNodeData {
+
+    funcNodeData {
+        name = ""
+        arg = NoMathNode()
+    }
+}
+
+fn freshFuncNode() FuncNode {
+    const cell0 = cells.NewCell(funcNodeFields())
+    FuncNode { base = MathNode { cell = cells.NewCell(mathNodeFields()) sort = .FuncNode(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewFuncNode(name String, arg MathNode) FuncNode {
+    const made = freshFuncNode()
+    made.SetName(strings.Copy(name))
+    made.SetArg(arg.Clone())
+    made
+}
+
+struct mathParserData {
+    s String
+    i i32
+}
+
+struct MathParser implements cells.Handle<MathParser> {
+    cell cells.Cell<mathParserData>
+
+    fn Clone(self) MathParser { MathParser { cell = self.cell.Clone() } }
+
+    fn Same(self, other MathParser) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn S(self) String { cells.Read(self.cell, fn(data mathParserData) String { strings.Copy(data.s) }) }
+
+    fn SetS(self, value String) void { self.cell.Edit(fn(&data mathParserData) void capture(value) { data.s = strings.Copy(value) }) }
+
+    fn I(self) i32 { cells.Read(self.cell, fn(data mathParserData) i32 { data.i }) }
+
+    fn SetI(self, value i32) void { self.cell.Edit(fn(&data mathParserData) void capture(value) { data.i = value }) }
+
+    fn Skip(self) void {
+        while self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 32 || cells.ByteAt(self.S(), self.I()) == 9) {
+            self.SetI(self.I() + 1)
+        }
+    }
+
+    fn ParseSum(self) Result<MathNode, values.Fault> {
+        const got = self.ParseProduct() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while true {
+            self.Skip()
+            if self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 43 || cells.ByteAt(self.S(), self.I()) == 45) {
+                const before = self.I()
+                self.SetI(self.I() + 1)
+                const op = cells.ByteAt(self.S(), before)
+                const got2 = self.ParseProduct() else fault { return .Err(fault) }
+                left = NewBinNode(op, left, got2).base.Clone()
+            } else {
+                return .Ok(left.Clone())
+            }
+        }
+        panic("not reached")
+    }
+
+    fn ParseProduct(self) Result<MathNode, values.Fault> {
+        const got = self.ParseUnary() else fault { return .Err(fault) }
+        var left = got.Clone()
+        while true {
+            self.Skip()
+            if self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 42 || cells.ByteAt(self.S(), self.I()) == 47) {
+                const before = self.I()
+                self.SetI(self.I() + 1)
+                const op = cells.ByteAt(self.S(), before)
+                const got2 = self.ParseUnary() else fault { return .Err(fault) }
+                left = NewBinNode(op, left, got2).base.Clone()
+            } else {
+                if self.I() < cells.Length(self.S()) && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) || cells.ByteAt(self.S(), self.I()) == 40 || cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) || cells.ByteAt(self.S(), self.I()) == 46) {
+                    const got2 = self.ParsePower() else fault { return .Err(fault) }
+                    left = NewBinNode(42, left, got2).base.Clone()
+                } else {
+                    return .Ok(left.Clone())
+                }
+            }
+        }
+        panic("not reached")
+    }
+
+    fn ParseUnary(self) Result<MathNode, values.Fault> {
+        self.Skip()
+        if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 45 {
+            self.SetI(self.I() + 1)
+            const got = self.ParseUnary() else fault { return .Err(fault) }
+            return .Ok(NewNegNode(got).base.Clone())
+        }
+        if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 43 {
+            self.SetI(self.I() + 1)
+            const got = self.ParseUnary() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.ParsePower() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ParsePower(self) Result<MathNode, values.Fault> {
+        const got = self.ParseAtom() else fault { return .Err(fault) }
+        const b = got.Clone()
+        self.Skip()
+        if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 94 {
+            self.SetI(self.I() + 1)
+            const got2 = self.ParseUnary() else fault { return .Err(fault) }
+            return .Ok(NewBinNode(94, b, got2).base.Clone())
+        }
+        return .Ok(b)
+    }
+
+    fn ParseAtom(self) Result<MathNode, values.Fault> {
+        self.Skip()
+        if self.I() >= cells.Length(self.S()) {
+            return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.TrIn("singularity-notes", "The expression ends too early")))
+        }
+        const c = cells.ByteAt(self.S(), self.I())
+        if c == 40 {
+            self.SetI(self.I() + 1)
+            const got = self.ParseSum() else fault { return .Err(fault) }
+            const n = got.Clone()
+            self.Skip()
+            if self.I() >= cells.Length(self.S()) || cells.ByteAt(self.S(), self.I()) != 41 {
+                return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.TrIn("singularity-notes", "A closing parenthesis is missing")))
+            }
+            self.SetI(self.I() + 1)
+            return .Ok(n)
+        }
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 {
+            const start = self.I()
+            while self.I() < cells.Length(self.S()) && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) || cells.ByteAt(self.S(), self.I()) == 46 || cells.ByteAt(self.S(), self.I()) == 44) {
+                self.SetI(self.I() + 1)
+            }
+            if self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 101 || cells.ByteAt(self.S(), self.I()) == 69) && self.I() + 1 < cells.Length(self.S()) && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I() + 1)))) || cells.ByteAt(self.S(), self.I() + 1) == 45) {
+                self.SetI(self.I() + 1)
+                if cells.ByteAt(self.S(), self.I()) == 45 {
+                    self.SetI(self.I() + 1)
+                }
+                while self.I() < cells.Length(self.S()) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) {
+                    self.SetI(self.I() + 1)
+                }
+            }
+            return .Ok(NewNumNode(values.ParseReal(values.Replaced(cells.Substring(self.S(), start, self.I() - start), ",", "."))).base.Clone())
+        }
+        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) {
+            const start = self.I()
+            while self.I() < cells.Length(self.S()) && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) {
+                self.SetI(self.I() + 1)
+            }
+            const name = values.Down(cells.Substring(self.S(), start, self.I() - start))
+            if name == "x" return .Ok(NewVarNode().base.Clone())
+            if name == "pi" return .Ok(NewNumNode(numeric.Pi()).base.Clone())
+            if name == "e" return .Ok(NewNumNode(2.718281828459045).base.Clone())
+            const funcs = cells.TextsOf(["sin", "cos", "tan", "asin", "acos", "atan", "arcsin", "arccos", "arctan", "sqrt", "ln", "log", "exp", "abs"])
+            if funcs.Contains(name) {
+                self.Skip()
+                var arg = NoMathNode()
+                if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 40 {
+                    const got = self.ParseAtom() else fault { return .Err(fault) }
+                    arg = got.Clone()
+                } else {
+                    const got = self.ParsePower() else fault { return .Err(fault) }
+                    arg = got.Clone()
+                }
+                return .Ok(NewFuncNode(name, arg).base.Clone())
+            }
+            if strings.StartsWith(name, "x") {
+                self.SetI(start + 1)
+                return .Ok(NewVarNode().base.Clone())
+            }
+            return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-notes", "Unknown name “%s”"), name)))
+        }
+        return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-notes", "Unexpected “%s”"), values.ByteText(c))))
+    }
+}
+
+fn NoMathParser() MathParser { MathParser { cell = cells.NullCell<mathParserData>() } }
+
+fn mathParserFields() mathParserData {
+
+    mathParserData {
+        s = ""
+        i = 0
+    }
+}
+
+fn freshMathParser() MathParser {
+
+    MathParser { cell = cells.NewCell(mathParserFields()) }
+}
+
+fn NewMathParser() MathParser {
+    const made = freshMathParser()
+    made
+}
+
+fn MathParserParse(text String) Result<MathNode, values.Fault> {
+    const p = NewMathParser()
+    p.SetS(MathParserNormalize(text))
+    p.SetI(0)
+    const got = p.ParseSum() else fault { return .Err(fault) }
+    const n = got.Clone()
+    p.Skip()
+    if p.I() < cells.Length(p.S()) {
+        return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-notes", "Unexpected “%s”"), cells.Substring(p.S(), p.I(), 1))))
+    }
+    return .Ok(n)
+}
+
+fn MathParserNormalize(text String) String {
+    var t = cells.Strip(text)
+    t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(t, "\\left", ""), "\\right", ""), "\\cdot", "*"), "\\times", "*"), "\\div", "/")
+    t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(t, "\\pi", "pi"), "π", "pi"), "×", "*"), "÷", "/"), "−", "-"), "²", "^2"), "³", "^3")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("\\\\frac\\{([^{}]*)\\}\\{([^{}]*)\\}", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const frac = got.Clone()
+        for k in range(0, 6, 1) {
+            const got2 = frac.Replace(t, 0, "((\\1)/(\\2))") else fault {
+                failure = .Some(fault)
+                break
+            }
+            t = strings.Copy(got2)
+        }
+        if !failure.IsNone() break
+        const got2 = platform.NewRegex("\\\\sqrt\\{([^{}]*)\\}", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got3 = got2.Replace(t, 0, "sqrt(\\1)") else fault {
+            failure = .Some(fault)
+            break
+        }
+        t = strings.Copy(got3)
+        const got4 = platform.NewRegex("\\\\(sin|cos|tan|ln|log|exp)", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got5 = got4.Replace(t, 0, "\\1") else fault {
+            failure = .Some(fault)
+            break
+        }
+        t = strings.Copy(got5)
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    t = values.Replaced(values.Replaced(values.Replaced(t, "{", "("), "}", ")"), "\\", "")
+    return t
+}
+
+struct mathSolutionData {
+    steps cells.List<String>
+    answer String
+    function MathNode
+    roots cells.List<f64>
+}
+
+struct MathSolution implements cells.Handle<MathSolution> {
+    cell cells.Cell<mathSolutionData>
+
+    fn Clone(self) MathSolution { MathSolution { cell = self.cell.Clone() } }
+
+    fn Same(self, other MathSolution) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Steps(self) cells.List<String> { cells.Read(self.cell, fn(data mathSolutionData) cells.List<String> { data.steps.Clone() }) }
+
+    fn SetSteps(self, value cells.List<String>) void { self.cell.Edit(fn(&data mathSolutionData) void capture(value) { data.steps = value.Clone() }) }
+
+    fn Answer(self) String { cells.Read(self.cell, fn(data mathSolutionData) String { strings.Copy(data.answer) }) }
+
+    fn SetAnswer(self, value String) void { self.cell.Edit(fn(&data mathSolutionData) void capture(value) { data.answer = strings.Copy(value) }) }
+
+    fn Function(self) MathNode { cells.Read(self.cell, fn(data mathSolutionData) MathNode { data.function.Clone() }) }
+
+    fn SetFunction(self, value MathNode) void { self.cell.Edit(fn(&data mathSolutionData) void capture(value) { data.function = value.Clone() }) }
+
+    fn Roots(self) cells.List<f64> { cells.Read(self.cell, fn(data mathSolutionData) cells.List<f64> { data.roots.Clone() }) }
+
+    fn SetRoots(self, value cells.List<f64>) void { self.cell.Edit(fn(&data mathSolutionData) void capture(value) { data.roots = value.Clone() }) }
+}
+
+fn NoMathSolution() MathSolution { MathSolution { cell = cells.NullCell<mathSolutionData>() } }
+
+fn mathSolutionFields() mathSolutionData {
+
+    mathSolutionData {
+        steps = cells.Texts()
+        answer = ""
+        function = NoMathNode()
+        roots = cells.Reals()
+    }
+}
+
+fn freshMathSolution() MathSolution {
+
+    MathSolution { cell = cells.NewCell(mathSolutionFields()) }
+}
+
+fn NewMathSolution() MathSolution {
+    const made = freshMathSolution()
+    made
+}
+
+struct mathSolverData {
+    made bool
+}
+
+struct MathSolver implements cells.Handle<MathSolver> {
+    cell cells.Cell<mathSolverData>
+
+    fn Clone(self) MathSolver { MathSolver { cell = self.cell.Clone() } }
+
+    fn Same(self, other MathSolver) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMathSolver() MathSolver { MathSolver { cell = cells.NullCell<mathSolverData>() } }
+
+fn mathSolverFields() mathSolverData {
+
+    mathSolverData {
+        made = true
+    }
+}
+
+fn freshMathSolver() MathSolver {
+
+    MathSolver { cell = cells.NewCell(mathSolverFields()) }
+}
+
+fn NewMathSolver() MathSolver {
+    const made = freshMathSolver()
+    made
+}
+
+fn MathSolverFmt(v f64) String {
+    if numeric.IsNaN(v) return i18n.TrIn("singularity-notes", "undefined")
+    if values.InfinitySign(v) != 0 {
+        return "∞" if v > 0.0 else "-∞"
+    }
+    const r = numeric.Round(v)
+    if numeric.Abs(v - r) < 1e-9 return i18n.FormatFixed(r, 0)
+    const outS = i18n.FormatGeneral(v, 6)
+    return outS
+}
+
+fn MathSolverSolve(input String) Result<MathSolution, values.Fault> {
+    const sol = NewMathSolution()
+    const text = MathParserNormalize(input)
+    const eq = cells.IndexOf(text, "=", 0)
+    if eq < 0 {
+        const got = MathParserParse(text) else fault { return .Err(fault) }
+        const node = got.Clone()
+        if !node.UsesX() {
+            const got2 = node.Eval(0.0) else fault { return .Err(fault) }
+            const v = got2
+            sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Evaluate: %s"), text))
+            sol.SetAnswer(text + " = " + MathSolverFmt(v))
+            sol.Steps().Add(sol.Answer())
+            return .Ok(sol)
+        }
+        sol.SetFunction(node.Clone())
+        sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Function: y = %s"), text))
+        const d = MathSolverDescribePolynomial(node)
+        if !d.IsNone() {
+            sol.Steps().Add(cells.OrEmpty(d))
+        }
+        MathSolverFindRoots(node, sol)
+        if sol.Roots().Size() > 0 {
+            var parts = cells.Texts()
+            for r in sol.Roots().Items() {
+                parts.Add("x = " + MathSolverFmt(r))
+            }
+            sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Zeros: %s"), cells.Join(", ", parts)))
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = node.Eval(0.0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Value at x = 0: y = %s"), MathSolverFmt(got2)))
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Notes.MathError") {
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        sol.SetAnswer(i18n.Fill1(i18n.TrIn("singularity-notes", "Graph of y = %s"), text))
+        return .Ok(sol)
+    }
+    const lhs = cells.Substring(text, 0, eq)
+    const rhs = cells.Substring(text, eq + 1, -1)
+    const got = MathParserParse(lhs) else fault { return .Err(fault) }
+    const l = got.Clone()
+    const got2 = MathParserParse(rhs) else fault { return .Err(fault) }
+    const r = got2.Clone()
+    const f = NewBinNode(45, l, r)
+    sol.SetFunction(f.base.Clone())
+    sol.Steps().Add(i18n.Fill2(i18n.TrIn("singularity-notes", "Equation: %s = %s"), cells.Strip(lhs), cells.Strip(rhs)))
+    if !f.UsesX() {
+        const got3 = f.Eval(0.0) else fault { return .Err(fault) }
+        const v = got3
+        sol.SetAnswer(i18n.TrIn("singularity-notes", "The equation is always true") if numeric.Abs(v) < 1e-9 else i18n.TrIn("singularity-notes", "The equation is never true"))
+        sol.Steps().Add(sol.Answer())
+        return .Ok(sol)
+    }
+    sol.Steps().Add(i18n.Fill2(i18n.TrIn("singularity-notes", "Move everything to one side: %s - (%s) = 0"), cells.Strip(lhs), cells.Strip(rhs)))
+    var coef = cells.NullList<f64>()
+    const degree = MathSolverPolynomial(f.base, &coef)
+    if degree == 1 {
+        const a = coef.At(1)
+        const b = coef.At(0)
+        sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Linear form: %s = 0"), MathSolverPoly(coef, 1)))
+        sol.Steps().Add(i18n.Fill3(i18n.TrIn("singularity-notes", "Subtract %s from both sides: %sx = %s"), MathSolverFmt(b), MathSolverFmt(a), MathSolverFmt(-b)))
+        sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Divide both sides by %s"), MathSolverFmt(a)))
+        const x = -b / a
+        sol.Roots().Add(x)
+        sol.SetAnswer("x = " + MathSolverFmt(x))
+        sol.Steps().Add(sol.Answer())
+        return .Ok(sol)
+    }
+    if degree == 2 {
+        const a = coef.At(2)
+        const b = coef.At(1)
+        const c = coef.At(0)
+        sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Quadratic form: %s = 0"), MathSolverPoly(coef, 2)))
+        const disc = b * b - 4.0 * a * c
+        sol.Steps().Add(i18n.Fill1(i18n.TrIn("singularity-notes", "Discriminant: Δ = b² - 4ac = %s"), MathSolverFmt(disc)))
+        if disc < -1e-12 {
+            const re = -b / (2.0 * a)
+            const im = numeric.Sqrt(-disc) / numeric.Abs(2.0 * a)
+            sol.SetAnswer("x = " + MathSolverFmt(re) + " ± " + MathSolverFmt(im) + "i")
+            sol.Steps().Add(i18n.TrIn("singularity-notes", "Δ < 0: no real solutions"))
+            sol.Steps().Add(sol.Answer())
+            return .Ok(sol)
+        }
+        const sq = numeric.Sqrt(numeric.Max(0.0, disc))
+        sol.Steps().Add(i18n.TrIn("singularity-notes", "x = (-b ± √Δ) / 2a"))
+        const x1 = (-b - sq) / (2.0 * a)
+        const x2 = (-b + sq) / (2.0 * a)
+        sol.Roots().Add(x1)
+        if numeric.Abs(disc) > 1e-12 {
+            sol.Roots().Add(x2)
+        }
+        sol.SetAnswer("x = " + MathSolverFmt(x1) if numeric.Abs(disc) <= 1e-12 else "x₁ = " + MathSolverFmt(x1) + ", x₂ = " + MathSolverFmt(x2))
+        sol.Steps().Add(sol.Answer())
+        return .Ok(sol)
+    }
+    sol.Steps().Add(i18n.TrIn("singularity-notes", "Search the solutions numerically"))
+    MathSolverFindRoots(f.base, sol)
+    if sol.Roots().Size() == 0 {
+        sol.SetAnswer(i18n.TrIn("singularity-notes", "No real solution found between -100 and 100"))
+    } else {
+        var parts = cells.Texts()
+        for x in sol.Roots().Items() {
+            parts.Add("x ≈ " + MathSolverFmt(x))
+        }
+        sol.SetAnswer(cells.Join(", ", parts))
+    }
+    sol.Steps().Add(sol.Answer())
+    return .Ok(sol)
+}
+
+fn MathSolverPoly(c cells.List<f64>, degree i32) String {
+    const sb = cells.NewWriter()
+    for k in range(degree, 0 - 1, -1) {
+        const v = c.At(k)
+        if v == 0.0 && !(k == 0 && sb.Len() == 0) continue
+        var mag = MathSolverFmt(numeric.Abs(v))
+        if k > 0 && mag == "1" {
+            mag = ""
+        }
+        const term = mag + ("x" if k == 1 else ("x²" if k == 2 else ("x³" if k == 3 else "")))
+        if sb.Len() == 0 {
+            sb.Append("-" + term if v < 0.0 else strings.Copy(term))
+        } else {
+            sb.Append((" - " if v < 0.0 else " + ") + term)
+        }
+    }
+    return sb.Text() if sb.Len() > 0 else "0"
+}
+
+fn MathSolverDescribePolynomial(n MathNode) Option<String> {
+    var c = cells.NullList<f64>()
+    const d = MathSolverPolynomial(n, &c)
+    if d == 1 return .Some(i18n.Fill2(i18n.TrIn("singularity-notes", "Straight line with slope %s and intercept %s"), MathSolverFmt(c.At(1)), MathSolverFmt(c.At(0))))
+    if d == 2 {
+        const vx = -c.At(1) / (2.0 * c.At(2))
+        const vy = c.At(2) * vx * vx + c.At(1) * vx + c.At(0)
+        return .Some(i18n.Fill2(i18n.TrIn("singularity-notes", "Parabola with vertex at (%s, %s)"), MathSolverFmt(vx), MathSolverFmt(vy)))
+    }
+    return .None
+}
+
+fn MathSolverPolynomial(f MathNode, &coef cells.List<f64>) i32 {
+    coef = values.RealsFilled(4, 0.0)
+    var failure Option<values.Fault> = .None
+    while true {
+        const xs = cells.RealsOf([-2.0, -1.0, 0.0, 1.0, 2.0, 3.0])
+        const ys = values.RealsFilled(6, 0.0)
+        for k in range(0, 6, 1) {
+            const got = f.Eval(xs.At(k)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            ys.Set(k, got)
+        }
+        if !failure.IsNone() break
+        for deg in range(0, 3 + 1, 1) {
+            const c = MathSolverFit(xs, ys, deg)
+            var ok = true
+            const probe = cells.RealsOf([-3.5, 0.5, 4.25, 7.0])
+            for px in probe.Items() {
+                var expect = 0.0
+                for k in range(deg, 0 - 1, -1) {
+                    expect = expect * px + c.At(k)
+                }
+                const got = f.Eval(px) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const got2 = got
+                if numeric.Abs(got2 - expect) > 1e-7 * numeric.Max(1.0, numeric.Abs(got2)) {
+                    ok = false
+                }
+            }
+            if !failure.IsNone() break
+            if ok {
+                for k in range(0, deg + 1, 1) {
+                    coef.Set(k, 0.0 if numeric.Abs(c.At(k)) < 1e-10 else c.At(k))
+                }
+                var real = deg
+                while real > 0 && coef.At(real) == 0.0 {
+                    real -= 1
+                }
+                return real
+            }
+        }
+        if !failure.IsNone() break
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Notes.MathError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return -1
+}
+
+fn MathSolverFit(xs cells.List<f64>, ys cells.List<f64>, deg i32) cells.List<f64> {
+    const n = deg + 1
+    const m = values.RealsFilled(n * (n + 1), 0.0)
+    for r in range(0, n, 1) {
+        for c in range(0, n, 1) {
+            m.Set(r * (n + 1) + c, numeric.Pow(xs.At(r), f64.From(c)))
+        }
+        m.Set(r * (n + 1) + n, ys.At(r))
+    }
+    for colValue in range(0, n, 1) {
+        var piv = colValue
+        for r in range(colValue + 1, n, 1) {
+            if numeric.Abs(m.At(r * (n + 1) + colValue)) > numeric.Abs(m.At(piv * (n + 1) + colValue)) {
+                piv = r
+            }
+        }
+        for c in range(0, n + 1, 1) {
+            const t = m.At(colValue * (n + 1) + c)
+            m.Set(colValue * (n + 1) + c, m.At(piv * (n + 1) + c))
+            m.Set(piv * (n + 1) + c, t)
+        }
+        const d = m.At(colValue * (n + 1) + colValue)
+        if d == 0.0 continue
+        for c in range(0, n + 1, 1) {
+            m.Set(colValue * (n + 1) + c, m.At(colValue * (n + 1) + c) / d)
+        }
+        for r in range(0, n, 1) {
+            if r == colValue continue
+            const f = m.At(r * (n + 1) + colValue)
+            for c in range(0, n + 1, 1) {
+                m.Set(r * (n + 1) + c, m.At(r * (n + 1) + c) - f * m.At(colValue * (n + 1) + c))
+            }
+        }
+    }
+    const outC = values.RealsFilled(n, 0.0)
+    for r in range(0, n, 1) {
+        outC.Set(r, m.At(r * (n + 1) + n))
+    }
+    return outC.Copy()
+}
+
+fn MathSolverSafe(f MathNode, x f64) f64 {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = f.Eval(x) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Notes.MathError") {
+                const e = raised.Clone()
+                return values.Gap()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MathSolverFindRoots(f MathNode, sol MathSolution) void {
+    const ranges = values.GridOf<f64>(cells.RealsOf([-10.0, 10.0, 10.0, 100.0, -100.0, -10.0]), 2)
+    var k = 0
+    while k < 3 && sol.Roots().Size() < 12 {
+        MathSolverScan(f, sol, ranges.At(k, 0), ranges.At(k, 1))
+        k += 1
+    }
+    sol.Roots().Sort(fn(a f64, b f64) i32 {
+        -1 if a < b else (1 if a > b else 0)
+    })
+}
+
+fn MathSolverScan(f MathNode, sol MathSolution, from f64, to f64) void {
+    const step = 0.01
+    var prevX = from
+    var prev = MathSolverSafe(f, prevX)
+    var x = from + step
+    while x <= to + 1e-9 {
+        const v = MathSolverSafe(f, x)
+        if !numeric.IsNaN(prev) && !numeric.IsNaN(v) {
+            if v == 0.0 {
+                MathSolverAddRoot(sol, x)
+            } else {
+                if prev < 0.0 != v < 0.0 && numeric.Abs(v - prev) < 1e3 {
+                    var a = prevX
+                    var b = x
+                    var fa = prev
+                    for k in range(0, 80, 1) {
+                        const mid = (a + b) / 2.0
+                        const fm = MathSolverSafe(f, mid)
+                        if fa < 0.0 == fm < 0.0 {
+                            a = mid
+                            fa = fm
+                        } else {
+                            b = mid
+                        }
+                    }
+                    MathSolverAddRoot(sol, (a + b) / 2.0)
+                }
+            }
+        }
+        prev = v
+        prevX = x
+        if sol.Roots().Size() >= 12 return
+        x += step
+    }
+}
+
+fn MathSolverAddRoot(sol MathSolution, x f64) void {
+    const r = numeric.Round(x * 1e9) / 1e9
+    for e in sol.Roots().Items() {
+        if numeric.Abs(e - r) < 1e-6 return
+    }
+    sol.Roots().Add(r)
+}
+
+fn MathSolverPlot(f MathNode, roots cells.List<f64>, w i32, h i32) drawing.Picture {
+    var xmin = -10.0
+    var xmax = 10.0
+    if roots.Size() > 0 {
+        var lo = numeric.MaxReal()
+        var hi = -numeric.MaxReal()
+        for r in roots.Items() {
+            lo = numeric.Min(lo, r)
+            hi = numeric.Max(hi, r)
+        }
+        const span = numeric.Max(4.0, hi - lo)
+        xmin = lo - span * 0.6
+        xmax = hi + span * 0.6
+    }
+    var ymin = numeric.MaxReal()
+    var ymax = -numeric.MaxReal()
+    for k in range(0, 400 + 1, 1) {
+        const x = xmin + (xmax - xmin) * f64.From(k) / 400.0
+        const y = MathSolverSafe(f, x)
+        if numeric.IsNaN(y) || values.InfinitySign(y) != 0 || numeric.Abs(y) > 1e6 continue
+        ymin = numeric.Min(ymin, y)
+        ymax = numeric.Max(ymax, y)
+    }
+    if ymin > ymax {
+        ymin = -10.0
+        ymax = 10.0
+    }
+    if ymax - ymin < 1e-6 {
+        ymin = ymin - 1.0
+        ymax = ymax + 1.0
+    }
+    const pad = (ymax - ymin) * 0.1
+    ymin -= pad
+    ymax += pad
+    const s = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, w, h)
+    const cr = s.Canvas()
+    cr.SetSourceRgb(1.0, 1.0, 1.0)
+    cr.Paint()
+    const sx = f64.From(w) / (xmax - xmin)
+    const sy = f64.From(h) / (ymax - ymin)
+    cr.SetLineWidth(1.0)
+    cr.SetSourceRgb(0.9, 0.9, 0.92)
+    const gstep = MathSolverNiceStep(xmax - xmin)
+    var gx = numeric.Ceil(xmin / gstep) * gstep
+    while gx <= xmax {
+        cr.MoveTo((gx - xmin) * sx + 0.5, 0.0)
+        cr.LineTo((gx - xmin) * sx + 0.5, f64.From(h))
+        gx += gstep
+    }
+    const ystep = MathSolverNiceStep(ymax - ymin)
+    var gy = numeric.Ceil(ymin / ystep) * ystep
+    while gy <= ymax {
+        cr.MoveTo(0.0, f64.From(h) - (gy - ymin) * sy + 0.5)
+        cr.LineTo(f64.From(w), f64.From(h) - (gy - ymin) * sy + 0.5)
+        gy += ystep
+    }
+    cr.Stroke()
+    cr.SetSourceRgb(0.35, 0.35, 0.4)
+    cr.SetLineWidth(1.4)
+    if xmin < 0.0 && xmax > 0.0 {
+        cr.MoveTo(-xmin * sx, 0.0)
+        cr.LineTo(-xmin * sx, f64.From(h))
+    }
+    if ymin < 0.0 && ymax > 0.0 {
+        cr.MoveTo(0.0, f64.From(h) + ymin * sy)
+        cr.LineTo(f64.From(w), f64.From(h) + ymin * sy)
+    }
+    cr.Stroke()
+    cr.SetFontSize(11.0)
+    var gx2 = numeric.Ceil(xmin / gstep) * gstep
+    while gx2 <= xmax {
+        if numeric.Abs(gx2) < gstep / 2.0 {
+            gx2 += gstep
+            continue
+        }
+        cr.MoveTo((gx2 - xmin) * sx + 2.0, numeric.Min(f64.From(h - 4), numeric.Max(12.0, f64.From(h) + ymin * sy - 3.0)))
+        cr.ShowText(MathSolverFmt(gx2))
+        gx2 += gstep
+    }
+    var gy2 = numeric.Ceil(ymin / ystep) * ystep
+    while gy2 <= ymax {
+        if numeric.Abs(gy2) < ystep / 2.0 {
+            gy2 += ystep
+            continue
+        }
+        cr.MoveTo(numeric.Min(f64.From(w - 30), numeric.Max(2.0, -xmin * sx + 3.0)), f64.From(h) - (gy2 - ymin) * sy - 2.0)
+        cr.ShowText(MathSolverFmt(gy2))
+        gy2 += ystep
+    }
+    cr.SetSourceRgb(0.11, 0.44, 0.85)
+    cr.SetLineWidth(2.4)
+    var pen = false
+    for k in range(0, w + 1, 1) {
+        const x = xmin + f64.From(k) / sx
+        const y = MathSolverSafe(f, x)
+        if numeric.IsNaN(y) || values.InfinitySign(y) != 0 || y > ymax + (ymax - ymin) * 4.0 || y < ymin - (ymax - ymin) * 4.0 {
+            pen = false
+            continue
+        }
+        const py = f64.From(h) - (y - ymin) * sy
+        if !pen {
+            cr.MoveTo(f64.From(k), py)
+        } else {
+            cr.LineTo(f64.From(k), py)
+        }
+        pen = true
+    }
+    cr.Stroke()
+    cr.SetSourceRgb(0.88, 0.11, 0.14)
+    for r in roots.Items() {
+        cr.Arc((r - xmin) * sx, f64.From(h) + ymin * sy, 4.0, 0.0, 2.0 * numeric.Pi())
+        cr.Fill()
+    }
+    return s
+}
+
+fn MathSolverNiceStep(span f64) f64 {
+    const raw = span / 8.0
+    const mag = numeric.Pow(10.0, numeric.Floor(numeric.Log10(raw)))
+    const n = raw / mag
+    const step = 1.0 if n < 1.5 else f64.From(2 if n < 3.5 else (5 if n < 7.5 else 10))
+    return step * mag
+}

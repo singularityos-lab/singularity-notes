@@ -1,0 +1,3622 @@
+package notes
+
+import foundation.worker
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.typeset
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct hwFeaturesData {
+    data cells.List<f64>
+    cols i32
+    aspect f64
+    ascender bool
+    descender bool
+    printed bool
+}
+
+struct HwFeatures implements cells.Handle<HwFeatures> {
+    cell cells.Cell<hwFeaturesData>
+
+    fn Clone(self) HwFeatures { HwFeatures { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwFeatures) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) cells.List<f64> { cells.Read(self.cell, fn(data hwFeaturesData) cells.List<f64> { data.data.Clone() }) }
+
+    fn SetData(self, value cells.List<f64>) void { self.cell.Edit(fn(&data hwFeaturesData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Cols(self) i32 { cells.Read(self.cell, fn(data hwFeaturesData) i32 { data.cols }) }
+
+    fn SetCols(self, value i32) void { self.cell.Edit(fn(&data hwFeaturesData) void capture(value) { data.cols = value }) }
+
+    fn Aspect(self) f64 { cells.Read(self.cell, fn(data hwFeaturesData) f64 { data.aspect }) }
+
+    fn SetAspect(self, value f64) void { self.cell.Edit(fn(&data hwFeaturesData) void capture(value) { data.aspect = value }) }
+
+    fn Ascender(self) bool { cells.Read(self.cell, fn(data hwFeaturesData) bool { data.ascender }) }
+
+    fn SetAscender(self, value bool) void { self.cell.Edit(fn(&data hwFeaturesData) void capture(value) { data.ascender = value }) }
+
+    fn Descender(self) bool { cells.Read(self.cell, fn(data hwFeaturesData) bool { data.descender }) }
+
+    fn SetDescender(self, value bool) void { self.cell.Edit(fn(&data hwFeaturesData) void capture(value) { data.descender = value }) }
+
+    fn Printed(self) bool { cells.Read(self.cell, fn(data hwFeaturesData) bool { data.printed }) }
+
+    fn SetPrinted(self, value bool) void { self.cell.Edit(fn(&data hwFeaturesData) void capture(value) { data.printed = value }) }
+}
+
+fn NoHwFeatures() HwFeatures { HwFeatures { cell = cells.NullCell<hwFeaturesData>() } }
+
+fn hwFeaturesFields() hwFeaturesData {
+
+    hwFeaturesData {
+        data = cells.NullList<f64>()
+        cols = 0
+        aspect = 0.0
+        ascender = false
+        descender = false
+        printed = false
+    }
+}
+
+fn freshHwFeatures() HwFeatures {
+
+    HwFeatures { cell = cells.NewCell(hwFeaturesFields()) }
+}
+
+fn NewHwFeatures(cols i32) HwFeatures {
+    const made = freshHwFeatures()
+    made.SetCols(cols)
+    made.SetData(values.RealsFilled(cols * HandwritingRecognizerF(), 0.0))
+    made
+}
+
+struct hwFontMetricsData {
+    desc String
+    advance cells.Map<String, f64>
+    xheight f64
+    ascent f64
+    descent f64
+    fallbackAdvance f64
+    aspectScale f64
+}
+
+struct HwFontMetrics implements cells.Handle<HwFontMetrics> {
+    cell cells.Cell<hwFontMetricsData>
+
+    fn Clone(self) HwFontMetrics { HwFontMetrics { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwFontMetrics) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Desc(self) String { cells.Read(self.cell, fn(data hwFontMetricsData) String { strings.Copy(data.desc) }) }
+
+    fn SetDesc(self, value String) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.desc = strings.Copy(value) }) }
+
+    fn Advance(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data hwFontMetricsData) cells.Map<String, f64> { data.advance.Clone() }) }
+
+    fn SetAdvance(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.advance = value.Clone() }) }
+
+    fn Xheight(self) f64 { cells.Read(self.cell, fn(data hwFontMetricsData) f64 { data.xheight }) }
+
+    fn SetXheight(self, value f64) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.xheight = value }) }
+
+    fn Ascent(self) f64 { cells.Read(self.cell, fn(data hwFontMetricsData) f64 { data.ascent }) }
+
+    fn SetAscent(self, value f64) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.ascent = value }) }
+
+    fn Descent(self) f64 { cells.Read(self.cell, fn(data hwFontMetricsData) f64 { data.descent }) }
+
+    fn SetDescent(self, value f64) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.descent = value }) }
+
+    fn FallbackAdvance(self) f64 { cells.Read(self.cell, fn(data hwFontMetricsData) f64 { data.fallbackAdvance }) }
+
+    fn SetFallbackAdvance(self, value f64) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.fallbackAdvance = value }) }
+
+    fn AspectScale(self) f64 { cells.Read(self.cell, fn(data hwFontMetricsData) f64 { data.aspectScale }) }
+
+    fn SetAspectScale(self, value f64) void { self.cell.Edit(fn(&data hwFontMetricsData) void capture(value) { data.aspectScale = value }) }
+}
+
+fn NoHwFontMetrics() HwFontMetrics { HwFontMetrics { cell = cells.NullCell<hwFontMetricsData>() } }
+
+fn hwFontMetricsFields() hwFontMetricsData {
+
+    hwFontMetricsData {
+        desc = ""
+        advance = cells.TextMap<f64>(fn(value f64) f64 { value })
+        xheight = 0.0
+        ascent = 0.0
+        descent = 0.0
+        fallbackAdvance = 0.0
+        aspectScale = 1.0
+    }
+}
+
+fn freshHwFontMetrics() HwFontMetrics {
+
+    HwFontMetrics { cell = cells.NewCell(hwFontMetricsFields()) }
+}
+
+fn NewHwFontMetrics(desc String) HwFontMetrics {
+    const made = freshHwFontMetrics()
+    made.SetDesc(strings.Copy(desc))
+    made
+}
+
+struct hwGlyphData {
+    ch String
+    strokes cells.List<Stroke>
+    flat cells.List<f64>
+    cloud cells.List<f64>
+    top f64
+    bottom f64
+    aspect f64
+}
+
+struct HwGlyph implements cells.Handle<HwGlyph> {
+    cell cells.Cell<hwGlyphData>
+
+    fn Clone(self) HwGlyph { HwGlyph { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwGlyph) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Ch(self) String { cells.Read(self.cell, fn(data hwGlyphData) String { strings.Copy(data.ch) }) }
+
+    fn SetCh(self, value String) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.ch = strings.Copy(value) }) }
+
+    fn Strokes(self) cells.List<Stroke> { cells.Read(self.cell, fn(data hwGlyphData) cells.List<Stroke> { data.strokes.Clone() }) }
+
+    fn SetStrokes(self, value cells.List<Stroke>) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.strokes = value.Clone() }) }
+
+    fn Flat(self) cells.List<f64> { cells.Read(self.cell, fn(data hwGlyphData) cells.List<f64> { data.flat.Clone() }) }
+
+    fn SetFlat(self, value cells.List<f64>) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.flat = value.Clone() }) }
+
+    fn Cloud(self) cells.List<f64> { cells.Read(self.cell, fn(data hwGlyphData) cells.List<f64> { data.cloud.Clone() }) }
+
+    fn SetCloud(self, value cells.List<f64>) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.cloud = value.Clone() }) }
+
+    fn Top(self) f64 { cells.Read(self.cell, fn(data hwGlyphData) f64 { data.top }) }
+
+    fn SetTop(self, value f64) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.top = value }) }
+
+    fn Bottom(self) f64 { cells.Read(self.cell, fn(data hwGlyphData) f64 { data.bottom }) }
+
+    fn SetBottom(self, value f64) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.bottom = value }) }
+
+    fn Aspect(self) f64 { cells.Read(self.cell, fn(data hwGlyphData) f64 { data.aspect }) }
+
+    fn SetAspect(self, value f64) void { self.cell.Edit(fn(&data hwGlyphData) void capture(value) { data.aspect = value }) }
+}
+
+fn NoHwGlyph() HwGlyph { HwGlyph { cell = cells.NullCell<hwGlyphData>() } }
+
+fn hwGlyphFields() hwGlyphData {
+
+    hwGlyphData {
+        ch = ""
+        strokes = cells.NullList<Stroke>()
+        flat = cells.NullList<f64>()
+        cloud = cells.NullList<f64>()
+        top = 0.0
+        bottom = 0.0
+        aspect = 0.0
+    }
+}
+
+fn freshHwGlyph() HwGlyph {
+
+    HwGlyph { cell = cells.NewCell(hwGlyphFields()) }
+}
+
+fn NewHwGlyph() HwGlyph {
+    const made = freshHwGlyph()
+    made
+}
+
+struct hwShapeData {
+    aspect f64
+    asc cells.List<f64>
+    desc cells.List<f64>
+}
+
+struct HwShape implements cells.Handle<HwShape> {
+    cell cells.Cell<hwShapeData>
+
+    fn Clone(self) HwShape { HwShape { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwShape) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Aspect(self) f64 { cells.Read(self.cell, fn(data hwShapeData) f64 { data.aspect }) }
+
+    fn SetAspect(self, value f64) void { self.cell.Edit(fn(&data hwShapeData) void capture(value) { data.aspect = value }) }
+
+    fn Asc(self) cells.List<f64> { cells.Read(self.cell, fn(data hwShapeData) cells.List<f64> { data.asc.Clone() }) }
+
+    fn SetAsc(self, value cells.List<f64>) void { self.cell.Edit(fn(&data hwShapeData) void capture(value) { data.asc = value.Clone() }) }
+
+    fn Desc(self) cells.List<f64> { cells.Read(self.cell, fn(data hwShapeData) cells.List<f64> { data.desc.Clone() }) }
+
+    fn SetDesc(self, value cells.List<f64>) void { self.cell.Edit(fn(&data hwShapeData) void capture(value) { data.desc = value.Clone() }) }
+}
+
+fn NoHwShape() HwShape { HwShape { cell = cells.NullCell<hwShapeData>() } }
+
+fn hwShapeFields() hwShapeData {
+
+    hwShapeData {
+        aspect = 0.0
+        asc = cells.NullList<f64>()
+        desc = cells.NullList<f64>()
+    }
+}
+
+fn freshHwShape() HwShape {
+
+    HwShape { cell = cells.NewCell(hwShapeFields()) }
+}
+
+fn NewHwShape() HwShape {
+    const made = freshHwShape()
+    made
+}
+
+struct hwSampleData {
+    text String
+    features HwFeatures
+}
+
+struct HwSample implements cells.Handle<HwSample> {
+    cell cells.Cell<hwSampleData>
+
+    fn Clone(self) HwSample { HwSample { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwSample) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data hwSampleData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data hwSampleData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Features(self) HwFeatures { cells.Read(self.cell, fn(data hwSampleData) HwFeatures { data.features.Clone() }) }
+
+    fn SetFeatures(self, value HwFeatures) void { self.cell.Edit(fn(&data hwSampleData) void capture(value) { data.features = value.Clone() }) }
+}
+
+fn NoHwSample() HwSample { HwSample { cell = cells.NullCell<hwSampleData>() } }
+
+fn hwSampleFields() hwSampleData {
+
+    hwSampleData {
+        text = ""
+        features = NoHwFeatures()
+    }
+}
+
+fn freshHwSample() HwSample {
+
+    HwSample { cell = cells.NewCell(hwSampleFields()) }
+}
+
+fn NewHwSample(text String, features HwFeatures) HwSample {
+    const made = freshHwSample()
+    made.SetText(strings.Copy(text))
+    made.SetFeatures(features.Clone())
+    made
+}
+
+struct hwCandidateData {
+    word String
+    text String
+    score f64
+    cuts cells.List<f64>
+}
+
+struct HwCandidate implements cells.Handle<HwCandidate> {
+    cell cells.Cell<hwCandidateData>
+
+    fn Clone(self) HwCandidate { HwCandidate { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwCandidate) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Word(self) String { cells.Read(self.cell, fn(data hwCandidateData) String { strings.Copy(data.word) }) }
+
+    fn SetWord(self, value String) void { self.cell.Edit(fn(&data hwCandidateData) void capture(value) { data.word = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data hwCandidateData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data hwCandidateData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Score(self) f64 { cells.Read(self.cell, fn(data hwCandidateData) f64 { data.score }) }
+
+    fn SetScore(self, value f64) void { self.cell.Edit(fn(&data hwCandidateData) void capture(value) { data.score = value }) }
+
+    fn Cuts(self) cells.List<f64> { cells.Read(self.cell, fn(data hwCandidateData) cells.List<f64> { data.cuts.Clone() }) }
+
+    fn SetCuts(self, value cells.List<f64>) void { self.cell.Edit(fn(&data hwCandidateData) void capture(value) { data.cuts = value.Clone() }) }
+}
+
+fn NoHwCandidate() HwCandidate { HwCandidate { cell = cells.NullCell<hwCandidateData>() } }
+
+fn hwCandidateFields() hwCandidateData {
+
+    hwCandidateData {
+        word = ""
+        text = ""
+        score = 0.0
+        cuts = cells.NullList<f64>()
+    }
+}
+
+fn freshHwCandidate() HwCandidate {
+
+    HwCandidate { cell = cells.NewCell(hwCandidateFields()) }
+}
+
+fn NewHwCandidate(word String, score f64) HwCandidate {
+    const made = freshHwCandidate()
+    made.SetWord(strings.Copy(word))
+    made.SetText(strings.Copy(word))
+    made.SetScore(score)
+    made
+}
+
+struct hwAffixData {
+    suffix bool
+    strip String
+    add String
+    cond cells.List<String>
+    negate cells.List<bool>
+}
+
+struct HwAffix implements cells.Handle<HwAffix> {
+    cell cells.Cell<hwAffixData>
+
+    fn Clone(self) HwAffix { HwAffix { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwAffix) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Suffix(self) bool { cells.Read(self.cell, fn(data hwAffixData) bool { data.suffix }) }
+
+    fn SetSuffix(self, value bool) void { self.cell.Edit(fn(&data hwAffixData) void capture(value) { data.suffix = value }) }
+
+    fn Strip(self) String { cells.Read(self.cell, fn(data hwAffixData) String { strings.Copy(data.strip) }) }
+
+    fn SetStrip(self, value String) void { self.cell.Edit(fn(&data hwAffixData) void capture(value) { data.strip = strings.Copy(value) }) }
+
+    fn Add(self) String { cells.Read(self.cell, fn(data hwAffixData) String { strings.Copy(data.add) }) }
+
+    fn SetAdd(self, value String) void { self.cell.Edit(fn(&data hwAffixData) void capture(value) { data.add = strings.Copy(value) }) }
+
+    fn Cond(self) cells.List<String> { cells.Read(self.cell, fn(data hwAffixData) cells.List<String> { data.cond.Clone() }) }
+
+    fn SetCond(self, value cells.List<String>) void { self.cell.Edit(fn(&data hwAffixData) void capture(value) { data.cond = value.Clone() }) }
+
+    fn Negate(self) cells.List<bool> { cells.Read(self.cell, fn(data hwAffixData) cells.List<bool> { data.negate.Clone() }) }
+
+    fn SetNegate(self, value cells.List<bool>) void { self.cell.Edit(fn(&data hwAffixData) void capture(value) { data.negate = value.Clone() }) }
+}
+
+fn NoHwAffix() HwAffix { HwAffix { cell = cells.NullCell<hwAffixData>() } }
+
+fn hwAffixFields() hwAffixData {
+
+    hwAffixData {
+        suffix = false
+        strip = ""
+        add = ""
+        cond = cells.NullList<String>()
+        negate = cells.NullList<bool>()
+    }
+}
+
+fn freshHwAffix() HwAffix {
+
+    HwAffix { cell = cells.NewCell(hwAffixFields()) }
+}
+
+fn NewHwAffix() HwAffix {
+    const made = freshHwAffix()
+    made
+}
+
+struct bitmapData {
+    grid cells.List<bool>
+    w i32
+    h i32
+    baseline i32
+}
+
+struct Bitmap implements cells.Handle<Bitmap> {
+    cell cells.Cell<bitmapData>
+
+    fn Clone(self) Bitmap { Bitmap { cell = self.cell.Clone() } }
+
+    fn Same(self, other Bitmap) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Grid(self) cells.List<bool> { cells.Read(self.cell, fn(data bitmapData) cells.List<bool> { data.grid.Clone() }) }
+
+    fn SetGrid(self, value cells.List<bool>) void { self.cell.Edit(fn(&data bitmapData) void capture(value) { data.grid = value.Clone() }) }
+
+    fn W(self) i32 { cells.Read(self.cell, fn(data bitmapData) i32 { data.w }) }
+
+    fn SetW(self, value i32) void { self.cell.Edit(fn(&data bitmapData) void capture(value) { data.w = value }) }
+
+    fn H(self) i32 { cells.Read(self.cell, fn(data bitmapData) i32 { data.h }) }
+
+    fn SetH(self, value i32) void { self.cell.Edit(fn(&data bitmapData) void capture(value) { data.h = value }) }
+
+    fn Baseline(self) i32 { cells.Read(self.cell, fn(data bitmapData) i32 { data.baseline }) }
+
+    fn SetBaseline(self, value i32) void { self.cell.Edit(fn(&data bitmapData) void capture(value) { data.baseline = value }) }
+}
+
+fn NoBitmap() Bitmap { Bitmap { cell = cells.NullCell<bitmapData>() } }
+
+fn bitmapFields() bitmapData {
+
+    bitmapData {
+        grid = cells.NullList<bool>()
+        w = 0
+        h = 0
+        baseline = 0
+    }
+}
+
+fn freshBitmap() Bitmap {
+
+    Bitmap { cell = cells.NewCell(bitmapFields()) }
+}
+
+fn NewBitmap() Bitmap {
+    const made = freshBitmap()
+    made
+}
+
+struct clusterData {
+    strokes cells.List<Stroke>
+    x0 f64
+    y0 f64
+    x1 f64
+    y1 f64
+}
+
+struct Cluster implements cells.Handle<Cluster> {
+    cell cells.Cell<clusterData>
+
+    fn Clone(self) Cluster { Cluster { cell = self.cell.Clone() } }
+
+    fn Same(self, other Cluster) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Strokes(self) cells.List<Stroke> { cells.Read(self.cell, fn(data clusterData) cells.List<Stroke> { data.strokes.Clone() }) }
+
+    fn SetStrokes(self, value cells.List<Stroke>) void { self.cell.Edit(fn(&data clusterData) void capture(value) { data.strokes = value.Clone() }) }
+
+    fn X0(self) f64 { cells.Read(self.cell, fn(data clusterData) f64 { data.x0 }) }
+
+    fn SetX0(self, value f64) void { self.cell.Edit(fn(&data clusterData) void capture(value) { data.x0 = value }) }
+
+    fn Y0(self) f64 { cells.Read(self.cell, fn(data clusterData) f64 { data.y0 }) }
+
+    fn SetY0(self, value f64) void { self.cell.Edit(fn(&data clusterData) void capture(value) { data.y0 = value }) }
+
+    fn X1(self) f64 { cells.Read(self.cell, fn(data clusterData) f64 { data.x1 }) }
+
+    fn SetX1(self, value f64) void { self.cell.Edit(fn(&data clusterData) void capture(value) { data.x1 = value }) }
+
+    fn Y1(self) f64 { cells.Read(self.cell, fn(data clusterData) f64 { data.y1 }) }
+
+    fn SetY1(self, value f64) void { self.cell.Edit(fn(&data clusterData) void capture(value) { data.y1 = value }) }
+
+    fn Width(self) f64 {
+        return self.X1() - self.X0()
+    }
+
+    fn Height(self) f64 {
+        return self.Y1() - self.Y0()
+    }
+
+    fn Add(self, s Stroke) void {
+        self.Strokes().Add(s.Clone())
+        for p in s.Points().Items() {
+            self.SetX0(numeric.Min(self.X0(), p.X()))
+            self.SetY0(numeric.Min(self.Y0(), p.Y()))
+            self.SetX1(numeric.Max(self.X1(), p.X()))
+            self.SetY1(numeric.Max(self.Y1(), p.Y()))
+        }
+    }
+
+    fn Merge(self, o Cluster) void {
+        for s in o.Strokes().Items() {
+            self.Add(s)
+        }
+    }
+}
+
+fn NoCluster() Cluster { Cluster { cell = cells.NullCell<clusterData>() } }
+
+fn clusterFields() clusterData {
+
+    clusterData {
+        strokes = cells.Handles<Stroke>()
+        x0 = numeric.MaxReal()
+        y0 = numeric.MaxReal()
+        x1 = -numeric.MaxReal()
+        y1 = -numeric.MaxReal()
+    }
+}
+
+fn freshCluster() Cluster {
+
+    Cluster { cell = cells.NewCell(clusterFields()) }
+}
+
+fn NewCluster() Cluster {
+    const made = freshCluster()
+    made
+}
+
+struct segmentData {
+    parts cells.List<Cluster>
+    best HwCandidate
+}
+
+struct Segment implements cells.Handle<Segment> {
+    cell cells.Cell<segmentData>
+
+    fn Clone(self) Segment { Segment { cell = self.cell.Clone() } }
+
+    fn Same(self, other Segment) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Parts(self) cells.List<Cluster> { cells.Read(self.cell, fn(data segmentData) cells.List<Cluster> { data.parts.Clone() }) }
+
+    fn SetParts(self, value cells.List<Cluster>) void { self.cell.Edit(fn(&data segmentData) void capture(value) { data.parts = value.Clone() }) }
+
+    fn Best(self) HwCandidate { cells.Read(self.cell, fn(data segmentData) HwCandidate { data.best.Clone() }) }
+
+    fn SetBest(self, value HwCandidate) void { self.cell.Edit(fn(&data segmentData) void capture(value) { data.best = value.Clone() }) }
+}
+
+fn NoSegment() Segment { Segment { cell = cells.NullCell<segmentData>() } }
+
+fn segmentFields() segmentData {
+
+    segmentData {
+        parts = cells.Handles<Cluster>()
+        best = NoHwCandidate()
+    }
+}
+
+fn freshSegment() Segment {
+
+    Segment { cell = cells.NewCell(segmentFields()) }
+}
+
+fn NewSegment() Segment {
+    const made = freshSegment()
+    made
+}
+
+struct netLineData {
+    chunks cells.List<cells.List<Stroke>>
+    sure cells.List<bool>
+}
+
+struct NetLine implements cells.Handle<NetLine> {
+    cell cells.Cell<netLineData>
+
+    fn Clone(self) NetLine { NetLine { cell = self.cell.Clone() } }
+
+    fn Same(self, other NetLine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Chunks(self) cells.List<cells.List<Stroke>> { cells.Read(self.cell, fn(data netLineData) cells.List<cells.List<Stroke>> { data.chunks.Clone() }) }
+
+    fn SetChunks(self, value cells.List<cells.List<Stroke>>) void { self.cell.Edit(fn(&data netLineData) void capture(value) { data.chunks = value.Clone() }) }
+
+    fn Sure(self) cells.List<bool> { cells.Read(self.cell, fn(data netLineData) cells.List<bool> { data.sure.Clone() }) }
+
+    fn SetSure(self, value cells.List<bool>) void { self.cell.Edit(fn(&data netLineData) void capture(value) { data.sure = value.Clone() }) }
+}
+
+fn NoNetLine() NetLine { NetLine { cell = cells.NullCell<netLineData>() } }
+
+fn netLineFields() netLineData {
+
+    netLineData {
+        chunks = cells.Handles<cells.List<Stroke>>()
+        sure = cells.Flags()
+    }
+}
+
+fn freshNetLine() NetLine {
+
+    NetLine { cell = cells.NewCell(netLineFields()) }
+}
+
+fn NewNetLine() NetLine {
+    const made = freshNetLine()
+    made
+}
+
+struct hwTraceData {
+    strokes cells.List<Stroke>
+    baseline i32
+}
+
+struct HwTrace implements cells.Handle<HwTrace> {
+    cell cells.Cell<hwTraceData>
+
+    fn Clone(self) HwTrace { HwTrace { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwTrace) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Strokes(self) cells.List<Stroke> { cells.Read(self.cell, fn(data hwTraceData) cells.List<Stroke> { data.strokes.Clone() }) }
+
+    fn SetStrokes(self, value cells.List<Stroke>) void { self.cell.Edit(fn(&data hwTraceData) void capture(value) { data.strokes = value.Clone() }) }
+
+    fn Baseline(self) i32 { cells.Read(self.cell, fn(data hwTraceData) i32 { data.baseline }) }
+
+    fn SetBaseline(self, value i32) void { self.cell.Edit(fn(&data hwTraceData) void capture(value) { data.baseline = value }) }
+}
+
+fn NoHwTrace() HwTrace { HwTrace { cell = cells.NullCell<hwTraceData>() } }
+
+fn hwTraceFields() hwTraceData {
+
+    hwTraceData {
+        strokes = cells.NullList<Stroke>()
+        baseline = 0
+    }
+}
+
+fn freshHwTrace() HwTrace {
+
+    HwTrace { cell = cells.NewCell(hwTraceFields()) }
+}
+
+fn NewHwTrace() HwTrace {
+    const made = freshHwTrace()
+    made
+}
+
+struct handwritingRecognizerData {
+    userPath Option<String>
+    maxCandidates i32
+    useDictionary bool
+    useNet bool
+    net HwNet
+    lexicon HwLexicon
+    lexiconWords i32
+    netTried bool
+    fonts cells.List<String>
+    metrics cells.List<HwFontMetrics>
+    noteWords cells.Set<String>
+    dictWords cells.List<String>
+    dictSet cells.Set<String>
+    dictLoaded bool
+    cache cells.Map<String, HwFeatures>
+    shapes cells.Map<String, HwShape>
+    samples cells.List<HwSample>
+    glyphs cells.List<HwGlyph>
+    letters cells.Map<String, cells.List<HwGlyph>>
+    wordMemo cells.Map<String, HwCandidate>
+    busy bool
+    lettersSource String
+}
+
+struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
+    cell cells.Cell<handwritingRecognizerData>
+
+    fn Clone(self) HandwritingRecognizer { HandwritingRecognizer { cell = self.cell.Clone() } }
+
+    fn Same(self, other HandwritingRecognizer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn UserPath(self) Option<String> { cells.Read(self.cell, fn(data handwritingRecognizerData) Option<String> { cells.CopyOption(data.userPath) }) }
+
+    fn SetUserPath(self, value Option<String>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.userPath = cells.CopyOption(value) }) }
+
+    fn MaxCandidates(self) i32 { cells.Read(self.cell, fn(data handwritingRecognizerData) i32 { data.maxCandidates }) }
+
+    fn SetMaxCandidates(self, value i32) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.maxCandidates = value }) }
+
+    fn UseDictionary(self) bool { cells.Read(self.cell, fn(data handwritingRecognizerData) bool { data.useDictionary }) }
+
+    fn SetUseDictionary(self, value bool) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.useDictionary = value }) }
+
+    fn UseNet(self) bool { cells.Read(self.cell, fn(data handwritingRecognizerData) bool { data.useNet }) }
+
+    fn SetUseNet(self, value bool) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.useNet = value }) }
+
+    fn Net(self) HwNet { cells.Read(self.cell, fn(data handwritingRecognizerData) HwNet { data.net.Clone() }) }
+
+    fn SetNet(self, value HwNet) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.net = value.Clone() }) }
+
+    fn Lexicon(self) HwLexicon { cells.Read(self.cell, fn(data handwritingRecognizerData) HwLexicon { data.lexicon.Clone() }) }
+
+    fn SetLexicon(self, value HwLexicon) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.lexicon = value.Clone() }) }
+
+    fn LexiconWords(self) i32 { cells.Read(self.cell, fn(data handwritingRecognizerData) i32 { data.lexiconWords }) }
+
+    fn SetLexiconWords(self, value i32) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.lexiconWords = value }) }
+
+    fn NetTried(self) bool { cells.Read(self.cell, fn(data handwritingRecognizerData) bool { data.netTried }) }
+
+    fn SetNetTried(self, value bool) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.netTried = value }) }
+
+    fn Fonts(self) cells.List<String> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.List<String> { data.fonts.Clone() }) }
+
+    fn SetFonts(self, value cells.List<String>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.fonts = value.Clone() }) }
+
+    fn Metrics(self) cells.List<HwFontMetrics> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.List<HwFontMetrics> { data.metrics.Clone() }) }
+
+    fn SetMetrics(self, value cells.List<HwFontMetrics>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.metrics = value.Clone() }) }
+
+    fn NoteWords(self) cells.Set<String> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.Set<String> { data.noteWords.Clone() }) }
+
+    fn SetNoteWords(self, value cells.Set<String>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.noteWords = value.Clone() }) }
+
+    fn DictWords(self) cells.List<String> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.List<String> { data.dictWords.Clone() }) }
+
+    fn SetDictWords(self, value cells.List<String>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.dictWords = value.Clone() }) }
+
+    fn DictSet(self) cells.Set<String> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.Set<String> { data.dictSet.Clone() }) }
+
+    fn SetDictSet(self, value cells.Set<String>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.dictSet = value.Clone() }) }
+
+    fn DictLoaded(self) bool { cells.Read(self.cell, fn(data handwritingRecognizerData) bool { data.dictLoaded }) }
+
+    fn SetDictLoaded(self, value bool) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.dictLoaded = value }) }
+
+    fn Cache(self) cells.Map<String, HwFeatures> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.Map<String, HwFeatures> { data.cache.Clone() }) }
+
+    fn SetCache(self, value cells.Map<String, HwFeatures>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.cache = value.Clone() }) }
+
+    fn Shapes(self) cells.Map<String, HwShape> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.Map<String, HwShape> { data.shapes.Clone() }) }
+
+    fn SetShapes(self, value cells.Map<String, HwShape>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.shapes = value.Clone() }) }
+
+    fn Samples(self) cells.List<HwSample> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.List<HwSample> { data.samples.Clone() }) }
+
+    fn SetSamples(self, value cells.List<HwSample>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.samples = value.Clone() }) }
+
+    fn Glyphs(self) cells.List<HwGlyph> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.List<HwGlyph> { data.glyphs.Clone() }) }
+
+    fn SetGlyphs(self, value cells.List<HwGlyph>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.glyphs = value.Clone() }) }
+
+    fn Letters(self) cells.Map<String, cells.List<HwGlyph>> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.Map<String, cells.List<HwGlyph>> { data.letters.Clone() }) }
+
+    fn SetLetters(self, value cells.Map<String, cells.List<HwGlyph>>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.letters = value.Clone() }) }
+
+    fn WordMemo(self) cells.Map<String, HwCandidate> { cells.Read(self.cell, fn(data handwritingRecognizerData) cells.Map<String, HwCandidate> { data.wordMemo.Clone() }) }
+
+    fn SetWordMemo(self, value cells.Map<String, HwCandidate>) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.wordMemo = value.Clone() }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data handwritingRecognizerData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.busy = value }) }
+
+    fn LettersSource(self) String { cells.Read(self.cell, fn(data handwritingRecognizerData) String { strings.Copy(data.lettersSource) }) }
+
+    fn SetLettersSource(self, value String) void { self.cell.Edit(fn(&data handwritingRecognizerData) void capture(value) { data.lettersSource = strings.Copy(value) }) }
+
+    fn LoadLetters(self, path String) i32 {
+        self.Letters().Clear()
+        self.Glyphs().Clear()
+        self.Cache().Clear()
+        var n = 0
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = parser.GetRoot().GetObject()
+            self.SetLettersSource(root.GetStringMember("source") + " (" + root.GetStringMember("license") + ")")
+            const map = root.GetObjectMember("letters")
+            for ch in map.GetMembers().Items() {
+                const list = cells.Handles<HwGlyph>()
+                for proto in map.GetArrayMember(ch).GetElements().Items() {
+                    const g = HandwritingRecognizerGlyphOf(ch, HandwritingRecognizerDecodeStrokes(proto.GetArray()), 0.0, 1.0)
+                    if g.IsNull() continue
+                    list.Add(g.Clone())
+                    n += 1
+                }
+                self.Letters().Set(strings.Copy(ch), list.Clone())
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("handwriting letters: " + e.Message)
+            }
+            None: {}
+        }
+        return n
+    }
+
+    fn LetterCount(self) i32 {
+        var n = 0
+        for l in self.Letters().Values().Items() {
+            n += l.Size()
+        }
+        return n
+    }
+
+    fn Sources(self, useFonts cells.List<String>) cells.List<String> {
+        const list = cells.Texts()
+        list.AddAll(useFonts)
+        if self.Letters().Size() > 0 {
+            for k in range(0, HandwritingRecognizerRealVariants(), 1) {
+                list.Add("uji:" + format.I32(k))
+            }
+        }
+        return list
+    }
+
+    fn RealWord(self, word String, variant i32, printed bool) cells.List<Stroke> {
+        const size = 20.0
+        const result = cells.Handles<Stroke>()
+        var x = 0.0
+        var end = NoInkPoint()
+        var i = 0
+        var c u32 = 0
+        while cells.NextChar(word, &i, &c) {
+            const protos = values.ValueOr<cells.List<HwGlyph>>(self.Letters().Get(cells.CharText(c)), cells.NullList<HwGlyph>())
+            if protos.IsNull() || protos.Size() == 0 return cells.NullList<Stroke>()
+            const g = protos.At(variant % protos.Size())
+            var w = 0.0
+            var first = true
+            for st in g.Strokes().Items() {
+                const cp = NewStroke()
+                for p in st.Points().Items() {
+                    cp.Points().Add(NewInkPoint(x + p.X() * size, p.Y() * size))
+                    w = numeric.Max(w, p.X())
+                }
+                if first && !printed && !end.IsNull() {
+                    const link = NewStroke()
+                    link.Points().Add(NewInkPoint(end.X(), end.Y()))
+                    link.Points().Add(NewInkPoint(cp.Points().At(0).X(), cp.Points().At(0).Y()))
+                    result.Add(link.Clone())
+                }
+                first = false
+                result.Add(cp.Clone())
+            }
+            const last = result.At(result.Size() - 1)
+            end = last.Points().At(last.Points().Size() - 1)
+            x += (w + (0.35 if printed else 0.12)) * size
+        }
+        return result
+    }
+
+    fn ClassifyLetter(self, strokes cells.List<Stroke>, baseline f64, xh f64) String {
+        if self.Letters().Size() > 0 {
+            const flat = HandwritingRecognizerFlatOf(strokes)
+            if flat.IsNull() return ""
+            var best = ""
+            var min = numeric.MaxReal()
+            for l in self.Letters().Values().Items() {
+                for g in l.Items() {
+                    const d = HandwritingRecognizerFlatDistance(flat, g.Flat())
+                    if d < min {
+                        min = d
+                        best = g.Ch()
+                    }
+                }
+            }
+            return best
+        }
+        const all = cells.Handles<InkPoint>()
+        for st in strokes.Items() {
+            for p in st.Points().Items() {
+                all.Add(p.Clone())
+            }
+        }
+        if all.Size() == 0 return ""
+        var x0 = 0.0
+        var y0 = 0.0
+        var x1 = 0.0
+        var y1 = 0.0
+        HandwritingRecognizerBounds(all, &x0, &y0, &x1, &y1)
+        const pts = HandwritingRecognizerResamplePoints(strokes, numeric.Max(1e-3, numeric.Max(x1 - x0, y1 - y0) / 40.0))
+        var aspect = 0.0
+        const cloudValue = HandwritingRecognizerCloudOf(pts, &aspect)
+        if cloudValue.IsNull() return ""
+        const top = (baseline - y0) / numeric.Max(1e-3, xh)
+        const bottom = (y1 - baseline) / numeric.Max(1e-3, xh)
+        var best = ""
+        var min = numeric.MaxReal()
+        self.EnsureGlyphs()
+        for g in self.Glyphs().Items() {
+            var d = numeric.Min(HandwritingRecognizerCloudDistance(cloudValue, g.Cloud()), HandwritingRecognizerCloudDistance(g.Cloud(), cloudValue))
+            d += 0.8 * numeric.Abs(numeric.Log(aspect / g.Aspect()))
+            d += 0.6 * (numeric.Abs(top - g.Top()) + numeric.Abs(bottom - g.Bottom()))
+            if d < min {
+                min = d
+                best = g.Ch()
+            }
+        }
+        return best
+    }
+
+    fn ApplyFonts(self, list cells.List<String>) void {
+        self.Fonts().Clear()
+        for f in list.Items() {
+            self.Fonts().Add(strings.Copy(f))
+        }
+        self.Metrics().Clear()
+        self.Cache().Clear()
+        self.Shapes().Clear()
+        self.Glyphs().Clear()
+    }
+
+    fn AddWords(self, words cells.List<String>) void {
+        for w in words.Items() {
+            const c = HandwritingRecognizerCleanWord(w)
+            if cells.CharCount(c) >= 1 {
+                discard self.NoteWords().Add(strings.Copy(c))
+            }
+        }
+    }
+
+    fn AddText(self, text String) void {
+        const list = cells.Texts()
+        for w in values.SplitSet(text, " \t\n.,;:!?()[]{}\"'*_#<>|/").Items() {
+            list.Add(strings.Copy(w))
+        }
+        self.AddWords(list)
+    }
+
+    fn LoadDictionaries(self) void {
+        if self.DictLoaded() return
+        self.SetDictLoaded(true)
+        const names = cells.Texts()
+        for l in values.LanguageNames().Items() {
+            const baseName = cells.Split(cells.Split(l, ".", 0).At(0), "@", 0).At(0)
+            if baseName == "C" || baseName == "POSIX" continue
+            if !names.Contains(baseName) {
+                names.Add(strings.Copy(baseName))
+            }
+        }
+        if !names.Contains("en_US") {
+            names.Add("en_US")
+        }
+        const dirs = cells.Texts()
+        dirs.Add(values.UserDataDirectory())
+        for d in values.SystemDataDirectories().Items() {
+            dirs.Add(strings.Copy(d))
+        }
+        for n in names.Items() {
+            for d2 in dirs.Items() {
+                for sub in cells.TextsOf(["hunspell", "myspell/dicts", "myspell"]).Items() {
+                    const path = values.JoinPath([strings.Copy(d2), strings.Copy(sub), n + ".dic"])
+                    if values.IsRegularFile(path) {
+                        self.LoadDic(path)
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    fn AddDictWord(self, w String) void {
+        if cells.CharCount(w) < 1 || cells.CharCount(w) > 24 return
+        var i = 0
+        var c u32 = 0
+        while cells.NextChar(w, &i, &c) {
+            if !cells.IsLetter(c) && c != 39 && c != 45 return
+        }
+        const lw = values.Down(w)
+        if self.DictSet().Add(strings.Copy(lw)) {
+            self.DictWords().Add(strings.Copy(lw))
+        }
+    }
+
+    fn AddDictionaryWords(self, words cells.List<String>) void {
+        for w in words.Items() {
+            self.AddDictWord(w)
+        }
+    }
+
+    fn LoadDic(self, path String) void {
+        var text Option<String> = .None
+        var affText Option<String> = .Some("")
+        const aff = cells.Substring(path, 0, cells.Length(path) - 4) + ".aff" if strings.EndsWith(path, ".dic") else ""
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.ReadFile(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            text = .Some(values.TextFrom(got, 0))
+            if aff != "" && values.IsRegularFile(aff) {
+                const got2 = values.ReadFile(aff) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                affText = .Some(values.TextFrom(got2, 0))
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                    const e = raised.Clone()
+                    return
+                } else {
+                }
+            }
+            None: {}
+        }
+        var charset = "UTF-8"
+        var mode = ""
+        const rules = cells.TextMap<cells.List<HwAffix>>(fn(value cells.List<HwAffix>) cells.List<HwAffix> { value.Clone() })
+        for raw in cells.Split(cells.OrEmpty(affText), "\n", 0).Items() {
+            var f = cells.Texts()
+            for t in values.SplitSet(cells.Strip(raw), " \t").Items() {
+                if t != "" {
+                    f.Add(strings.Copy(t))
+                }
+            }
+            if f.Size() >= 2 && f.At(0) == "SET" {
+                charset = f.At(1)
+            }
+            if f.Size() >= 2 && f.At(0) == "FLAG" {
+                mode = f.At(1)
+            }
+            if f.Size() >= 5 && (f.At(0) == "SFX" || f.At(0) == "PFX") {
+                const r = NewHwAffix()
+                r.SetSuffix(f.At(0) == "SFX")
+                r.SetStrip("" if f.At(2) == "0" else f.At(2))
+                const add = cells.Split(f.At(3), "/", 0).At(0)
+                r.SetAdd("" if add == "0" else strings.Copy(add))
+                HandwritingRecognizerParseCondition(r, f.At(4))
+                if !rules.Has(f.At(1)) {
+                    rules.Set(f.At(1), cells.Handles<HwAffix>())
+                }
+                values.ValueOr<cells.List<HwAffix>>(rules.Get(f.At(1)), cells.NullList<HwAffix>()).Add(r.Clone())
+            }
+        }
+        if values.Down(charset) != "utf-8" {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = platform.Convert(values.OctetsOfText(cells.OrEmpty(text)), "UTF-8", charset) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                text = .Some(got.Text())
+                break
+            }
+            match failure2 {
+                Some(raised): {
+                    if raised.Matches("GLib.ConvertError") {
+                        const e = raised.Clone()
+                        return
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        if !values.IsUtf8(cells.OrEmpty(text)) return
+        var first = true
+        for line in cells.Split(cells.OrEmpty(text), "\n", 0).Items() {
+            if first {
+                first = false
+                continue
+            }
+            const trimmed = cells.Strip(line)
+            if trimmed == "" continue
+            const entry = values.SplitSet(trimmed, " \t").At(0)
+            if entry == "" continue
+            const slash = cells.IndexOfChar(entry, 47, 0)
+            const w = cells.Substring(entry, 0, slash) if slash >= 0 else strings.Copy(entry)
+            const flags = cells.Substring(entry, slash + 1, -1) if slash >= 0 else ""
+            self.AddDictWord(w)
+            if flags == "" || rules.Size() == 0 continue
+            var chars = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+            var i = 0
+            var c u32 = 0
+            while cells.NextChar(w, &i, &c) {
+                chars.Add(c)
+            }
+            for fl in HandwritingRecognizerSplitFlags(flags, mode).Items() {
+                const list = values.ValueOr<cells.List<HwAffix>>(rules.Get(fl), cells.NullList<HwAffix>())
+                if list.IsNull() continue
+                for r in list.Items() {
+                    if !HandwritingRecognizerAffixMatches(r, chars) continue
+                    if r.Suffix() {
+                        if r.Strip() != "" && !strings.EndsWith(w, r.Strip()) continue
+                        self.AddDictWord(cells.Substring(w, 0, cells.Length(w) - cells.Length(r.Strip())) + r.Add())
+                    } else {
+                        if r.Strip() != "" && !strings.StartsWith(w, r.Strip()) continue
+                        self.AddDictWord(r.Add() + cells.Substring(w, cells.Length(r.Strip()), -1))
+                    }
+                }
+            }
+        }
+    }
+
+    fn FontMetrics(self, desc String) HwFontMetrics {
+        for m in self.Metrics().Items() {
+            if m.Desc() == desc return m.Clone()
+        }
+        const m2 = NewHwFontMetrics(desc)
+        const surface = drawing.NewPictureOf(sit.SurfaceFormat.A8, 8, 8)
+        const cr = surface.Canvas()
+        const layout = drawing.NewTextLayout(cr)
+        const fd = drawing.ParseFontSpec(desc)
+        fd.SetAbsoluteSize(f64.From(40 * 1024))
+        layout.SetFont(fd)
+        var ink = sit.RectangleInt { X = 0 Y = 0 Width = 0 Height = 0 }
+        var logical = sit.RectangleInt { X = 0 Y = 0 Width = 0 Height = 0 }
+        var total = 0.0
+        var n = 0
+        var i = 0
+        var c u32 = 0
+        const letters = "abcdefghijklmnopqrstuvwxyz"
+        while cells.NextChar(letters, &i, &c) {
+            layout.SetText(cells.CharText(c))
+            const extents = layout.PixelExtents()
+            ink = extents.Ink
+            logical = extents.Logical
+            m2.Advance().Set(cells.CharText(c), f64.From(logical.Width))
+            total = total + f64.From(logical.Width)
+            n += 1
+        }
+        m2.SetFallbackAdvance(total / f64.From(n) if n > 0 else 20.0)
+        layout.SetText("x")
+        const extents = layout.PixelExtents()
+        ink = extents.Ink
+        logical = extents.Logical
+        const baseline = layout.Baseline() / 1024
+        m2.SetXheight(numeric.Max(1.0, f64.From(baseline - ink.Y)))
+        layout.SetText("h")
+        const extents2 = layout.PixelExtents()
+        ink = extents2.Ink
+        logical = extents2.Logical
+        m2.SetAscent(numeric.Max(m2.Xheight(), f64.From(baseline - ink.Y)))
+        layout.SetText("p")
+        const extents3 = layout.PixelExtents()
+        ink = extents3.Ink
+        logical = extents3.Logical
+        m2.SetDescent(numeric.Max(0.0, f64.From(ink.Y + ink.Height - baseline)))
+        self.Metrics().Add(m2.Clone())
+        const ratios = values.RealsFilled(HandwritingRecognizerCalibration().Size(), 0.0)
+        for k in range(0, HandwritingRecognizerCalibration().Size(), 1) {
+            const t = self.Template(HandwritingRecognizerCalibration().At(k), desc, false)
+            ratios.Set(k, t.Aspect() / numeric.Max(1e-3, self.EstimateAspect(HandwritingRecognizerCalibration().At(k), m2)) if !t.IsNull() else 1.0)
+        }
+        HandwritingRecognizerSortDoubles(ratios)
+        m2.SetAspectScale(ratios.At(ratios.Size() / 2))
+        return m2
+    }
+
+    fn EstimateAspect(self, word String, m HwFontMetrics) f64 {
+        var w = 0.0
+        var i = 0
+        var c u32 = 0
+        while cells.NextChar(word, &i, &c) {
+            const a = values.ValueOr<f64>(m.Advance().Get(cells.CharText(c)), values.Gap())
+            w += a if !values.IsGap(a) else m.FallbackAdvance()
+        }
+        var h = m.Xheight()
+        if HandwritingRecognizerHasAny(word, HandwritingRecognizerAsc()) || HandwritingRecognizerHasAny(word, "ij") {
+            h = m.Ascent()
+        }
+        if HandwritingRecognizerHasAny(word, HandwritingRecognizerDesc()) {
+            h += m.Descent()
+        }
+        return m.AspectScale() * w / numeric.Max(1.0, h)
+    }
+
+    fn Template(self, word String, font String, printed bool) HwFeatures {
+        const key = font + ("\np\n" if printed else "\nc\n") + word
+        if self.Cache().Has(key) return values.ValueOr<HwFeatures>(self.Cache().Get(key), NoHwFeatures())
+        var f = NoHwFeatures()
+        if strings.StartsWith(font, "uji:") {
+            const strokes = self.RealWord(word, numeric.ParseInt(cells.Substring(font, 4, -1)), printed)
+            if !strokes.IsNull() {
+                f = HandwritingRecognizerFeaturesOfStrokes(strokes)
+            }
+        } else {
+            f = HandwritingRecognizerFeaturesOfStrokes(HandwritingRecognizerSynthesize(word, font, 40.0, 0.0, 0.0, !printed, 1))
+        }
+        self.Cache().Set(strings.Copy(key), f.Clone())
+        return f
+    }
+
+    fn ShapePenalty(self, ink HwFeatures, w String) f64 {
+        if HandwritingRecognizerHasAny(w, "f") return 0.0
+        var penalty = 0.0
+        const asc = HandwritingRecognizerHasAny(w, HandwritingRecognizerAsc()) || values.IsUpper(cells.CharAt(w, 0))
+        if asc != ink.Ascender() {
+            penalty += HandwritingRecognizerShapePenaltyWeight()
+        }
+        if HandwritingRecognizerHasAny(w, HandwritingRecognizerDesc()) != ink.Descender() {
+            penalty += HandwritingRecognizerShapePenaltyWeight()
+        }
+        return penalty
+    }
+
+    fn WordBlobs(self, word String, m HwFontMetrics, upper bool) cells.List<f64> {
+        const blobs = cells.Reals()
+        var total = 0.0
+        var i = 0
+        var c u32 = 0
+        while cells.NextChar(word, &i, &c) {
+            const a = values.ValueOr<f64>(m.Advance().Get(cells.CharText(c)), values.Gap())
+            total += a if !values.IsGap(a) else m.FallbackAdvance()
+        }
+        var x = 0.0
+        var run = 0.0
+        var sum = 0.0
+        i = 0
+        while cells.NextChar(word, &i, &c) {
+            const a = values.ValueOr<f64>(m.Advance().Get(cells.CharText(c)), values.Gap())
+            const adv = a if !values.IsGap(a) else m.FallbackAdvance()
+            const on = cells.IndexOfChar(HandwritingRecognizerAsc(), c, 0) >= 0 || values.IsUpper(c) if upper else cells.IndexOfChar(HandwritingRecognizerDesc(), c, 0) >= 0
+            if on {
+                run = run + 1.0
+                sum += (x + adv / 2.0) / numeric.Max(1.0, total)
+            } else {
+                if run > 0.0 {
+                    blobs.Add(sum / run)
+                    run = 0.0
+                    sum = 0.0
+                }
+            }
+            x += adv
+        }
+        if run > 0.0 {
+            blobs.Add(sum / run)
+        }
+        return blobs
+    }
+
+    fn WordShape(self, w String, m HwFontMetrics) HwShape {
+        const key = m.Desc() + "\n" + w
+        const cached = values.ValueOr<HwShape>(self.Shapes().Get(key), NoHwShape())
+        if !cached.IsNull() return cached
+        const shape = NewHwShape()
+        shape.SetAspect(self.EstimateAspect(w, m))
+        shape.SetAsc(HandwritingRecognizerMergeBlobs(self.WordBlobs(w, m, true)))
+        shape.SetDesc(HandwritingRecognizerMergeBlobs(self.WordBlobs(w, m, false)))
+        self.Shapes().Set(strings.Copy(key), shape.Clone())
+        return shape
+    }
+
+    fn WordScore(self, ink HwFeatures, cand HwCandidate, useFonts cells.List<String>, both bool) f64 {
+        var best = numeric.MaxReal()
+        var shown = cand.Word()
+        const forms = cells.Texts()
+        forms.Add(cand.Word())
+        const cap = HandwritingRecognizerCapitalized(cand.Word())
+        if cap != cand.Word() {
+            forms.Add(strings.Copy(cap))
+        }
+        for form in forms.Items() {
+            const penalty = self.ShapePenalty(ink, form) + (HandwritingRecognizerCapitalPenalty() if form != cand.Word() else 0.0)
+            for font in useFonts.Items() {
+                for printed in (values.FlagsOf([false, true]) if both else values.FlagsOf([ink.Printed()])).Items() {
+                    const t = self.Template(form, font, printed)
+                    if t.IsNull() continue
+                    const ar = numeric.Abs(numeric.Log(ink.Aspect() / numeric.Max(1e-3, t.Aspect())))
+                    const d = HandwritingRecognizerDtw(ink, t) + HandwritingRecognizerAspectWeight() * ar + penalty
+                    if d < best {
+                        best = d
+                        shown = strings.Copy(form)
+                    }
+                }
+            }
+        }
+        cand.SetText(strings.Copy(shown))
+        return best
+    }
+
+    fn Rank(self, ink HwFeatures, words cells.List<String>, top i32, limit i32) cells.List<HwCandidate> {
+        for font in self.Fonts().Items() {
+            discard self.FontMetrics(font)
+        }
+        const metric = self.FontMetrics(self.Fonts().At(0))
+        const inkAsc = HandwritingRecognizerMergeBlobs(HandwritingRecognizerInkBlobs(ink, true))
+        const inkDesc = HandwritingRecognizerMergeBlobs(HandwritingRecognizerInkBlobs(ink, false))
+        const pre = cells.Handles<HwCandidate>()
+        for w in words.Items() {
+            if w == "" continue
+            const shape = self.WordShape(w, metric)
+            const gap = numeric.Abs(numeric.Log(shape.Aspect() / numeric.Max(1e-3, ink.Aspect())))
+            if gap > 0.6 && limit < words.Size() continue
+            const fit = HandwritingRecognizerBlobDistance(inkAsc, shape.Asc()) + HandwritingRecognizerBlobDistance(inkDesc, shape.Desc()) if limit < words.Size() else 0.0
+            pre.Add(NewHwCandidate(w, 0.5 * gap + fit))
+        }
+        pre.Sort(fn(a HwCandidate, b HwCandidate) i32 {
+            -1 if a.Score() < b.Score() else (1 if a.Score() > b.Score() else 0)
+        })
+        while pre.Size() > limit {
+            discard pre.RemoveAt(pre.Size() - 1)
+        }
+        const first = cells.Texts()
+        first.Add(self.Fonts().At(0))
+        const small = limit >= words.Size()
+        for c in pre.Items() {
+            c.SetScore(self.WordScore(ink, c, first.Clone() if pre.Size() > HandwritingRecognizerFullRank() && !small else self.Sources(self.Fonts()), small))
+        }
+        pre.Sort(fn(a HwCandidate, b HwCandidate) i32 {
+            -1 if a.Score() < b.Score() else (1 if a.Score() > b.Score() else 0)
+        })
+        if pre.Size() > HandwritingRecognizerFullRank() && limit < words.Size() {
+            while pre.Size() > HandwritingRecognizerFullRank() {
+                discard pre.RemoveAt(pre.Size() - 1)
+            }
+            for c2 in pre.Items() {
+                c2.SetScore(self.WordScore(ink, c2, self.Sources(self.Fonts()), small))
+            }
+            pre.Sort(fn(a HwCandidate, b HwCandidate) i32 {
+                -1 if a.Score() < b.Score() else (1 if a.Score() > b.Score() else 0)
+            })
+        }
+        while pre.Size() > top {
+            discard pre.RemoveAt(pre.Size() - 1)
+        }
+        return pre
+    }
+
+    fn RecognizeWordCandidates(self, strokes cells.List<Stroke>, top i32, printed bool, dictionary bool) cells.List<HwCandidate> {
+        const result = cells.Handles<HwCandidate>()
+        const ink = HandwritingRecognizerFeaturesOfStrokes(strokes)
+        if ink.IsNull() return result
+        ink.SetPrinted(printed)
+        var learned = NoHwCandidate()
+        for s in self.Samples().Items() {
+            var d = HandwritingRecognizerDtw(ink, s.Features())
+            const ar = numeric.Abs(numeric.Log(ink.Aspect() / numeric.Max(1e-3, s.Features().Aspect())))
+            d = (d + HandwritingRecognizerAspectWeight() * ar) * HandwritingRecognizerSamplePrior()
+            if learned.IsNull() || d < learned.Score() {
+                learned = NewHwCandidate(s.Text(), d)
+            }
+        }
+        if !learned.IsNull() && learned.Score() < HandwritingRecognizerSampleOk() {
+            result.Add(learned.Clone())
+            return result
+        }
+        self.EnsureNet()
+        if self.UseNet() && !self.Net().IsNull() {
+            for c in self.NetCandidates(strokes, top, dictionary).Items() {
+                result.Add(c.Clone())
+            }
+            return result
+        }
+        if self.NoteWords().Size() > 0 {
+            for c in self.Rank(ink, self.NoteWords(), top, self.NoteWords().Size()).Items() {
+                c.SetScore(c.Score() * HandwritingRecognizerNotePrior())
+                result.Add(c.Clone())
+            }
+        }
+        if dictionary && self.UseDictionary() && (result.Size() == 0 || result.At(0).Score() > HandwritingRecognizerNoteOk()) {
+            self.LoadDictionaries()
+            for c in self.Rank(ink, self.DictWords(), top, self.MaxCandidates()).Items() {
+                if !self.NoteWords().Has(c.Word()) {
+                    result.Add(c.Clone())
+                }
+            }
+        }
+        if !learned.IsNull() {
+            result.Add(learned.Clone())
+        }
+        result.Sort(fn(a HwCandidate, b HwCandidate) i32 {
+            -1 if a.Score() < b.Score() else (1 if a.Score() > b.Score() else 0)
+        })
+        while result.Size() > top {
+            discard result.RemoveAt(result.Size() - 1)
+        }
+        return result
+    }
+
+    fn SegmentLine(self, line Cluster) cells.List<Segment> {
+        const cols = HandwritingRecognizerColumnsOf(line)
+        const h = numeric.Max(1.0, line.Height())
+        const units = cells.Handles<cells.List<Cluster>>()
+        const gaps = cells.Reals()
+        var reach = -numeric.MaxReal()
+        for c in cols.Items() {
+            const gap = c.X0() - reach
+            if units.Size() == 0 || gap > HandwritingRecognizerWordGap() * h {
+                if units.Size() > 0 {
+                    gaps.Add(gap)
+                }
+                units.Add(cells.Handles<Cluster>())
+            }
+            units.At(units.Size() - 1).Add(c.Clone())
+            reach = numeric.Max(reach, c.X1())
+        }
+        const n = units.Size()
+        var threshold = HandwritingRecognizerWordGap() * h
+        const widths = values.RealsFilled(cols.Size(), 0.0)
+        for i in range(0, cols.Size(), 1) {
+            widths.Set(i, cols.At(i).Width())
+        }
+        const sortedGaps = values.RealsFilled(gaps.Size(), 0.0)
+        for i in range(0, gaps.Size(), 1) {
+            sortedGaps.Set(i, gaps.At(i))
+        }
+        HandwritingRecognizerSortDoubles(widths)
+        HandwritingRecognizerSortDoubles(sortedGaps)
+        if widths.Size() > 2 && sortedGaps.Size() > 1 && widths.At(widths.Size() / 2) < h * 0.8 {
+            threshold = numeric.Max(h * 0.45, sortedGaps.At(sortedGaps.Size() / 2) * 2.0)
+        }
+        const cost = values.RealsFilled(n + 1, 0.0)
+        const from = values.IntsFilled(n + 1, 0)
+        const items = cells.Handles<HwCandidate>()
+        items.Resize(n + 1, NoHwCandidate())
+        const chosen = items.Clone()
+        for i in range(1, n + 1, 1) {
+            cost.Set(i, numeric.MaxReal())
+        }
+        for i in range(1, n + 1, 1) {
+            var j = i - 1
+            while j >= 0 && i - j <= HandwritingRecognizerMaxSegment() {
+                if j < i - 1 && gaps.At(j) > HandwritingRecognizerHardGap() * h break
+                if cost.At(j) == numeric.MaxReal() {
+                    j -= 1
+                    continue
+                }
+                const ws = cells.Handles<Stroke>()
+                var pieces = 0
+                var x0 = numeric.MaxReal()
+                var x1 = -numeric.MaxReal()
+                for k in range(j, i, 1) {
+                    for c2 in units.At(k).Items() {
+                        ws.AddAll(c2.Strokes())
+                        pieces += 1
+                        x0 = numeric.Min(x0, c2.X0())
+                        x1 = numeric.Max(x1, c2.X1())
+                    }
+                }
+                const cands = self.RecognizeWordCandidates(ws, 3, pieces >= 3, false)
+                const best = cands.At(0) if cands.Size() > 0 else NoHwCandidate()
+                const score = best.Score() if !best.IsNull() else HandwritingRecognizerUnknownScore()
+                var c2 = cost.At(j) + score * ((x1 - x0) / h + 0.5) + HandwritingRecognizerWordCost()
+                for k in range(j, i - 1, 1) {
+                    c2 += HandwritingRecognizerGapWeight() * numeric.Max(0.0, gaps.At(k) - threshold) / h + HandwritingRecognizerMergeCost()
+                }
+                if j > 0 {
+                    c2 += HandwritingRecognizerGapWeight() * numeric.Max(0.0, threshold - gaps.At(j - 1)) / h
+                }
+                if c2 < cost.At(i) {
+                    cost.Set(i, c2)
+                    from.Set(i, j)
+                    chosen.Set(i, best.Clone())
+                }
+                j -= 1
+            }
+        }
+        const result = cells.Handles<Segment>()
+        var at = n
+        while at > 0 {
+            const seg = NewSegment()
+            for k in range(from.At(at), at, 1) {
+                seg.Parts().AddAll(units.At(k))
+            }
+            seg.SetBest(chosen.At(at))
+            if self.UseDictionary() && (seg.Best().IsNull() || seg.Best().Score() > HandwritingRecognizerNoteOk()) {
+                const ws = cells.Handles<Stroke>()
+                for c2 in seg.Parts().Items() {
+                    ws.AddAll(c2.Strokes())
+                }
+                const cands = self.RecognizeWordCandidates(ws, 3, seg.Parts().Size() >= 3, true)
+                if cands.Size() > 0 {
+                    seg.SetBest(cands.At(0))
+                }
+            }
+            result.Insert(0, seg.Clone())
+            at = from.At(at)
+        }
+        return result
+    }
+
+    fn EnsureGlyphs(self) void {
+        if self.Glyphs().Size() > 0 return
+        for font in self.Fonts().Items() {
+            const m = self.FontMetrics(font)
+            var i = 0
+            var c u32 = 0
+            while cells.NextChar(HandwritingRecognizerChars(), &i, &c) {
+                const bm = HandwritingRecognizerRenderText(cells.CharText(c), font, 40.0)
+                if bm.IsNull() continue
+                HandwritingRecognizerThin(bm.Grid(), bm.W(), bm.H())
+                const pts = cells.Handles<InkPoint>()
+                var y = 0
+                while y < bm.H() {
+                    var x = 0
+                    while x < bm.W() {
+                        if bm.Grid().At(y * bm.W() + x) {
+                            pts.Add(NewInkPoint(f64.From(x), f64.From(y)))
+                        }
+                        x += 1
+                    }
+                    y += 1
+                }
+                const g = NewHwGlyph()
+                g.SetCh(cells.CharText(c))
+                var result f64 = 0.0
+                const outcome = HandwritingRecognizerCloudOf(pts, &result)
+                g.SetAspect(result)
+                g.SetCloud(outcome.Clone())
+                if g.Cloud().IsNull() continue
+                var x0 = 0.0
+                var y0 = 0.0
+                var x1 = 0.0
+                var y1 = 0.0
+                HandwritingRecognizerBounds(pts, &x0, &y0, &x1, &y1)
+                g.SetTop((f64.From(bm.Baseline()) - y0) / m.Xheight())
+                g.SetBottom((y1 - f64.From(bm.Baseline())) / m.Xheight())
+                self.Glyphs().Add(g.Clone())
+            }
+        }
+    }
+
+    fn ClassifyChar(self, c Cluster, baseline f64, xh f64) String {
+        return self.ClassifyLetter(c.Strokes(), baseline, xh)
+    }
+
+    fn EnsureNet(self) void {
+        if self.NetTried() return
+        self.SetNetTried(true)
+        const path = HwNetFindModel()
+        if !path.IsNone() {
+            self.SetNet(HwNetLoad(cells.OrEmpty(path)))
+        }
+    }
+
+    fn HasNet(self) bool {
+        self.EnsureNet()
+        return !self.Net().IsNull()
+    }
+
+    fn NetSource(self) String {
+        self.EnsureNet()
+        return self.Net().Source() + " (" + self.Net().License() + ")" if !self.Net().IsNull() else ""
+    }
+
+    fn NetCandidates(self, strokes cells.List<Stroke>, top i32, dictionary bool) cells.List<HwCandidate> {
+        const result = cells.Handles<HwCandidate>()
+        var width = 0
+        var left = 0.0
+        var scale = 0.0
+        const img = HwNetRenderScaled(strokes, &width, &left, &scale) else { return result }
+        var t = 0
+        const lp = self.Net().Forward(img, width, &t) else { return result }
+        const c = self.Net().ClassCount()
+        const greedy = self.Net().Greedy(lp, t)
+        const glen = cells.CharCount(greedy)
+        const words = cells.Texts()
+        words.AddAll(self.NoteWords().Keys())
+        for s in self.Samples().Items() {
+            if !self.NoteWords().Has(s.Text()) {
+                words.Add(s.Text())
+            }
+        }
+        const pre = cells.Handles<HwCandidate>()
+        const caps = HandwritingRecognizerUpperCount(greedy) >= 2 && HandwritingRecognizerUpperCount(greedy) * 2 >= glen
+        const seen = cells.TextSet()
+        for w in words.Items() {
+            const forms = cells.TextsOf([strings.Copy(w), HandwritingRecognizerUpperFirst(w), values.Up(w)]) if caps else cells.TextsOf([strings.Copy(w), HandwritingRecognizerUpperFirst(w)])
+            for f in range(0, forms.Size(), 1) {
+                if !seen.Add(forms.At(f)) continue
+                const labels = self.Net().Encode(forms.At(f))
+                if labels.IsNull() || labels.Size() > t continue
+                const c2 = NewHwCandidate(w, HandwritingRecognizerViterbi(lp, t, c, labels))
+                c2.SetText(forms.At(f))
+                pre.Add(c2.Clone())
+            }
+        }
+        pre.Sort(fn(a HwCandidate, b HwCandidate) i32 {
+            -1 if a.Score() < b.Score() else (1 if a.Score() > b.Score() else 0)
+        })
+        while pre.Size() > 40 {
+            discard pre.RemoveAt(pre.Size() - 1)
+        }
+        if dictionary && self.UseDictionary() {
+            const lex = self.DictionaryLexicon()
+            for form in lex.Search(lp, t, c, 40).Items() {
+                const w2 = values.Down(form)
+                const forms = cells.Texts()
+                forms.Add(strings.Copy(form))
+                if caps {
+                    forms.Add(values.Up(form))
+                }
+                for f in forms.Items() {
+                    if !seen.Add(strings.Copy(f)) continue
+                    const c2 = NewHwCandidate(w2, 0.0)
+                    c2.SetText(strings.Copy(f))
+                    pre.Add(c2.Clone())
+                }
+            }
+        }
+        for c2 in pre.Items() {
+            const labels = self.Net().Encode(c2.Text())
+            c2.SetScore(self.Net().Nll(lp, t, labels) - (HandwritingRecognizerNoteBonus() if self.NoteWords().Has(c2.Word()) else 0.0))
+        }
+        pre.Sort(fn(a HwCandidate, b HwCandidate) i32 {
+            -1 if a.Score() < b.Score() else (1 if a.Score() > b.Score() else 0)
+        })
+        var gscore = numeric.Infinity()
+        const glabels = self.Net().Encode(greedy)
+        if greedy != "" && !glabels.IsNull() {
+            gscore = self.Net().Nll(lp, t, glabels)
+        }
+        var digits = 0
+        var others = 0
+        var letters = 0
+        var gi = 0
+        var gc u32 = 0
+        while cells.NextChar(greedy, &gi, &gc) {
+            if cells.IsDigit(gc) {
+                digits += 1
+            } else {
+                if cells.IsLetter(gc) {
+                    letters += 1
+                } else {
+                    if gc != 32 {
+                        others += 1
+                    }
+                }
+            }
+        }
+        const symbols = digits > 0 || others > letters
+        const raw = NewHwCandidate(greedy, gscore + (HandwritingRecognizerSymbolMargin() if symbols else HandwritingRecognizerOovMargin()))
+        raw.SetText(strings.Copy(greedy))
+        if strings.Contains(cells.Strip(greedy), " ") {
+            raw.SetCuts(self.Net().SpaceCuts(lp, t, left, scale))
+        }
+        var rawAdded = false
+        for c3 in pre.Items() {
+            if !rawAdded && greedy != "" && raw.Score() < c3.Score() {
+                result.Add(raw.Clone())
+                rawAdded = true
+            }
+            if c3.Text() == greedy {
+                rawAdded = true
+            }
+            if result.Size() < top {
+                result.Add(c3.Clone())
+            }
+        }
+        if !rawAdded && greedy != "" && result.Size() < top {
+            result.Add(raw.Clone())
+        }
+        while result.Size() > top {
+            discard result.RemoveAt(result.Size() - 1)
+        }
+        return result
+    }
+
+    fn NetWords(self, line Cluster) NetLine {
+        const res = NewNetLine()
+        const cols = HandwritingRecognizerColumnsOf(line)
+        if cols.Size() == 0 return res
+        var baseline = 0.0
+        var xh = 0.0
+        HandwritingRecognizerCoreBand(line, &baseline, &xh)
+        xh = numeric.Max(xh, line.Height() * 0.2)
+        const gaps = values.RealsFilled(numeric.MaxInt(0, cols.Size() - 1), 0.0)
+        var reach = -numeric.MaxReal()
+        for i in range(0, cols.Size(), 1) {
+            if i > 0 {
+                gaps.Set(i - 1, cols.At(i).X0() - reach)
+            }
+            reach = numeric.Max(reach, cols.At(i).X1())
+        }
+        var median = 0.0
+        if gaps.Size() > 0 {
+            const sorted = gaps.Copy()
+            HandwritingRecognizerSortDoubles(sorted)
+            median = sorted.At(sorted.Size() / 2)
+        }
+        const low = numeric.Max(HandwritingRecognizerNetMinGap() * xh, 1.6 * median if gaps.Size() >= 3 else 0.0)
+        var cur = cells.Handles<Stroke>()
+        for i in range(0, cols.Size(), 1) {
+            if i > 0 && gaps.At(i - 1) > numeric.Min(low, HandwritingRecognizerNetWordGap() * xh) {
+                res.Chunks().Add(cur.Clone())
+                res.Sure().Add(gaps.At(i - 1) > HandwritingRecognizerNetWordGap() * xh)
+                cur = cells.Handles<Stroke>()
+            }
+            cur.AddAll(cols.At(i).Strokes())
+        }
+        res.Chunks().Add(cur.Clone())
+        return res
+    }
+
+    fn BestWord(self, group cells.List<Stroke>, splitSpaces bool) HwCandidate {
+        const key = cells.NewWriterWith("s" if splitSpaces else "w")
+        for st in group.Items() {
+            key.Append(":" + format.U64(st.Id()) + ":" + format.I32(st.Points().Size()))
+        }
+        if self.WordMemo().Has(key.Text()) return values.ValueOr<HwCandidate>(self.WordMemo().Get(key.Text()), NoHwCandidate())
+        const res = self.BestWordUncached(group, splitSpaces)
+        self.WordMemo().Set(key.Text(), res.Clone())
+        return res
+    }
+
+    fn BestWordUncached(self, group cells.List<Stroke>, splitSpaces bool) HwCandidate {
+        const learned = self.LearnedMatch(group)
+        if !learned.IsNull() {
+            learned.SetScore(0.0)
+            return learned
+        }
+        const cands = self.NetCandidates(group, 1, true)
+        if cands.Size() == 0 return NoHwCandidate()
+        const c = cands.At(0)
+        if splitSpaces && !c.Cuts().IsNull() && c.Cuts().Size() > 0 {
+            const textsValue = cells.Texts()
+            var total = 0.0
+            for piece in HandwritingRecognizerCutStrokes(group, c.Cuts()).Items() {
+                const w = self.BestWord(piece, false)
+                if w.IsNull() || cells.Strip(w.Text()) == "" continue
+                textsValue.Add(cells.Strip(w.Text()))
+                total += w.Score()
+            }
+            if textsValue.Size() > 0 {
+                const joined = NewHwCandidate(cells.Join(" ", textsValue.Copy()), total + HandwritingRecognizerSplitPenalty() * f64.From(textsValue.Size() - 1))
+                if joined.Score() <= c.Score() + HandwritingRecognizerOovMargin() return joined
+            }
+        }
+        return c
+    }
+
+    fn LearnedMatch(self, strokes cells.List<Stroke>) HwCandidate {
+        if self.Samples().Size() == 0 return NoHwCandidate()
+        const ink = HandwritingRecognizerFeaturesOfStrokes(strokes)
+        if ink.IsNull() return NoHwCandidate()
+        var learned = NoHwCandidate()
+        for s in self.Samples().Items() {
+            var d = HandwritingRecognizerDtw(ink, s.Features())
+            const ar = numeric.Abs(numeric.Log(ink.Aspect() / numeric.Max(1e-3, s.Features().Aspect())))
+            d = (d + HandwritingRecognizerAspectWeight() * ar) * HandwritingRecognizerSamplePrior()
+            if learned.IsNull() || d < learned.Score() {
+                learned = NewHwCandidate(s.Text(), d)
+            }
+        }
+        return learned.Clone() if !learned.IsNull() && learned.Score() < HandwritingRecognizerSampleOk() else NoHwCandidate()
+    }
+
+    fn DictionaryLexicon(self) HwLexicon {
+        self.LoadDictionaries()
+        if self.Lexicon().IsNull() || self.LexiconWords() != self.DictWords().Size() {
+            const lex = NewHwLexicon()
+            for w in self.DictWords().Items() {
+                for f in cells.TextsOf([strings.Copy(w), HandwritingRecognizerUpperFirst(w)]).Items() {
+                    const labels = self.Net().Encode(f)
+                    if !labels.IsNull() {
+                        lex.Add(f, labels)
+                    }
+                }
+            }
+            self.SetLexicon(lex.Clone())
+            self.SetLexiconWords(self.DictWords().Size())
+        }
+        return self.Lexicon()
+    }
+
+    fn RecognizeNet(self, strokes cells.List<Stroke>) String {
+        self.WordMemo().Clear()
+        const sb = cells.NewWriter()
+        for line in HandwritingRecognizerLinesOf(strokes).Items() {
+            const nl = self.NetWords(line)
+            const parts = cells.Texts()
+            var group = cells.Handles<Stroke>()
+            var best = NoHwCandidate()
+            var i = 0
+            while i < nl.Chunks().Size() {
+                const chunk = nl.Chunks().At(i)
+                if group.Size() == 0 {
+                    group.AddAll(chunk)
+                    best = self.BestWord(group, true)
+                    i += 1
+                    continue
+                }
+                var split = nl.Sure().At(i - 1)
+                var merged = NoHwCandidate()
+                var alone = NoHwCandidate()
+                const joined = cells.Handles<Stroke>()
+                if !split {
+                    joined.AddAll(group)
+                    joined.AddAll(chunk)
+                    merged = self.BestWord(joined, true)
+                    alone = self.BestWord(chunk, true)
+                    const splitCost = (best.Score() if !best.IsNull() else HandwritingRecognizerNetUnknown()) + (alone.Score() if !alone.IsNull() else HandwritingRecognizerNetUnknown()) + HandwritingRecognizerSplitPenalty()
+                    const mergeCost = merged.Score() if !merged.IsNull() else numeric.Infinity()
+                    split = splitCost < mergeCost
+                }
+                if split {
+                    if !best.IsNull() && best.Text() != "" {
+                        parts.Add(best.Text())
+                    }
+                    group = cells.Handles<Stroke>()
+                    group.AddAll(chunk)
+                    const found = alone.Clone()
+                    best = found.Clone() if !found.IsNull() else self.BestWord(group, true)
+                } else {
+                    group = joined.Clone()
+                    best = merged.Clone()
+                }
+                i += 1
+            }
+            if !best.IsNull() && best.Text() != "" {
+                parts.Add(best.Text())
+            }
+            if parts.Size() == 0 continue
+            if sb.Len() > 0 {
+                sb.Append("\n")
+            }
+            sb.Append(cells.Join(" ", parts.Copy()))
+        }
+        return sb.Text()
+    }
+
+    fn Recognize(self, strokes cells.List<Stroke>) String {
+        self.EnsureNet()
+        if self.UseNet() && !self.Net().IsNull() return self.RecognizeNet(strokes)
+        const sb = cells.NewWriter()
+        for line in HandwritingRecognizerLinesOf(strokes).Items() {
+            var baseline = 0.0
+            var xh = 0.0
+            HandwritingRecognizerCoreBand(line, &baseline, &xh)
+            const parts = cells.Texts()
+            for seg in self.SegmentLine(line).Items() {
+                var text Option<String> = .None
+                if !seg.Best().IsNull() && seg.Best().Score() < HandwritingRecognizerWordOk() {
+                    text = .Some(seg.Best().Text())
+                } else {
+                    const chars = cells.NewWriter()
+                    for c in seg.Parts().Items() {
+                        chars.Append(self.ClassifyChar(c, baseline, xh))
+                    }
+                    text = .Some(chars.Text())
+                    if cells.IsText(text, "") && !seg.Best().IsNull() {
+                        text = .Some(seg.Best().Text())
+                    }
+                }
+                if !cells.IsText(text, "") {
+                    parts.Add(cells.OrEmpty(text))
+                }
+            }
+            if parts.Size() == 0 continue
+            if sb.Len() > 0 {
+                sb.Append("\n")
+            }
+            sb.Append(cells.Join(" ", parts.Copy()))
+        }
+        return sb.Text()
+    }
+
+    fn RecognizeAsync(self, strokes cells.List<Stroke>) String {
+        self.SetBusy(true)
+        const text = recognizeApart(self.order(strokes))
+        self.SetBusy(false)
+        text
+    }
+
+    fn order(self, strokes cells.List<Stroke>) recognizerOrder {
+        var places = numeric.NewNumbers()
+        for s in strokes.Items() {
+            places.Push(f64.From(s.Points().Size()))
+            for p in s.Points().Items() { places.Push2(p.X(), p.Y()) }
+        }
+        recognizerOrder {
+            strokes = $places
+            words = cells.Join("\n", self.NoteWords().Keys())
+            fonts = cells.Join("\n", self.Fonts())
+            samples = self.samplesText()
+            maxCandidates = self.MaxCandidates()
+            useDictionary = self.UseDictionary()
+            useNet = self.UseNet()
+        }
+    }
+
+    fn follow(self, order recognizerOrder) void {
+        const fonts = cells.Split(order.fonts, "\n", 0)
+        if cells.Join("\n", self.Fonts()) != order.fonts { self.ApplyFonts(fonts) }
+        self.SetMaxCandidates(order.maxCandidates)
+        self.SetUseDictionary(order.useDictionary)
+        self.SetUseNet(order.useNet)
+        self.NoteWords().Clear()
+        for word in cells.Split(order.words, "\n", 0).Items() {
+            if word != "" { discard self.NoteWords().Add(strings.Copy(word)) }
+        }
+        if self.samplesText() == order.samples return
+        self.Samples().Clear()
+        const parser = jsondoc.NewParser()
+        const read = parser.LoadFromData(order.samples) else fault {
+            values.Warn("handwriting samples: " + fault.Message)
+            return
+        }
+        discard read
+        self.readSamples(parser.GetRoot())
+    }
+
+    fn LearnText(self, strokes cells.List<Stroke>, text String) i32 {
+        const lines = HandwritingRecognizerLinesOf(strokes)
+        const textLines = cells.Handles<cells.List<String>>()
+        for l in cells.Split(cells.Strip(text), "\n", 0).Items() {
+            const words = cells.Texts()
+            for w in values.SplitSet(l, " \t").Items() {
+                if cells.Strip(w) != "" {
+                    words.Add(cells.Strip(w))
+                }
+            }
+            if words.Size() > 0 {
+                textLines.Add(words.Clone())
+            }
+        }
+        if textLines.Size() == 0 return 0
+        if textLines.Size() != lines.Size() {
+            const merged = cells.Texts()
+            for l2 in textLines.Items() {
+                merged.AddAll(l2)
+            }
+            textLines.Clear()
+            textLines.Add(merged.Clone())
+            const all = NewCluster()
+            for l3 in lines.Items() {
+                all.Merge(l3)
+            }
+            lines.Clear()
+            lines.Add(all.Clone())
+        }
+        const list = cells.Texts()
+        for l2 in textLines.Items() {
+            list.AddAll(l2)
+        }
+        self.AddWords(list)
+        var learned = 0
+        for i in range(0, lines.Size(), 1) {
+            const words = textLines.At(i)
+            const groups = self.SplitWords(lines.At(i), words.Size())
+            if groups.Size() != words.Size() {
+                self.Learn(lines.At(i).Strokes(), cells.Join(" ", words.Copy()))
+                learned += 1
+                continue
+            }
+            for k in range(0, words.Size(), 1) {
+                self.Learn(groups.At(k), words.At(k))
+                learned += 1
+            }
+        }
+        return learned
+    }
+
+    fn SplitWords(self, line Cluster, count i32) cells.List<cells.List<Stroke>> {
+        const cols = HandwritingRecognizerColumnsOf(line)
+        const groups = cells.Handles<cells.List<Stroke>>()
+        if cols.Size() < count return groups
+        const gaps = values.RealsFilled(numeric.MaxInt(0, cols.Size() - 1), 0.0)
+        var reach = -numeric.MaxReal()
+        for i in range(0, cols.Size(), 1) {
+            if i > 0 {
+                gaps.Set(i - 1, cols.At(i).X0() - reach)
+            }
+            reach = numeric.Max(reach, cols.At(i).X1())
+        }
+        const cuts = cells.IntSet()
+        for k in range(0, count - 1, 1) {
+            var best = -1
+            for i in range(0, gaps.Size(), 1) {
+                if !cuts.Has(i) && (best < 0 || gaps.At(i) > gaps.At(best)) {
+                    best = i
+                }
+            }
+            if best < 0 break
+            discard cuts.Add(best)
+        }
+        var cur = cells.Handles<Stroke>()
+        for i in range(0, cols.Size(), 1) {
+            cur.AddAll(cols.At(i).Strokes())
+            if cuts.Has(i) || i == cols.Size() - 1 {
+                groups.Add(cur.Clone())
+                cur = cells.Handles<Stroke>()
+            }
+        }
+        return groups
+    }
+
+    fn Learn(self, strokes cells.List<Stroke>, text String) void {
+        const f = HandwritingRecognizerFeaturesOfStrokes(strokes)
+        if f.IsNull() || cells.Strip(text) == "" return
+        self.Samples().Add(NewHwSample(cells.Strip(text), f))
+        self.SaveUser()
+    }
+
+    fn DictionarySize(self) i32 {
+        return self.DictWords().Size()
+    }
+
+    fn SampleCount(self) i32 {
+        return self.Samples().Size()
+    }
+
+    fn ForgetSamples(self) void {
+        self.Samples().Clear()
+        self.SaveUser()
+    }
+
+    fn ReloadUser(self) void {
+        self.Samples().Clear()
+        if self.UserPath().IsNone() || !values.FileExists(cells.OrEmpty(self.UserPath())) return
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(cells.OrEmpty(self.UserPath())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.readSamples(parser.GetRoot())
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("handwriting samples: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn readSamples(self, root jsondoc.Node) void {
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+        for n in root.GetArray().GetElements().Items() {
+            const o = n.GetObject()
+            const arr = o.GetArrayMember("data")
+            const cols = values.IntOfU32(arr.GetLength() / values.UintOfI32(HandwritingRecognizerF()))
+            if cols == 0 continue
+            const f = NewHwFeatures(cols)
+            for i in range(0, cols * HandwritingRecognizerF(), 1) { f.Data().Set(i, arr.GetDoubleElement(values.UintOfI32(i))) }
+            f.SetAspect(o.GetDoubleMember("aspect"))
+            self.Samples().Add(NewHwSample(o.GetStringMember("text"), f))
+        }
+    }
+
+    fn samplesText(self) String {
+        const arr = jsondoc.NewArray()
+        for s in self.Samples().Items() {
+            const o = jsondoc.NewObject()
+            o.SetStringMember("text", s.Text())
+            o.SetDoubleMember("aspect", s.Features().Aspect())
+            const d = jsondoc.NewArray()
+            for v in s.Features().Data().Items() {
+                d.AddDoubleElement(v)
+            }
+            o.SetArrayMember("data", d)
+            arr.AddObjectElement(o)
+        }
+        const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+        node.SetArray(arr)
+        jsondoc.ToString(node, false)
+    }
+
+    fn SaveUser(self) void {
+        if self.UserPath().IsNone() return
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakePrivateDirectories(values.DirectoryName(cells.OrEmpty(self.UserPath())))
+            const done = values.WriteFile(cells.OrEmpty(self.UserPath()), values.OctetsOfText(self.samplesText())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("handwriting samples: " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+/// What another thread needs to read strokes as this one would.
+struct recognizerOrder {
+    strokes numeric.Numbers
+    words String
+    fonts String
+    samples String
+    maxCandidates i32
+    useDictionary bool
+    useNet bool
+}
+
+/// The recognizer of the reading thread, kept there with its dictionaries.
+@threadlocal
+var apartRecognizer HandwritingRecognizer = NoHandwritingRecognizer()
+
+struct readingThread {
+    pool own worker.Pool
+}
+
+@threadlocal
+var reading readingThread = readingThread { pool = worker.NewPool(1) }
+
+struct readingAnswer {
+    ticket u64
+    answer fibers.Answer<String>
+}
+
+@threadlocal
+var readingAnswers cells.List<readingAnswer> = cells.NewList<readingAnswer>(fn(value readingAnswer) readingAnswer { readingAnswer { ticket = value.ticket answer = value.answer.Clone() } }, fn(left readingAnswer, right readingAnswer) bool { left.ticket == right.ticket })
+
+@threadlocal
+var lastReading u64 = 0
+
+fn readOrder(order recognizerOrder) String {
+    const strokes = cells.Handles<Stroke>()
+    var at = 0
+    while at < order.strokes.Len() {
+        const count = values.IntOfF64(order.strokes.At(at))
+        const stroke = NewStroke()
+        for k in range(0, count, 1) { stroke.Points().Add(NewInkPoint(order.strokes.At(at + 1 + 2 * k), order.strokes.At(at + 2 + 2 * k))) }
+        strokes.Add(stroke)
+        at += 1 + 2 * count
+    }
+    var recognizer = apartRecognizer.With(fn(value HandwritingRecognizer) HandwritingRecognizer { value.Clone() })
+    if recognizer.IsNull() {
+        recognizer = NewHandwritingRecognizer()
+        const kept = recognizer.Clone()
+        apartRecognizer.Edit(fn(&value HandwritingRecognizer) void capture($kept) { value = kept })
+    }
+    recognizer.follow(order)
+    recognizer.Recognize(strokes)
+}
+
+fn giveReading(ticket u64, text String) void {
+    const waiting = readingAnswers.With(fn(value cells.List<readingAnswer>) cells.List<readingAnswer> { value.Clone() })
+    for at in range(0, waiting.Size(), 1) {
+        const found = waiting.At(at)
+        if found.ticket != ticket continue
+        discard waiting.RemoveAt(at)
+        found.answer.Give(strings.Copy(text))
+        return
+    }
+}
+
+task readApart($order recognizerOrder, $dispatcher sit.UiDispatcher, ticket u64) void {
+    const text = readOrder(order)
+    const posting = dispatcher.Posting(fn() void capture(ticket, $text) { giveReading(ticket, text) })
+    $posting.wait()
+}
+
+/// Reads strokes on the reading thread, pausing the running work meanwhile.
+fn recognizeApart($order recognizerOrder) String {
+    var pending Option<recognizerOrder> = .Some($order)
+    const ticket = lastReading.Edit(fn(&value u64) u64 {
+        value += 1
+        value
+    })
+    fibers.Await<String>(fn(answer fibers.Answer<String>) void capture(ticket, &pending) {
+        readingAnswers.With(fn(value cells.List<readingAnswer>) void capture(ticket, answer) { value.Add(readingAnswer { ticket = ticket answer = answer.Clone() }) })
+        const order = replace pending with .None else { return }
+        reading.With(fn(thread readingThread) void capture($order, ticket) { thread.pool.Start(spawn readApart($order, sit.GetUiDispatcher(), ticket)) })
+    })
+}
+
+fn NoHandwritingRecognizer() HandwritingRecognizer { HandwritingRecognizer { cell = cells.NullCell<handwritingRecognizerData>() } }
+
+fn handwritingRecognizerFields() handwritingRecognizerData {
+
+    handwritingRecognizerData {
+        userPath = .None
+        maxCandidates = 400
+        useDictionary = true
+        useNet = true
+        net = NoHwNet()
+        lexicon = NoHwLexicon()
+        lexiconWords = -1
+        netTried = false
+        fonts = cells.Texts()
+        metrics = cells.Handles<HwFontMetrics>()
+        noteWords = cells.TextSet()
+        dictWords = cells.Texts()
+        dictSet = cells.TextSet()
+        dictLoaded = false
+        cache = cells.TextMap<HwFeatures>(fn(value HwFeatures) HwFeatures { value.Clone() })
+        shapes = cells.TextMap<HwShape>(fn(value HwShape) HwShape { value.Clone() })
+        samples = cells.Handles<HwSample>()
+        glyphs = cells.Handles<HwGlyph>()
+        letters = cells.TextMap<cells.List<HwGlyph>>(fn(value cells.List<HwGlyph>) cells.List<HwGlyph> { value.Clone() })
+        wordMemo = cells.TextMap<HwCandidate>(fn(value HwCandidate) HwCandidate { value.Clone() })
+        busy = false
+        lettersSource = ""
+    }
+}
+
+fn freshHandwritingRecognizer() HandwritingRecognizer {
+
+    HandwritingRecognizer { cell = cells.NewCell(handwritingRecognizerFields()) }
+}
+
+fn NewHandwritingRecognizer() HandwritingRecognizer {
+    const made = freshHandwritingRecognizer()
+    const available = cells.TextSet()
+    for family in typeset.Families().Items() { discard available.Add(platform.CaseFold(family)) }
+    for f2 in HandwritingRecognizerDefaultFonts().Items() {
+        if available.Has(platform.CaseFold(f2)) {
+            made.Fonts().Add(strings.Copy(f2))
+        }
+        if made.Fonts().Size() >= 2 break
+    }
+    for f3 in HandwritingRecognizerFallbackFonts().Items() {
+        if made.Fonts().Size() >= 3 break
+        made.Fonts().Add(strings.Copy(f3))
+    }
+    const path = HandwritingRecognizerFindLetters()
+    if !path.IsNone() {
+        discard made.LoadLetters(cells.OrEmpty(path))
+    }
+    made
+}
+
+fn HandwritingRecognizerH() i32 { 32 }
+
+fn HandwritingRecognizerZones() i32 { 4 }
+
+fn HandwritingRecognizerF() i32 { 12 }
+
+@threadlocal
+var handwritingRecognizerWeightsKept cells.List<f64> = cells.RealsOf([1.0, 1.0, 1.0, 0.5, 0.15, 0.15, 0.15, 0.15, 0.3, 0.3, 0.3, 0.3])
+
+fn HandwritingRecognizerWeights() cells.List<f64> { handwritingRecognizerWeightsKept.With(fn(value cells.List<f64>) cells.List<f64> { value.Clone() }) }
+
+fn HandwritingRecognizerCloud() i32 { 32 }
+
+fn HandwritingRecognizerCol() f64 { 2.0 }
+
+fn HandwritingRecognizerWordOk() f64 { 0.42 }
+
+fn HandwritingRecognizerNoteOk() f64 { 0.28 }
+
+fn HandwritingRecognizerSampleOk() f64 { 0.12 }
+
+fn HandwritingRecognizerFullRank() i32 { 40 }
+
+fn HandwritingRecognizerHardGap() f64 { 1.2 }
+
+fn HandwritingRecognizerMaxSegment() i32 { 8 }
+
+fn HandwritingRecognizerAsc() String { "bdfhklt" }
+
+fn HandwritingRecognizerBlobMerge() f64 { 0.2 }
+
+fn HandwritingRecognizerRealVariants() i32 { 1 }
+
+fn HandwritingRecognizerFlat() i32 { 32 }
+
+fn HandwritingRecognizerUnknownScore() f64 { 0.4 }
+
+@threadlocal
+var handwritingRecognizerCalibrationKept cells.List<String> = cells.TextsOf(["minimum", "hello", "world", "garden", "quick", "table", "paper", "yes", "go", "example", "notes"])
+
+fn HandwritingRecognizerCalibration() cells.List<String> { handwritingRecognizerCalibrationKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn HandwritingRecognizerDesc() String { "gjpqy" }
+
+fn HandwritingRecognizerChars() String { "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?-+=()" }
+
+@threadlocal
+var handwritingRecognizerDefaultFontsKept cells.List<String> = cells.TextsOf(["Z003", "URW Chancery L", "Comic Neue", "Caveat", "Kalam", "Dancing Script", "Pacifico", "Satisfy"])
+
+fn HandwritingRecognizerDefaultFonts() cells.List<String> { handwritingRecognizerDefaultFontsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var handwritingRecognizerFallbackFontsKept cells.List<String> = cells.TextsOf(["Sans Italic", "Serif Italic", "Sans Oblique"])
+
+fn HandwritingRecognizerFallbackFonts() cells.List<String> { handwritingRecognizerFallbackFontsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn HandwritingRecognizerNetUnknown() f64 { 30.0 }
+
+@threadlocal
+var handwritingRecognizerNotePriorKept f64 = 0.88
+
+fn HandwritingRecognizerNotePrior() f64 { handwritingRecognizerNotePriorKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerNotePrior(fresh f64) void {
+    handwritingRecognizerNotePriorKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerSamplePriorKept f64 = 0.75
+
+fn HandwritingRecognizerSamplePrior() f64 { handwritingRecognizerSamplePriorKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerSamplePrior(fresh f64) void {
+    handwritingRecognizerSamplePriorKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerShapePenaltyWeightKept f64 = 0.03
+
+fn HandwritingRecognizerShapePenaltyWeight() f64 { handwritingRecognizerShapePenaltyWeightKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerShapePenaltyWeight(fresh f64) void {
+    handwritingRecognizerShapePenaltyWeightKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerAspectWeightKept f64 = 0.03
+
+fn HandwritingRecognizerAspectWeight() f64 { handwritingRecognizerAspectWeightKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerAspectWeight(fresh f64) void {
+    handwritingRecognizerAspectWeightKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerWordGapKept f64 = 0.06
+
+fn HandwritingRecognizerWordGap() f64 { handwritingRecognizerWordGapKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerWordGap(fresh f64) void {
+    handwritingRecognizerWordGapKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerWordCostKept f64 = 0.0
+
+fn HandwritingRecognizerWordCost() f64 { handwritingRecognizerWordCostKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerWordCost(fresh f64) void {
+    handwritingRecognizerWordCostKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerGapWeightKept f64 = 1.0
+
+fn HandwritingRecognizerGapWeight() f64 { handwritingRecognizerGapWeightKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerGapWeight(fresh f64) void {
+    handwritingRecognizerGapWeightKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerMergeCostKept f64 = 0.0
+
+fn HandwritingRecognizerMergeCost() f64 { handwritingRecognizerMergeCostKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerMergeCost(fresh f64) void {
+    handwritingRecognizerMergeCostKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerCapitalPenaltyKept f64 = 0.03
+
+fn HandwritingRecognizerCapitalPenalty() f64 { handwritingRecognizerCapitalPenaltyKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerCapitalPenalty(fresh f64) void {
+    handwritingRecognizerCapitalPenaltyKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerStepPenaltyKept f64 = 0.0
+
+fn HandwritingRecognizerStepPenalty() f64 { handwritingRecognizerStepPenaltyKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerStepPenalty(fresh f64) void {
+    handwritingRecognizerStepPenaltyKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerInstanceKept HandwritingRecognizer = NoHandwritingRecognizer()
+
+fn HandwritingRecognizerInstance() HandwritingRecognizer { handwritingRecognizerInstanceKept.With(fn(value HandwritingRecognizer) HandwritingRecognizer { value.Clone() }) }
+
+fn SetHandwritingRecognizerInstance(fresh HandwritingRecognizer) void {
+    handwritingRecognizerInstanceKept.Edit(fn(&value HandwritingRecognizer) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var handwritingRecognizerNoteBonusKept f64 = 2.0
+
+fn HandwritingRecognizerNoteBonus() f64 { handwritingRecognizerNoteBonusKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerNoteBonus(fresh f64) void {
+    handwritingRecognizerNoteBonusKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerOovMarginKept f64 = 18.0
+
+fn HandwritingRecognizerOovMargin() f64 { handwritingRecognizerOovMarginKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerOovMargin(fresh f64) void {
+    handwritingRecognizerOovMarginKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerSymbolMarginKept f64 = 4.0
+
+fn HandwritingRecognizerSymbolMargin() f64 { handwritingRecognizerSymbolMarginKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerSymbolMargin(fresh f64) void {
+    handwritingRecognizerSymbolMarginKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerNetWordGapKept f64 = 1.1
+
+fn HandwritingRecognizerNetWordGap() f64 { handwritingRecognizerNetWordGapKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerNetWordGap(fresh f64) void {
+    handwritingRecognizerNetWordGapKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerNetMinGapKept f64 = 0.3
+
+fn HandwritingRecognizerNetMinGap() f64 { handwritingRecognizerNetMinGapKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerNetMinGap(fresh f64) void {
+    handwritingRecognizerNetMinGapKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerSplitPenaltyKept f64 = 1.0
+
+fn HandwritingRecognizerSplitPenalty() f64 { handwritingRecognizerSplitPenaltyKept.With(fn(value f64) f64 { value }) }
+
+fn SetHandwritingRecognizerSplitPenalty(fresh f64) void {
+    handwritingRecognizerSplitPenaltyKept.Edit(fn(&value f64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var handwritingRecognizerTracesKept cells.Map<String, HwTrace> = cells.NullMap<String, HwTrace>()
+
+fn HandwritingRecognizerTraces() cells.Map<String, HwTrace> { handwritingRecognizerTracesKept.With(fn(value cells.Map<String, HwTrace>) cells.Map<String, HwTrace> { value.Clone() }) }
+
+fn SetHandwritingRecognizerTraces(fresh cells.Map<String, HwTrace>) void {
+    handwritingRecognizerTracesKept.Edit(fn(&value cells.Map<String, HwTrace>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn HandwritingRecognizerGetDefault() HandwritingRecognizer {
+    if HandwritingRecognizerInstance().IsNull() {
+        SetHandwritingRecognizerInstance(NewHandwritingRecognizer())
+        HandwritingRecognizerInstance().SetUserPath(.Some(values.JoinPath([values.UserDataDirectory(), "singularity", "notes-handwriting.json"])))
+        HandwritingRecognizerInstance().ReloadUser()
+    }
+    return HandwritingRecognizerInstance()
+}
+
+fn HandwritingRecognizerFindLetters() Option<String> {
+    const env = values.EnvironmentText("NOTES_HANDWRITING_DATA")
+    if !env.IsNone() && values.IsRegularFile(cells.OrEmpty(env)) return env
+    const dirs = cells.Texts()
+    dirs.Add(values.UserDataDirectory())
+    for d in values.SystemDataDirectories().Items() {
+        dirs.Add(strings.Copy(d))
+    }
+    for d2 in dirs.Items() {
+        const path = values.JoinPath([strings.Copy(d2), "singularity-notes", "handwriting", "letters.json"])
+        if values.IsRegularFile(path) return .Some(strings.Copy(path))
+    }
+    return .None
+}
+
+fn HandwritingRecognizerDecodeStrokes(arr jsondoc.Array) cells.List<Stroke> {
+    const strokes = cells.Handles<Stroke>()
+    for sn in arr.GetElements().Items() {
+        const coords = sn.GetArray()
+        const st = NewStroke()
+        var i u32 = 0
+        while values.AddU32(i, 1) < coords.GetLength() {
+            st.Points().Add(NewInkPoint(values.RealOfI64(coords.GetIntElement(i)) / 100.0, values.RealOfI64(coords.GetIntElement(values.AddU32(i, 1))) / 100.0))
+            i = values.AddU32(i, 2)
+        }
+        if st.Points().Size() > 0 {
+            strokes.Add(st.Clone())
+        }
+    }
+    return strokes
+}
+
+fn HandwritingRecognizerGlyphOf(ch String, strokes cells.List<Stroke>, baseline f64, xh f64) HwGlyph {
+    if strokes.Size() == 0 return NoHwGlyph()
+    const g = NewHwGlyph()
+    g.SetCh(strings.Copy(ch))
+    g.SetStrokes(strokes.Clone())
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    const all = cells.Handles<InkPoint>()
+    for st in strokes.Items() {
+        for p in st.Points().Items() {
+            all.Add(p.Clone())
+        }
+    }
+    HandwritingRecognizerBounds(all, &x0, &y0, &x1, &y1)
+    const pts = HandwritingRecognizerResamplePoints(strokes, numeric.Max(1e-3, numeric.Max(x1 - x0, y1 - y0) / 40.0))
+    var result f64 = 0.0
+    const outcome = HandwritingRecognizerCloudOf(pts, &result)
+    g.SetAspect(result)
+    g.SetCloud(outcome.Clone())
+    if g.Cloud().IsNull() return NoHwGlyph()
+    g.SetFlat(HandwritingRecognizerFlatOf(strokes))
+    g.SetTop((baseline - y0) / xh)
+    g.SetBottom((y1 - baseline) / xh)
+    return g
+}
+
+fn HandwritingRecognizerFlatOf(strokes cells.List<Stroke>) cells.List<f64> {
+    const lengths = values.RealsFilled(strokes.Size(), 0.0)
+    var total = 0.0
+    for k in range(0, strokes.Size(), 1) {
+        const pts = strokes.At(k).Points()
+        for i in range(1, pts.Size(), 1) {
+            lengths.Set(k, lengths.At(k) + numeric.Hypot(pts.At(i).X() - pts.At(i - 1).X(), pts.At(i).Y() - pts.At(i - 1).Y()))
+        }
+        total += lengths.At(k)
+    }
+    if total <= 0.0 {
+        total = 1.0
+    }
+    const seq = cells.Handles<InkPoint>()
+    for k in range(0, strokes.Size(), 1) {
+        const pts = strokes.At(k).Points()
+        if pts.Size() == 0 continue
+        const n = numeric.MaxInt(2, values.IntOfF64(numeric.Round(f64.From(HandwritingRecognizerFlat()) * lengths.At(k) / total)))
+        if lengths.At(k) <= 0.0 {
+            for i in range(0, n, 1) {
+                seq.Add(pts.At(0))
+            }
+            continue
+        }
+        const step = lengths.At(k) / f64.From(n - 1)
+        var j = 1
+        var acc = 0.0
+        seq.Add(pts.At(0))
+        for i in range(1, n - 1, 1) {
+            const want = f64.From(i) * step
+            while j < pts.Size() - 1 && acc + numeric.Hypot(pts.At(j).X() - pts.At(j - 1).X(), pts.At(j).Y() - pts.At(j - 1).Y()) < want {
+                acc += numeric.Hypot(pts.At(j).X() - pts.At(j - 1).X(), pts.At(j).Y() - pts.At(j - 1).Y())
+                j += 1
+            }
+            const seg = numeric.Hypot(pts.At(j).X() - pts.At(j - 1).X(), pts.At(j).Y() - pts.At(j - 1).Y())
+            const t = numeric.Clamp((want - acc) / seg, 0.0, 1.0) if seg > 0.0 else 0.0
+            seq.Add(NewInkPoint(pts.At(j - 1).X() + (pts.At(j).X() - pts.At(j - 1).X()) * t, pts.At(j - 1).Y() + (pts.At(j).Y() - pts.At(j - 1).Y()) * t))
+        }
+        seq.Add(pts.At(pts.Size() - 1))
+    }
+    if seq.Size() == 0 return cells.NullList<f64>()
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    HandwritingRecognizerBounds(seq, &x0, &y0, &x1, &y1)
+    const scale = numeric.Max(numeric.Max(x1 - x0, y1 - y0), 1e-3)
+    const res = values.RealsFilled(HandwritingRecognizerFlat() * 2, 0.0)
+    var cx = 0.0
+    var cy = 0.0
+    for i in range(0, HandwritingRecognizerFlat(), 1) {
+        const p = seq.At(values.IntOfF64(f64.From(i) * f64.From(seq.Size() - 1) / f64.From(HandwritingRecognizerFlat() - 1)))
+        res.Set(i * 2, p.X())
+        res.Set(i * 2 + 1, p.Y())
+        cx += p.X()
+        cy += p.Y()
+    }
+    cx = cx / f64.From(HandwritingRecognizerFlat())
+    cy = cy / f64.From(HandwritingRecognizerFlat())
+    for i in range(0, HandwritingRecognizerFlat(), 1) {
+        res.Set(i * 2, (res.At(i * 2) - cx) / scale)
+        res.Set(i * 2 + 1, (res.At(i * 2 + 1) - cy) / scale)
+    }
+    return res.Copy()
+}
+
+fn HandwritingRecognizerFlatDistance(a cells.List<f64>, b cells.List<f64>) f64 {
+    var sum = 0.0
+    for i in range(0, HandwritingRecognizerFlat(), 1) {
+        sum += numeric.Hypot(a.At(i * 2) - b.At(i * 2), a.At(i * 2 + 1) - b.At(i * 2 + 1))
+    }
+    return sum / f64.From(HandwritingRecognizerFlat())
+}
+
+fn HandwritingRecognizerCleanWord(w String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(w, &i, &c) {
+        if cells.IsLetter(c) || cells.IsDigit(c) {
+            sb.AppendChar(values.LowerChar(c))
+        }
+    }
+    return sb.Text()
+}
+
+fn HandwritingRecognizerAffixMatches(r HwAffix, word cells.List<u32>) bool {
+    const n = r.Cond().Size()
+    if n > word.Size() return false
+    for k in range(0, n, 1) {
+        const c u32 = word.At(word.Size() - n + k) if r.Suffix() else word.At(k)
+        if r.Cond().At(k) == "." continue
+        var inside = cells.IndexOfChar(r.Cond().At(k), c, 0) >= 0
+        if r.Negate().At(k) {
+            inside = !inside
+        }
+        if !inside return false
+    }
+    return true
+}
+
+fn HandwritingRecognizerParseCondition(r HwAffix, cond String) void {
+    var sets = cells.Texts()
+    var neg = cells.Flags()
+    if cond != "." {
+        var i = 0
+        var c u32 = 0
+        while cells.NextChar(cond, &i, &c) {
+            if c == 91 {
+                var n = false
+                const sb = cells.NewWriter()
+                var d u32 = 0
+                while cells.NextChar(cond, &i, &d) && d != 93 {
+                    if d == 94 && sb.Len() == 0 && !n {
+                        n = true
+                    } else {
+                        sb.AppendChar(d)
+                    }
+                }
+                sets.Add(sb.Text())
+                neg.Add(n)
+            } else {
+                sets.Add("." if c == 46 else cells.CharText(c))
+                neg.Add(false)
+            }
+        }
+    }
+    r.SetCond(sets.Copy())
+    r.SetNegate(neg.Copy())
+}
+
+fn HandwritingRecognizerSplitFlags(flags String, mode String) cells.List<String> {
+    var out = cells.Texts()
+    if mode == "long" {
+        var i = 0
+        while i + 1 < cells.Length(flags) {
+            out.Add(cells.Substring(flags, i, 2))
+            i += 2
+        }
+    } else {
+        if mode == "num" {
+            for f in cells.Split(flags, ",", 0).Items() {
+                if f != "" {
+                    out.Add(strings.Copy(f))
+                }
+            }
+        } else {
+            var i = 0
+            var c u32 = 0
+            while cells.NextChar(flags, &i, &c) {
+                out.Add(cells.CharText(c))
+            }
+        }
+    }
+    return out.Copy()
+}
+
+fn HandwritingRecognizerHasAny(word String, set String) bool {
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(word, &i, &c) {
+        if cells.IndexOfChar(set, c, 0) >= 0 return true
+    }
+    return false
+}
+
+fn HandwritingRecognizerThin(g cells.List<bool>, w i32, h i32) void {
+    var changed = true
+    const remove = cells.Ints()
+    while changed {
+        changed = false
+        for pass in range(0, 2, 1) {
+            remove.Clear()
+            for y in range(1, h - 1, 1) {
+                for x in range(1, w - 1, 1) {
+                    if !g.At(y * w + x) continue
+                    const p2 = g.At((y - 1) * w + x)
+                    const p3 = g.At((y - 1) * w + x + 1)
+                    const p4 = g.At(y * w + x + 1)
+                    const p5 = g.At((y + 1) * w + x + 1)
+                    const p6 = g.At((y + 1) * w + x)
+                    const p7 = g.At((y + 1) * w + x - 1)
+                    const p8 = g.At(y * w + x - 1)
+                    const p9 = g.At((y - 1) * w + x - 1)
+                    const b = (1 if p2 else 0) + (1 if p3 else 0) + (1 if p4 else 0) + (1 if p5 else 0) + (1 if p6 else 0) + (1 if p7 else 0) + (1 if p8 else 0) + (1 if p9 else 0)
+                    if b < 2 || b > 6 continue
+                    const seq = values.FlagsOf([p2, p3, p4, p5, p6, p7, p8, p9, p2])
+                    var a = 0
+                    for i in range(0, 8, 1) {
+                        if !seq.At(i) && seq.At(i + 1) {
+                            a += 1
+                        }
+                    }
+                    if a != 1 continue
+                    if pass == 0 {
+                        if p2 && p4 && p6 continue
+                        if p4 && p6 && p8 continue
+                    } else {
+                        if p2 && p4 && p8 continue
+                        if p2 && p6 && p8 continue
+                    }
+                    remove.Add(y * w + x)
+                }
+            }
+            for i in remove.Items() {
+                g.Set(i, false)
+            }
+            if remove.Size() > 0 {
+                changed = true
+            }
+        }
+    }
+}
+
+fn HandwritingRecognizerFreeNeighbours(g cells.List<bool>, used cells.List<bool>, w i32, h i32, x i32, y i32) i32 {
+    var n = 0
+    for dy in range(-1, 1 + 1, 1) {
+        for dx in range(-1, 1 + 1, 1) {
+            if dx == 0 && dy == 0 continue
+            const nx = x + dx
+            const ny = y + dy
+            if nx < 0 || ny < 0 || nx >= w || ny >= h continue
+            if g.At(ny * w + nx) && !used.At(ny * w + nx) {
+                n += 1
+            }
+        }
+    }
+    return n
+}
+
+fn HandwritingRecognizerTrace(g cells.List<bool>, w i32, h i32, ox f64, oy f64, scale f64) cells.List<Stroke> {
+    const strokes = cells.Handles<Stroke>()
+    const used = values.FlagsFilled(w * h, false)
+    const dxs = cells.IntsOf([1, 0, -1, 0, 1, -1, 1, -1])
+    const dys = cells.IntsOf([0, 1, 0, -1, 1, 1, -1, -1])
+    while true {
+        var start = -1
+        var i = 0
+        while i < w * h && start < 0 {
+            if g.At(i) && !used.At(i) && HandwritingRecognizerFreeNeighbours(g, used, w, h, i % w, i / w) <= 1 {
+                start = i
+            }
+            i += 1
+        }
+        var i2 = 0
+        while i2 < w * h && start < 0 {
+            if g.At(i2) && !used.At(i2) {
+                start = i2
+            }
+            i2 += 1
+        }
+        if start < 0 break
+        const s = NewStroke()
+        var x = start % w
+        var y = start / w
+        while true {
+            used.Set(y * w + x, true)
+            s.Points().Add(NewInkPoint(ox + f64.From(x) * scale, oy + f64.From(y) * scale))
+            var bx = -1
+            var by = -1
+            var k = 0
+            while k < 8 && bx < 0 {
+                const nx = x + dxs.At(k)
+                const ny = y + dys.At(k)
+                if nx < 0 || ny < 0 || nx >= w || ny >= h {
+                    k += 1
+                    continue
+                }
+                if g.At(ny * w + nx) && !used.At(ny * w + nx) {
+                    bx = nx
+                    by = ny
+                }
+                k += 1
+            }
+            if bx < 0 break
+            x = bx
+            y = by
+        }
+        if s.Points().Size() >= 2 {
+            strokes.Add(s.Clone())
+        }
+    }
+    return strokes
+}
+
+fn HandwritingRecognizerRenderText(text String, desc String, size f64) Bitmap {
+    const probe = drawing.NewPictureOf(sit.SurfaceFormat.A8, 8, 8)
+    const pcr = probe.Canvas()
+    const layout = drawing.NewTextLayout(pcr)
+    const fd = drawing.ParseFontSpec(desc)
+    fd.SetAbsoluteSize(f64.From(values.IntOfF64(size * f64.From(1024))))
+    layout.SetFont(fd)
+    layout.SetText(text)
+    var ink = sit.RectangleInt { X = 0 Y = 0 Width = 0 Height = 0 }
+    var logical = sit.RectangleInt { X = 0 Y = 0 Width = 0 Height = 0 }
+    const extents = layout.PixelExtents()
+    ink = extents.Ink
+    logical = extents.Logical
+    if ink.Width <= 0 || ink.Height <= 0 return NoBitmap()
+    const w = ink.Width + 4
+    const h = ink.Height + 4
+    const surface = drawing.NewPictureOf(sit.SurfaceFormat.A8, w, h)
+    const cr = surface.Canvas()
+    const l2 = drawing.NewTextLayout(cr)
+    l2.SetFont(fd)
+    l2.SetText(text)
+    cr.MoveTo(f64.From(2 - ink.X), f64.From(2 - ink.Y))
+    l2.Show(cr)
+    const rows = surface.Rows()
+    const data = rows
+    const stride = data.Size() / h
+    const bm = NewBitmap()
+    bm.SetW(w)
+    bm.SetH(h)
+    bm.SetGrid(values.FlagsFilled(w * h, false))
+    bm.SetBaseline(2 - ink.Y + layout.Baseline() / 1024)
+    for y in range(0, h, 1) {
+        for x in range(0, w, 1) {
+            bm.Grid().Set(y * w + x, i32.From(data.At(y * stride + x)) > 110)
+        }
+    }
+    return bm
+}
+
+fn HandwritingRecognizerResamplePoints(strokes cells.List<Stroke>, spacing f64) cells.List<InkPoint> {
+    const pts = cells.Handles<InkPoint>()
+    for s in strokes.Items() {
+        if s.Points().Size() == 0 continue
+        var prev = s.Points().At(0)
+        pts.Add(NewInkPoint(prev.X(), prev.Y()))
+        var acc = 0.0
+        for i in range(1, s.Points().Size(), 1) {
+            const cur = s.Points().At(i)
+            const d = numeric.Hypot(cur.X() - prev.X(), cur.Y() - prev.Y())
+            var t = spacing - acc
+            while t <= d {
+                const k = t / d
+                pts.Add(NewInkPoint(prev.X() + (cur.X() - prev.X()) * k, prev.Y() + (cur.Y() - prev.Y()) * k))
+                t += spacing
+            }
+            acc = d - (t - spacing)
+            prev = cur.Clone()
+        }
+    }
+    return pts
+}
+
+fn HandwritingRecognizerBounds(pts cells.List<InkPoint>, &x0 f64, &y0 f64, &x1 f64, &y1 f64) void {
+    x0 = numeric.MaxReal()
+    y0 = numeric.MaxReal()
+    x1 = -numeric.MaxReal()
+    y1 = -numeric.MaxReal()
+    for p in pts.Items() {
+        x0 = numeric.Min(x0, p.X())
+        y0 = numeric.Min(y0, p.Y())
+        x1 = numeric.Max(x1, p.X())
+        y1 = numeric.Max(y1, p.Y())
+    }
+}
+
+fn HandwritingRecognizerFindSlant(pts cells.List<InkPoint>) f64 {
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    HandwritingRecognizerBounds(pts, &x0, &y0, &x1, &y1)
+    const off = values.IntOfF64(numeric.Floor(x0)) - HandwritingRecognizerH() - 2
+    const size = values.IntOfF64(numeric.Ceil(x1)) - off + HandwritingRecognizerH() + 4
+    const bins = values.IntsFilled(size, 0)
+    var best = -1.0
+    var bestS = 0.0
+    for k in range(-10, 10 + 1, 1) {
+        const s = f64.From(k) * 0.08
+        for i in range(0, size, 1) {
+            bins.Set(i, 0)
+        }
+        for p in pts.Items() {
+            const held = numeric.ClampInt(values.IntOfF64(numeric.Floor(p.X() - s * (f64.From(HandwritingRecognizerH()) - p.Y()))) - off, 0, size - 1)
+            bins.Set(held, bins.At(held) + 1)
+        }
+        var score = 0.0
+        for v in bins.Items() {
+            score += f64.From(v) * f64.From(v)
+        }
+        if score > best {
+            best = score
+            bestS = s
+        }
+    }
+    return bestS
+}
+
+fn HandwritingRecognizerFeaturesOfPoints(raw cells.List<InkPoint>) HwFeatures {
+    if raw.Size() < 2 return NoHwFeatures()
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    HandwritingRecognizerBounds(raw, &x0, &y0, &x1, &y1)
+    const bh = numeric.Max(1e-3, y1 - y0)
+    var k = f64.From(HandwritingRecognizerH() - 1) / bh
+    if (x1 - x0) * k > f64.From(HandwritingRecognizerH() * 40) {
+        k = f64.From(HandwritingRecognizerH() * 40) / numeric.Max(1e-3, x1 - x0)
+    }
+    const pts = cells.Handles<InkPoint>()
+    for p in raw.Items() {
+        pts.Add(NewInkPoint((p.X() - x0) * k, (p.Y() - y0) * k))
+    }
+    const shear = HandwritingRecognizerFindSlant(pts)
+    for p2 in pts.Items() {
+        p2.SetX(p2.X() - shear * (f64.From(HandwritingRecognizerH()) - p2.Y()))
+    }
+    HandwritingRecognizerBounds(pts, &x0, &y0, &x1, &y1)
+    const cs = 1.0
+    const span = numeric.MaxInt(1, values.IntOfF64(numeric.Ceil((x1 - x0 + 1.0) / HandwritingRecognizerCol())))
+    const ys = cells.Handles<cells.List<f64>>()
+    const dirs = cells.Reals()
+    for c in range(0, span, 1) {
+        ys.Add(cells.Reals())
+    }
+    const orient = values.RealsFilled(span * 4, 0.0)
+    for i in range(0, pts.Size(), 1) {
+        const p3 = pts.At(i)
+        const c = numeric.ClampInt(values.IntOfF64(numeric.Floor((p3.X() - x0) / HandwritingRecognizerCol())), 0, span - 1)
+        ys.At(c).Add(p3.Y())
+        const q = pts.At(i + 1) if i + 1 < pts.Size() else NoInkPoint()
+        if q.IsNull() || numeric.Hypot(q.X() - p3.X(), q.Y() - p3.Y()) > 3.0 * cs continue
+        var ang = numeric.Atan2(q.Y() - p3.Y(), q.X() - p3.X())
+        if ang < 0.0 {
+            ang += numeric.Pi()
+        }
+        const bin = values.IntOfF64(numeric.Round(ang / (numeric.Pi() / 4.0))) % 4
+        orient.Set(c * 4 + bin, orient.At(c * 4 + bin) + 1.0)
+    }
+    const filled = cells.Ints()
+    for c in range(0, span, 1) {
+        if ys.At(c).Size() > 0 {
+            filled.Add(c)
+        }
+    }
+    const cols = numeric.MaxInt(1, filled.Size())
+    const f = NewHwFeatures(cols)
+    f.SetAspect(f64.From(cols) * HandwritingRecognizerCol() / f64.From(HandwritingRecognizerH()))
+    const ups = values.RealsFilled(cols, 0.0)
+    const lows = values.RealsFilled(cols, 0.0)
+    for n in range(0, filled.Size(), 1) {
+        const c = filled.At(n)
+        const colValue = ys.At(c)
+        colValue.Sort(fn(a f64, b f64) i32 {
+            -1 if a < b else (1 if a > b else 0)
+        })
+        const up = colValue.At(0) / f64.From(HandwritingRecognizerH())
+        const low = colValue.At(colValue.Size() - 1) / f64.From(HandwritingRecognizerH())
+        var sum = 0.0
+        for y in colValue.Items() {
+            sum += y
+        }
+        var trans = 1.0
+        for i in range(1, colValue.Size(), 1) {
+            if colValue.At(i) - colValue.At(i - 1) > 2.5 {
+                trans = trans + 1.0
+            }
+        }
+        const o = n * HandwritingRecognizerF()
+        f.Data().Set(o, up)
+        f.Data().Set(o + 1, low)
+        f.Data().Set(o + 2, sum / f64.From(colValue.Size()) / f64.From(HandwritingRecognizerH()))
+        f.Data().Set(o + 3, numeric.Min(trans, 4.0) / 4.0)
+        for y2 in colValue.Items() {
+            const z = numeric.ClampInt(values.IntOfF64(numeric.Floor(y2 / f64.From(HandwritingRecognizerH()) * f64.From(HandwritingRecognizerZones()))), 0, HandwritingRecognizerZones() - 1)
+            f.Data().Set(o + 4 + z, 1.0)
+        }
+        const ot = orient.At(c * 4) + orient.At(c * 4 + 1) + orient.At(c * 4 + 2) + orient.At(c * 4 + 3)
+        for d in range(0, 4, 1) {
+            f.Data().Set(o + 4 + HandwritingRecognizerZones() + d, orient.At(c * 4 + d) / ot if ot > 0.0 else 0.25)
+        }
+        ups.Set(n, up)
+        lows.Set(n, low)
+    }
+    HandwritingRecognizerSortDoubles(ups)
+    HandwritingRecognizerSortDoubles(lows)
+    f.SetAscender(ups.At(cols / 2) > 0.22)
+    f.SetDescender(lows.At(cols / 2) < 0.78)
+    return f
+}
+
+fn HandwritingRecognizerSortDoubles(v cells.List<f64>) void {
+    for i in range(1, v.Size(), 1) {
+        const x = v.At(i)
+        var j = i - 1
+        while j >= 0 && v.At(j) > x {
+            v.Set(j + 1, v.At(j))
+            j -= 1
+        }
+        v.Set(j + 1, x)
+    }
+}
+
+fn HandwritingRecognizerFeaturesOfStrokes(strokes cells.List<Stroke>) HwFeatures {
+    const raw = cells.Handles<InkPoint>()
+    for s in strokes.Items() {
+        for p in s.Points().Items() {
+            raw.Add(p.Clone())
+        }
+    }
+    if raw.Size() == 0 return NoHwFeatures()
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    HandwritingRecognizerBounds(raw, &x0, &y0, &x1, &y1)
+    const spacing = numeric.Max(1e-3, (y1 - y0) / f64.From(HandwritingRecognizerH() - 1))
+    return HandwritingRecognizerFeaturesOfPoints(HandwritingRecognizerResamplePoints(strokes, spacing))
+}
+
+fn HandwritingRecognizerDtw(a HwFeatures, b HwFeatures) f64 {
+    const n = a.Cols()
+    const m = b.Cols()
+    const band = numeric.MaxInt(values.AbsI32(n - m), values.IntOfF64(f64.From(numeric.MaxInt(n, m)) * 0.3)) + 2
+    var prev = values.RealsFilled(m + 1, 0.0)
+    var cur = values.RealsFilled(m + 1, 0.0)
+    for j in range(0, m + 1, 1) {
+        prev.Set(j, numeric.MaxReal())
+    }
+    prev.Set(0, 0.0)
+    for i in range(1, n + 1, 1) {
+        for j in range(0, m + 1, 1) {
+            cur.Set(j, numeric.MaxReal())
+        }
+        const center = values.IntOfF64(f64.From(i) * f64.From(m) / f64.From(n))
+        const lo = numeric.MaxInt(1, center - band)
+        const hi = numeric.MinInt(m, center + band)
+        for j in range(lo, hi + 1, 1) {
+            var d = 0.0
+            const ia = (i - 1) * HandwritingRecognizerF()
+            const jb = (j - 1) * HandwritingRecognizerF()
+            for q in range(0, HandwritingRecognizerF(), 1) {
+                const e = a.Data().At(ia + q) - b.Data().At(jb + q)
+                d += HandwritingRecognizerWeights().At(q) * e * e
+            }
+            d = numeric.Sqrt(d)
+            var best = prev.At(j - 1)
+            if prev.At(j) != numeric.MaxReal() && prev.At(j) + HandwritingRecognizerStepPenalty() < best {
+                best = prev.At(j) + HandwritingRecognizerStepPenalty()
+            }
+            if cur.At(j - 1) != numeric.MaxReal() && cur.At(j - 1) + HandwritingRecognizerStepPenalty() < best {
+                best = cur.At(j - 1) + HandwritingRecognizerStepPenalty()
+            }
+            if best == numeric.MaxReal() continue
+            cur.Set(j, best + d)
+        }
+        const t = prev.Copy()
+        prev = cur.Copy()
+        cur = t.Copy()
+    }
+    if prev.At(m) == numeric.MaxReal() return numeric.MaxReal()
+    return prev.At(m) / f64.From(n + m)
+}
+
+fn HandwritingRecognizerInkBlobs(ink HwFeatures, upper bool) cells.List<f64> {
+    const blobs = cells.Reals()
+    if !ink.Ascender() if upper else !ink.Descender() return blobs
+    var start = -1
+    var c = 0
+    while c <= ink.Cols() {
+        const on = c < ink.Cols() && (ink.Data().At(c * HandwritingRecognizerF()) < 0.15 if upper else ink.Data().At(c * HandwritingRecognizerF() + 1) > 0.85)
+        if on && start < 0 {
+            start = c
+        }
+        if !on && start >= 0 {
+            blobs.Add(f64.From(start + c) / 2.0 / f64.From(ink.Cols()))
+            start = -1
+        }
+        c += 1
+    }
+    return blobs
+}
+
+fn HandwritingRecognizerMergeBlobs(list cells.List<f64>) cells.List<f64> {
+    const result = cells.Reals()
+    var sum = 0.0
+    var n = 0
+    for v in list.Items() {
+        if n > 0 && v - sum / f64.From(n) > HandwritingRecognizerBlobMerge() {
+            result.Add(sum / f64.From(n))
+            sum = 0.0
+            n = 0
+        }
+        sum += v
+        n += 1
+    }
+    if n > 0 {
+        result.Add(sum / f64.From(n))
+    }
+    return result
+}
+
+fn HandwritingRecognizerBlobDistance(a cells.List<f64>, b cells.List<f64>) f64 {
+    var d = 0.25 * f64.From(values.AbsI32(a.Size() - b.Size()))
+    const n = numeric.MinInt(a.Size(), b.Size())
+    if a.Size() == b.Size() {
+        for k in range(0, n, 1) {
+            d += numeric.Abs(a.At(k) - b.At(k))
+        }
+    } else {
+        d += 0.1 * f64.From(n)
+    }
+    return d
+}
+
+fn HandwritingRecognizerCapitalized(w String) String {
+    const c = cells.CharAt(w, 0)
+    return cells.CharText(values.UpperChar(c)) + cells.Substring(w, cells.Length(cells.CharText(c)), -1)
+}
+
+fn HandwritingRecognizerLinesOf(strokes cells.List<Stroke>) cells.List<Cluster> {
+    const items = cells.Handles<Cluster>()
+    for s in strokes.Items() {
+        if s.Points().Size() == 0 || s.Tool() == "highlighter" continue
+        const c = NewCluster()
+        c.Add(s)
+        items.Add(c.Clone())
+    }
+    items.Sort(fn(a Cluster, b Cluster) i32 {
+        -1 if a.Height() > b.Height() else (1 if a.Height() < b.Height() else 0)
+    })
+    const lines = cells.Handles<Cluster>()
+    for it in items.Items() {
+        var target = NoCluster()
+        var best = 0.0
+        for l in lines.Items() {
+            const ov = numeric.Min(l.Y1(), it.Y1()) - numeric.Max(l.Y0(), it.Y0())
+            var frac = ov / numeric.Max(1e-3, numeric.Min(l.Height(), numeric.Max(it.Height(), 1.0)))
+            const cy = (it.Y0() + it.Y1()) / 2.0
+            if it.Height() < l.Height() * 0.25 && cy > l.Y0() - l.Height() * 0.6 && cy < l.Y1() + l.Height() * 0.2 {
+                frac = numeric.Max(frac, 0.6)
+            }
+            if cy > l.Y0() && cy < l.Y1() {
+                frac = numeric.Max(frac, 0.5)
+            }
+            if ov > 0.0 && it.Height() < l.Height() * 0.7 {
+                frac = numeric.Max(frac, 0.31 + ov / numeric.Max(1.0, it.Height()) * 0.1)
+            }
+            if frac > 0.3 && frac > best {
+                best = frac
+                target = l.Clone()
+            }
+        }
+        if !target.IsNull() {
+            target.Merge(it)
+        } else {
+            lines.Add(it.Clone())
+        }
+    }
+    lines.Sort(fn(a Cluster, b Cluster) i32 {
+        -1 if a.Y0() < b.Y0() else (1 if a.Y0() > b.Y0() else 0)
+    })
+    return lines
+}
+
+fn HandwritingRecognizerTouches(a Cluster, b Cluster, tol f64) bool {
+    if b.X0() > a.X1() + tol return false
+    for s in b.Strokes().Items() {
+        const items = cells.Handles<InkPoint>()
+        items.Add(s.Points().At(0))
+        items.Add(s.Points().At(s.Points().Size() - 1))
+        const ends = items.Clone()
+        for e in ends.Items() {
+            for t in a.Strokes().Items() {
+                for p in t.Points().Items() {
+                    if numeric.Abs(p.X() - e.X()) <= tol && numeric.Abs(p.Y() - e.Y()) <= tol return true
+                }
+            }
+        }
+    }
+    for t in a.Strokes().Items() {
+        const items = cells.Handles<InkPoint>()
+        items.Add(t.Points().At(0))
+        items.Add(t.Points().At(t.Points().Size() - 1))
+        const ends = items.Clone()
+        for e in ends.Items() {
+            for s2 in b.Strokes().Items() {
+                for p in s2.Points().Items() {
+                    if numeric.Abs(p.X() - e.X()) <= tol && numeric.Abs(p.Y() - e.Y()) <= tol return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+fn HandwritingRecognizerColumnsOf(line Cluster) cells.List<Cluster> {
+    const items = cells.Handles<Cluster>()
+    for s in line.Strokes().Items() {
+        const c = NewCluster()
+        c.Add(s)
+        items.Add(c.Clone())
+    }
+    items.Sort(fn(a Cluster, b Cluster) i32 {
+        -1 if a.X0() < b.X0() else (1 if a.X0() > b.X0() else 0)
+    })
+    const merged = cells.Handles<Cluster>()
+    for it in items.Items() {
+        if merged.Size() > 0 {
+            const last = merged.At(merged.Size() - 1)
+            const ov = numeric.Min(last.X1(), it.X1()) - numeric.Max(last.X0(), it.X0())
+            const narrow = numeric.Max(1.0, numeric.Min(last.Width(), it.Width()))
+            if ov / narrow > 0.35 || HandwritingRecognizerTouches(last, it, line.Height() * 0.05) || it.Width() < line.Height() * 0.15 && it.Height() < line.Height() * 0.2 && it.X0() < last.X1() + line.Height() * 0.1 {
+                last.Merge(it)
+                continue
+            }
+        }
+        merged.Add(it.Clone())
+    }
+    return merged
+}
+
+fn HandwritingRecognizerCloudOf(pts cells.List<InkPoint>, &aspect f64) cells.List<f64> {
+    aspect = 1.0
+    if pts.Size() == 0 return cells.NullList<f64>()
+    var x0 = 0.0
+    var y0 = 0.0
+    var x1 = 0.0
+    var y1 = 0.0
+    HandwritingRecognizerBounds(pts, &x0, &y0, &x1, &y1)
+    const w = x1 - x0
+    const h = y1 - y0
+    aspect = (h + 1.0) / (w + 1.0)
+    const scale = numeric.Max(numeric.Max(w, h), 1e-3)
+    var cx = 0.0
+    var cy = 0.0
+    for p in pts.Items() {
+        cx += p.X()
+        cy += p.Y()
+    }
+    cx = cx / f64.From(pts.Size())
+    cy = cy / f64.From(pts.Size())
+    const res = values.RealsFilled(HandwritingRecognizerCloud() * 2, 0.0)
+    for i in range(0, HandwritingRecognizerCloud(), 1) {
+        const p2 = pts.At(values.IntOfF64(f64.From(i) * f64.From(pts.Size()) / f64.From(HandwritingRecognizerCloud())))
+        res.Set(i * 2, (p2.X() - cx) / scale)
+        res.Set(i * 2 + 1, (p2.Y() - cy) / scale)
+    }
+    return res.Copy()
+}
+
+fn HandwritingRecognizerCloudDistance(a cells.List<f64>, b cells.List<f64>) f64 {
+    const matched = values.FlagsFilled(HandwritingRecognizerCloud(), false)
+    var sum = 0.0
+    for i in range(0, HandwritingRecognizerCloud(), 1) {
+        var best = -1
+        var min = numeric.MaxReal()
+        for j in range(0, HandwritingRecognizerCloud(), 1) {
+            if matched.At(j) continue
+            const d = numeric.Hypot(a.At(i * 2) - b.At(j * 2), a.At(i * 2 + 1) - b.At(j * 2 + 1))
+            if d < min {
+                min = d
+                best = j
+            }
+        }
+        matched.Set(best, true)
+        sum += (1.0 - f64.From(i) / f64.From(HandwritingRecognizerCloud())) * min
+    }
+    return sum
+}
+
+fn HandwritingRecognizerCoreBand(line Cluster, &baseline f64, &xh f64) void {
+    const hist = cells.IntMap<i32>(fn(value i32) i32 { value })
+    const bin = numeric.Max(1.0, line.Height() / 40.0)
+    var max = 0
+    for p in HandwritingRecognizerResamplePoints(line.Strokes(), bin).Items() {
+        const b = values.IntOfF64((p.Y() - line.Y0()) / bin)
+        const v = (values.ValueOr<i32>(hist.Get(b), 0) if hist.Has(b) else 0) + 1
+        hist.Set(b, v)
+        max = numeric.MaxInt(max, v)
+    }
+    var top = 2147483647
+    var bottom = -1
+    for key in hist.Keys().Items() {
+        const entry = hist.At(key)
+        if f64.From(entry) >= f64.From(max) * 0.35 {
+            top = numeric.MinInt(top, key)
+            bottom = numeric.MaxInt(bottom, key)
+        }
+    }
+    if bottom < 0 {
+        baseline = line.Y1()
+        xh = line.Height()
+        return
+    }
+    baseline = line.Y0() + f64.From(bottom + 1) * bin
+    xh = numeric.Max(bin, f64.From(bottom + 1 - top) * bin)
+}
+
+fn HandwritingRecognizerUpperFirst(w String) String {
+    if w == "" return strings.Copy(w)
+    const c = cells.CharAt(w, 0)
+    return cells.CharText(values.UpperChar(c)) + cells.Substring(w, cells.CharOffset(w, 1), -1)
+}
+
+fn HandwritingRecognizerUpperCount(w String) i32 {
+    var n = 0
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(w, &i, &c) {
+        if values.IsUpper(c) {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn HandwritingRecognizerViterbi(lp numeric.Floats, t i32, classes i32, labels cells.List<i32>) f64 {
+    const s = 2 * labels.Size() + 1
+    const never = -numeric.Infinity()
+    var rows = numeric.NewFloats(2 * s)
+    rows.Fill(never)
+    var alpha = 0
+    var next = s
+    rows.Set(0, lp.At(0))
+    if s > 1 { rows.Set(1, lp.At(labels.At(0))) }
+    for step in range(1, t, 1) {
+        const lo = numeric.MaxInt(0, s - 2 * (t - step))
+        const hi = numeric.MinInt(s, 2 * step + 2)
+        for at in range(0, s, 1) {
+            if at < lo || at >= hi {
+                rows.Set(next + at, never)
+                continue
+            }
+            const lab = 0 if at % 2 == 0 else labels.At(at / 2)
+            var v = rows.At(alpha + at)
+            if at > 0 { v = numeric.Max(v, rows.At(alpha + at - 1)) }
+            if at > 1 && lab != 0 && lab != labels.At(at / 2 - 1) { v = numeric.Max(v, rows.At(alpha + at - 2)) }
+            rows.Set(next + at, v + lp.At(step * classes + lab))
+        }
+        const former = alpha
+        alpha = next
+        next = former
+    }
+    -numeric.Max(rows.At(alpha + s - 1), rows.At(alpha + s - 2) if s > 1 else never)
+}
+
+fn HandwritingRecognizerCutStrokes(group cells.List<Stroke>, cuts cells.List<f64>) cells.List<cells.List<Stroke>> {
+    var gx0 = numeric.MaxReal()
+    var gy0 = numeric.MaxReal()
+    var gx1 = -numeric.MaxReal()
+    var gy1 = -numeric.MaxReal()
+    for s in group.Items() {
+        for p in s.Points().Items() {
+            gx0 = numeric.Min(gx0, p.X())
+            gx1 = numeric.Max(gx1, p.X())
+            gy0 = numeric.Min(gy0, p.Y())
+            gy1 = numeric.Max(gy1, p.Y())
+        }
+    }
+    const gh = numeric.Max(1e-3, gy1 - gy0)
+    const bin = gh / 40.0
+    const nb = values.IntOfF64((gx1 - gx0) / bin) + 1
+    const hist = values.IntsFilled(nb, 0)
+    for p in HandwritingRecognizerResamplePoints(group, bin * 0.5).Items() {
+        const held = numeric.ClampInt(values.IntOfF64((p.X() - gx0) / bin), 0, nb - 1)
+        hist.Set(held, hist.At(held) + 1)
+    }
+    for c in range(0, cuts.Size(), 1) {
+        const center = numeric.ClampInt(values.IntOfF64((cuts.At(c) - gx0) / bin), 0, nb - 1)
+        const reach = values.IntOfF64(0.6 * gh / bin)
+        var best = center
+        var bestCost = numeric.MaxReal()
+        var b = numeric.MaxInt(0, center - reach)
+        while b <= numeric.MinInt(nb - 1, center + reach) {
+            const cost = f64.From(hist.At(b)) + 0.02 * f64.From(values.AbsI32(b - center))
+            if cost < bestCost {
+                bestCost = cost
+                best = b
+            }
+            b += 1
+        }
+        cuts.Set(c, gx0 + (f64.From(best) + 0.5) * bin)
+    }
+    const pieces = cells.Handles<cells.List<Stroke>>()
+    for i in range(0, cuts.Size() + 1, 1) {
+        pieces.Add(cells.Handles<Stroke>())
+    }
+    for s2 in group.Items() {
+        var cur = NoStroke()
+        var at = -1
+        for p2 in s2.Points().Items() {
+            var k = 0
+            while k < cuts.Size() && p2.X() > cuts.At(k) {
+                k += 1
+            }
+            if cur.IsNull() || k != at {
+                cur = NewStroke()
+                cur.SetTool(s2.Tool())
+                pieces.At(k).Add(cur.Clone())
+                at = k
+            }
+            cur.Points().Add(NewInkPoint(p2.X(), p2.Y()))
+        }
+    }
+    const out = cells.Handles<cells.List<Stroke>>()
+    for piece in pieces.Items() {
+        if piece.Size() > 0 {
+            out.Add(piece.Clone())
+        }
+    }
+    return out
+}
+
+fn HandwritingRecognizerGlyphTrace(ch String, font String, size f64) HwTrace {
+    if HandwritingRecognizerTraces().IsNull() {
+        SetHandwritingRecognizerTraces(cells.TextMap<HwTrace>(fn(value HwTrace) HwTrace { value.Clone() }))
+    }
+    const key = font + "\n" + i18n.FormatGeneral(size, 6) + "\n" + ch
+    if HandwritingRecognizerTraces().Has(key) return values.ValueOr<HwTrace>(HandwritingRecognizerTraces().Get(key), NoHwTrace())
+    var t = NoHwTrace()
+    const bm = HandwritingRecognizerRenderText(ch, font, size)
+    if !bm.IsNull() {
+        HandwritingRecognizerThin(bm.Grid(), bm.W(), bm.H())
+        t = NewHwTrace()
+        t.SetStrokes(HandwritingRecognizerTrace(bm.Grid(), bm.W(), bm.H(), 0.0, 0.0, 1.0))
+        t.SetBaseline(bm.Baseline())
+    }
+    HandwritingRecognizerTraces().Set(strings.Copy(key), t.Clone())
+    return t
+}
+
+fn HandwritingRecognizerSynthesize(text String, font String, size f64, slant f64, jitter f64, connect bool, seed u32) cells.List<Stroke> {
+    const rand = platform.NewRandWithSeed(seed)
+    const result = cells.Handles<Stroke>()
+    const probe = drawing.NewPictureOf(sit.SurfaceFormat.A8, 8, 8)
+    const pcr = probe.Canvas()
+    const layout = drawing.NewTextLayout(pcr)
+    const fd = drawing.ParseFontSpec(font)
+    fd.SetAbsoluteSize(f64.From(values.IntOfF64(size * f64.From(1024))))
+    layout.SetFont(fd)
+    layout.SetText(text)
+    const baseline = layout.Baseline() / 1024
+    var index = 0
+    var c u32 = 0
+    var prevEndStroke = NoStroke()
+    while cells.NextChar(text, &index, &c) {
+        const start = index - cells.Length(cells.CharText(c))
+        const pos = layout.IndexToPosition(start)
+        if c == 32 {
+            prevEndStroke = NoStroke()
+            continue
+        }
+        const traced = HandwritingRecognizerGlyphTrace(cells.CharText(c), font, size)
+        if traced.IsNull() continue
+        const ox = f64.From(pos.X) / f64.From(1024)
+        const oy = f64.From(baseline - traced.Baseline())
+        const strokes = cells.Handles<Stroke>()
+        for t in traced.Strokes().Items() {
+            const cp = NewStroke()
+            for p in t.Points().Items() {
+                cp.Points().Add(NewInkPoint(p.X() + ox, p.Y() + oy))
+            }
+            strokes.Add(cp.Clone())
+        }
+        if strokes.Size() == 0 continue
+        if connect && !prevEndStroke.IsNull() {
+            const a = prevEndStroke.Points().At(prevEndStroke.Points().Size() - 1)
+            var b = NoInkPoint()
+            for s in strokes.Items() {
+                for p in s.Points().Items() {
+                    if b.IsNull() || p.X() < b.X() {
+                        b = p.Clone()
+                    }
+                }
+            }
+            const link = NewStroke()
+            link.Points().Add(NewInkPoint(a.X(), a.Y()))
+            link.Points().Add(NewInkPoint((a.X() + b.X()) / 2.0, f64.From(baseline) - size * 0.05))
+            link.Points().Add(NewInkPoint(b.X(), b.Y()))
+            result.Add(link.Clone())
+        }
+        var right = NoStroke()
+        var rx = -numeric.MaxReal()
+        for s in strokes.Items() {
+            for p in s.Points().Items() {
+                if p.X() > rx && p.Y() > f64.From(baseline) - size * 0.45 {
+                    rx = p.X()
+                    right = s.Clone()
+                }
+            }
+            result.Add(s.Clone())
+        }
+        if !right.IsNull() {
+            const tail = NewStroke()
+            var rp = NoInkPoint()
+            for p in right.Points().Items() {
+                if rp.IsNull() || p.X() > rp.X() {
+                    rp = p.Clone()
+                }
+            }
+            tail.Points().Add(rp.Clone())
+            prevEndStroke = tail.Clone()
+        }
+    }
+    var dx = rand.DoubleRange(-jitter, jitter)
+    var dy = rand.DoubleRange(-jitter, jitter)
+    for s in result.Items() {
+        for p in s.Points().Items() {
+            const y = p.Y()
+            p.SetX(p.X() + slant * (f64.From(baseline) - y) + dx + rand.DoubleRange(-jitter, jitter) * 0.3)
+            p.SetY(y + dy + rand.DoubleRange(-jitter, jitter) * 0.3)
+            dx += rand.DoubleRange(-0.15, 0.15)
+            dy += rand.DoubleRange(-0.15, 0.15)
+            dx = numeric.Clamp(dx, -jitter, jitter)
+            dy = numeric.Clamp(dy, -jitter, jitter)
+        }
+    }
+    return result
+}

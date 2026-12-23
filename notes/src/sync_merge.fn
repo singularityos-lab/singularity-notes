@@ -1,0 +1,326 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.jsondoc
+import std.text as strings
+
+struct noteStateData {
+    content String
+    folder String
+    pinned bool
+}
+
+struct NoteState implements cells.Handle<NoteState> {
+    cell cells.Cell<noteStateData>
+
+    fn Clone(self) NoteState { NoteState { cell = self.cell.Clone() } }
+
+    fn Same(self, other NoteState) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Content(self) String { cells.Read(self.cell, fn(data noteStateData) String { strings.Copy(data.content) }) }
+
+    fn SetContent(self, value String) void { self.cell.Edit(fn(&data noteStateData) void capture(value) { data.content = strings.Copy(value) }) }
+
+    fn Folder(self) String { cells.Read(self.cell, fn(data noteStateData) String { strings.Copy(data.folder) }) }
+
+    fn SetFolder(self, value String) void { self.cell.Edit(fn(&data noteStateData) void capture(value) { data.folder = strings.Copy(value) }) }
+
+    fn Pinned(self) bool { cells.Read(self.cell, fn(data noteStateData) bool { data.pinned }) }
+
+    fn SetPinned(self, value bool) void { self.cell.Edit(fn(&data noteStateData) void capture(value) { data.pinned = value }) }
+
+    fn Equals(self, other NoteState) bool {
+        return self.Content() == other.Content() && self.Folder() == other.Folder() && self.Pinned() == other.Pinned()
+    }
+
+    fn Copy(self) NoteState {
+        return NewNoteState(self.Content(), self.Folder(), self.Pinned())
+    }
+
+    fn ToJson(self) jsondoc.Object {
+        const o = jsondoc.NewObject()
+        o.SetStringMember("content", self.Content())
+        o.SetStringMember("folder", self.Folder())
+        o.SetBooleanMember("pinned", self.Pinned())
+        return o
+    }
+}
+
+fn NoNoteState() NoteState { NoteState { cell = cells.NullCell<noteStateData>() } }
+
+fn noteStateFields() noteStateData {
+
+    noteStateData {
+        content = ""
+        folder = ""
+        pinned = false
+    }
+}
+
+fn freshNoteState() NoteState {
+
+    NoteState { cell = cells.NewCell(noteStateFields()) }
+}
+
+fn NewNoteState(content String, folder String, pinned bool) NoteState {
+    const made = freshNoteState()
+    made.SetContent(strings.Copy(content))
+    made.SetFolder(strings.Copy(folder))
+    made.SetPinned(pinned)
+    made
+}
+
+fn NoteStateFromJson(o jsondoc.Object) NoteState {
+    return NewNoteState(o.GetStringMember("content") if o.HasMember("content") else "", o.GetStringMember("folder") if o.HasMember("folder") else "", o.HasMember("pinned") && o.GetBooleanMember("pinned"))
+}
+
+struct mergeResultData {
+    result NoteState
+    writeLocal bool
+    writeRemote bool
+    createRemote bool
+    deleteLocal bool
+    deleteRemote bool
+    forget bool
+    conflictCopy Option<String>
+}
+
+struct MergeResult implements cells.Handle<MergeResult> {
+    cell cells.Cell<mergeResultData>
+
+    fn Clone(self) MergeResult { MergeResult { cell = self.cell.Clone() } }
+
+    fn Same(self, other MergeResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Result(self) NoteState { cells.Read(self.cell, fn(data mergeResultData) NoteState { data.result.Clone() }) }
+
+    fn SetResult(self, value NoteState) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.result = value.Clone() }) }
+
+    fn WriteLocal(self) bool { cells.Read(self.cell, fn(data mergeResultData) bool { data.writeLocal }) }
+
+    fn SetWriteLocal(self, value bool) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.writeLocal = value }) }
+
+    fn WriteRemote(self) bool { cells.Read(self.cell, fn(data mergeResultData) bool { data.writeRemote }) }
+
+    fn SetWriteRemote(self, value bool) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.writeRemote = value }) }
+
+    fn CreateRemote(self) bool { cells.Read(self.cell, fn(data mergeResultData) bool { data.createRemote }) }
+
+    fn SetCreateRemote(self, value bool) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.createRemote = value }) }
+
+    fn DeleteLocal(self) bool { cells.Read(self.cell, fn(data mergeResultData) bool { data.deleteLocal }) }
+
+    fn SetDeleteLocal(self, value bool) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.deleteLocal = value }) }
+
+    fn DeleteRemote(self) bool { cells.Read(self.cell, fn(data mergeResultData) bool { data.deleteRemote }) }
+
+    fn SetDeleteRemote(self, value bool) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.deleteRemote = value }) }
+
+    fn Forget(self) bool { cells.Read(self.cell, fn(data mergeResultData) bool { data.forget }) }
+
+    fn SetForget(self, value bool) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.forget = value }) }
+
+    fn ConflictCopy(self) Option<String> { cells.Read(self.cell, fn(data mergeResultData) Option<String> { cells.CopyOption(data.conflictCopy) }) }
+
+    fn SetConflictCopy(self, value Option<String>) void { self.cell.Edit(fn(&data mergeResultData) void capture(value) { data.conflictCopy = cells.CopyOption(value) }) }
+
+    fn Describe(self) String {
+        var parts = cells.Texts()
+        if self.WriteLocal() {
+            parts.Add("write-local")
+        }
+        if self.WriteRemote() {
+            parts.Add("write-remote")
+        }
+        if self.CreateRemote() {
+            parts.Add("create-remote")
+        }
+        if self.DeleteLocal() {
+            parts.Add("delete-local")
+        }
+        if self.DeleteRemote() {
+            parts.Add("delete-remote")
+        }
+        if self.Forget() {
+            parts.Add("forget")
+        }
+        if !self.ConflictCopy().IsNone() {
+            parts.Add("conflict")
+        }
+        return "none" if parts.Size() == 0 else cells.Join(",", parts)
+    }
+}
+
+fn NoMergeResult() MergeResult { MergeResult { cell = cells.NullCell<mergeResultData>() } }
+
+fn mergeResultFields() mergeResultData {
+
+    mergeResultData {
+        result = NoNoteState()
+        writeLocal = false
+        writeRemote = false
+        createRemote = false
+        deleteLocal = false
+        deleteRemote = false
+        forget = false
+        conflictCopy = .None
+    }
+}
+
+fn freshMergeResult() MergeResult {
+
+    MergeResult { cell = cells.NewCell(mergeResultFields()) }
+}
+
+fn NewMergeResult() MergeResult {
+    const made = freshMergeResult()
+    made
+}
+
+struct syncMergeData {
+    made bool
+}
+
+struct SyncMerge implements cells.Handle<SyncMerge> {
+    cell cells.Cell<syncMergeData>
+
+    fn Clone(self) SyncMerge { SyncMerge { cell = self.cell.Clone() } }
+
+    fn Same(self, other SyncMerge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSyncMerge() SyncMerge { SyncMerge { cell = cells.NullCell<syncMergeData>() } }
+
+fn syncMergeFields() syncMergeData {
+
+    syncMergeData {
+        made = true
+    }
+}
+
+fn freshSyncMerge() SyncMerge {
+
+    SyncMerge { cell = cells.NewCell(syncMergeFields()) }
+}
+
+fn NewSyncMerge() SyncMerge {
+    const made = freshSyncMerge()
+    made
+}
+
+fn SyncMergeDecide(baseState NoteState, local NoteState, remote NoteState) MergeResult {
+    const r = NewMergeResult()
+    if baseState.IsNull() {
+        if !local.IsNull() && remote.IsNull() {
+            r.SetResult(local.Clone())
+            r.SetCreateRemote(true)
+        } else {
+            if local.IsNull() && !remote.IsNull() {
+                r.SetResult(remote.Clone())
+                r.SetWriteLocal(true)
+            } else {
+                if !local.IsNull() && !remote.IsNull() {
+                    if local.Equals(remote) {
+                        r.SetResult(local.Clone())
+                    } else {
+                        r.SetResult(remote.Clone())
+                        r.SetWriteLocal(true)
+                        if local.Content() != remote.Content() {
+                            r.SetConflictCopy(.Some(local.Content()))
+                        }
+                    }
+                } else {
+                    r.SetForget(true)
+                }
+            }
+        }
+        return r
+    }
+    if local.IsNull() && remote.IsNull() {
+        r.SetForget(true)
+        return r
+    }
+    if local.IsNull() {
+        if remote.Equals(baseState) {
+            r.SetDeleteRemote(true)
+            r.SetForget(true)
+        } else {
+            r.SetResult(remote.Clone())
+            r.SetWriteLocal(true)
+        }
+        return r
+    }
+    if remote.IsNull() {
+        if local.Equals(baseState) {
+            r.SetDeleteLocal(true)
+            r.SetForget(true)
+        } else {
+            r.SetResult(local.Clone())
+            r.SetCreateRemote(true)
+        }
+        return r
+    }
+    const localChanged = !local.Equals(baseState)
+    const remoteChanged = !remote.Equals(baseState)
+    if !localChanged && !remoteChanged {
+        r.SetResult(local.Clone())
+        return r
+    }
+    if localChanged && !remoteChanged {
+        r.SetResult(local.Clone())
+        r.SetWriteRemote(true)
+        return r
+    }
+    if !localChanged && remoteChanged {
+        r.SetResult(remote.Clone())
+        r.SetWriteLocal(true)
+        return r
+    }
+    const merged = NewNoteState("", "", false)
+    merged.SetFolder(SyncMergePick(baseState.Folder(), local.Folder(), remote.Folder()))
+    merged.SetPinned(local.Pinned() if local.Pinned() != baseState.Pinned() && remote.Pinned() == baseState.Pinned() else remote.Pinned())
+    const text = SyncMergeMergeText(baseState.Content(), local.Content(), remote.Content())
+    if !text.IsNone() {
+        merged.SetContent(cells.OrEmpty(text))
+    } else {
+        merged.SetContent(remote.Content())
+        r.SetConflictCopy(.Some(local.Content()))
+    }
+    r.SetResult(merged.Clone())
+    r.SetWriteLocal(!merged.Equals(local))
+    r.SetWriteRemote(!merged.Equals(remote))
+    return r
+}
+
+fn SyncMergePick(baseValue String, local String, remote String) String {
+    return if local == remote || remote == baseValue {
+        strings.Copy(local)
+    } else {
+        strings.Copy(remote)
+    }
+}
+
+fn SyncMergeMergeText(baseText String, local String, remote String) Option<String> {
+    if local == remote return .Some(strings.Copy(local))
+    if strings.Contains(local, LockedMarker()) || strings.Contains(remote, LockedMarker()) {
+        if local == baseText return .Some(strings.Copy(remote))
+        if remote == baseText return .Some(strings.Copy(local))
+        return .None
+    }
+    return sinty.MergeNoteLines(baseText, local, remote)
+}
+
+fn LockedMarker() String { "<!-- notes-locked v1 -->" }

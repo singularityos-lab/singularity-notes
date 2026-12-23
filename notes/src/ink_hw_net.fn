@@ -1,0 +1,910 @@
+package notes
+
+import sinty.cells
+import sinty.imaging
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.collections as col
+import std.text as strings
+
+/// The weights of a layer that slides a square of three by three over the picture.
+struct hwConv {
+    cin i32
+    cout i32
+    w numeric.Floats
+    b numeric.Floats
+}
+
+/// The weights of one direction of a recurrent layer.
+struct hwLstm {
+    input i32
+    hidden i32
+    wih numeric.Floats
+    whh numeric.Floats
+    bias numeric.Floats
+}
+
+struct modelReader {
+    data values.Octets
+    pos i32
+
+    fn left(self) i32 { self.data.Size() - self.pos }
+
+    fn word(&self) Result<u32, values.Fault> {
+        if self.left() < 4 return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "truncated model"))
+        const v = u32.From(self.data.At(self.pos)) | (u32.From(self.data.At(self.pos + 1)) << 8) | (u32.From(self.data.At(self.pos + 2)) << 16) | (u32.From(self.data.At(self.pos + 3)) << 24)
+        self.pos += 4
+        .Ok(v)
+    }
+
+    fn count(&self) Result<i32, values.Fault> {
+        const n = self.word() else fault { return .Err(fault) }
+        const small = i32.From(n) else { return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "truncated model")) }
+        .Ok(small)
+    }
+
+    fn textValue(&self) Result<String, values.Fault> {
+        const n = self.count() else fault { return .Err(fault) }
+        if n > self.left() return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "truncated model"))
+        const piece = self.data.Slice(self.pos, self.pos + n)
+        self.pos += n
+        .Ok(piece.Text())
+    }
+
+    fn tensor(&self, expect i32) Result<numeric.Floats, values.Fault> {
+        const n = self.count() else fault { return .Err(fault) }
+        if n != expect || n > self.left() / 2 return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "bad tensor size"))
+        var t = numeric.NewFloats(n)
+        for i in range(0, n, 1) {
+            t.Set(i, hwNetHalf(u32.From(self.data.At(self.pos)) | (u32.From(self.data.At(self.pos + 1)) << 8)))
+            self.pos += 2
+        }
+        .Ok(t)
+    }
+}
+
+struct hwNetData {
+    chars String
+    source String
+    license String
+    alphabet cells.List<u32>
+    convs col.Vec<hwConv>
+    projW numeric.Floats
+    projB numeric.Floats
+    projIn i32
+    projOut i32
+    lstm col.Vec<hwLstm>
+    outW numeric.Floats
+    outB numeric.Floats
+    classes i32
+}
+
+/// The network that reads a handwritten line.
+struct HwNet implements cells.Handle<HwNet> {
+    cell cells.Cell<hwNetData>
+
+    fn Clone(self) HwNet { HwNet { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwNet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Chars(self) String { cells.Read(self.cell, fn(data hwNetData) String { strings.Copy(data.chars) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data hwNetData) String { strings.Copy(data.source) }) }
+
+    fn License(self) String { cells.Read(self.cell, fn(data hwNetData) String { strings.Copy(data.license) }) }
+
+    fn Alphabet(self) cells.List<u32> { cells.Read(self.cell, fn(data hwNetData) cells.List<u32> { data.alphabet.Clone() }) }
+
+    fn ClassCount(self) i32 { cells.Read(self.cell, fn(data hwNetData) i32 { data.classes }) }
+
+    /// Returns the logarithms of the chances of every class at every step, step after step, and the count of the steps.
+    fn Forward(self, img numeric.Floats, width i32, &steps i32) Option<numeric.Floats> {
+        steps = 0
+        const made = cells.Read(self.cell, fn(data hwNetData) hwNetOutput capture(img, width) { hwNetForward(data, img, width) })
+        const hwNetOutput { chances count } = made
+        if count == 0 return .None
+        steps = count
+        .Some($chances)
+    }
+
+    fn Greedy(self, lp numeric.Floats, t i32) String {
+        const sb = cells.NewWriter()
+        const alphabet = self.Alphabet()
+        const classes = self.ClassCount()
+        var prev = 0
+        for step in range(0, t, 1) {
+            const best = hwNetBest(lp, step, classes)
+            if best != prev && best != 0 { sb.AppendChar(alphabet.At(best - 1)) }
+            prev = best
+        }
+        sb.Text()
+    }
+
+    fn SpaceCuts(self, lp numeric.Floats, t i32, left f64, scale f64) cells.List<f64> {
+        const cuts = cells.Reals()
+        const alphabet = self.Alphabet()
+        const classes = self.ClassCount()
+        var space = -1
+        for j in range(0, alphabet.Size(), 1) {
+            if alphabet.At(j) == 32 { space = j + 1 }
+        }
+        if space < 0 return cuts
+        var start = -1
+        for step in range(0, t + 1, 1) {
+            const on = step < t && hwNetBest(lp, step, classes) == space
+            if on && start < 0 { start = step }
+            if !on && start >= 0 {
+                const xn = f64.From(start + step) / 2.0 * 4.0 + 2.0
+                cuts.Add(left + (xn - f64.From(HwNetPad())) / scale)
+                start = -1
+            }
+        }
+        cuts
+    }
+
+    /// Returns the classes of the letters of a text, or the missing list when the network does not know one.
+    fn Encode(self, text String) cells.List<i32> {
+        const alphabet = self.Alphabet()
+        const labels = cells.Ints()
+        var i = 0
+        var c u32 = 0
+        while cells.NextChar(text, &i, &c) {
+            const k = alphabet.IndexOf(c)
+            if k < 0 return cells.NullList<i32>()
+            labels.Add(k + 1)
+        }
+        labels
+    }
+
+    /// Returns how unlikely a text is for what the network read.
+    fn Nll(self, lp numeric.Floats, t i32, labels cells.List<i32>) f64 {
+        const classes = self.ClassCount()
+        const l = labels.Size()
+        if l == 0 {
+            var s = 0.0
+            for step in range(0, t, 1) { s += lp.At(step * classes) }
+            return -s
+        }
+        const s = 2 * l + 1
+        var need = l
+        for k in range(1, l, 1) {
+            if labels.At(k) == labels.At(k - 1) { need += 1 }
+        }
+        if need > t return numeric.Infinity()
+        const never = -numeric.Infinity()
+        var rows = numeric.NewNumbers()
+        for at in range(0, 2 * s, 1) { rows.Push(never) }
+        var alpha = 0
+        var next = s
+        rows.Set(0, lp.At(0))
+        rows.Set(1, lp.At(labels.At(0)))
+        for step in range(1, t, 1) {
+            const lo = numeric.MaxInt(0, s - 2 * (t - step))
+            for at in range(0, s, 1) {
+                if at < lo {
+                    rows.Set(next + at, never)
+                    continue
+                }
+                const lab = 0 if at % 2 == 0 else labels.At(at / 2)
+                var v = rows.At(alpha + at)
+                if at > 0 { v = hwNetLogadd(v, rows.At(alpha + at - 1)) }
+                if at > 1 && lab != 0 && lab != labels.At(at / 2 - 1) { v = hwNetLogadd(v, rows.At(alpha + at - 2)) }
+                rows.Set(next + at, v if v == never else v + lp.At(step * classes + lab))
+            }
+            const former = alpha
+            alpha = next
+            next = former
+        }
+        -hwNetLogadd(rows.At(alpha + s - 1), rows.At(alpha + s - 2))
+    }
+}
+
+struct hwNetOutput {
+    chances numeric.Floats
+    count i32
+}
+
+fn NoHwNet() HwNet { HwNet { cell = cells.NullCell<hwNetData>() } }
+
+fn HwNetH() i32 { 40 }
+
+fn HwNetPad() i32 { 3 }
+
+fn HwNetWmax() i32 { 480 }
+
+fn HwNetSs() i32 { 4 }
+
+fn HwNetLw() f64 { 2.2 }
+
+fn HwNetMagic() String { "SHWN1" }
+
+fn HwNetFindModel() Option<String> {
+    const env = values.EnvironmentText("NOTES_HANDWRITING_MODEL")
+    if !env.IsNone() && values.IsRegularFile(cells.OrEmpty(env)) return env
+    const dirs = cells.TextsOf([values.UserDataDirectory()])
+    dirs.AddAll(values.SystemDataDirectories())
+    for dir in dirs.Items() {
+        const path = values.JoinPath([strings.Copy(dir), "singularity-notes", "handwriting", "words.shwn"])
+        if values.IsRegularFile(path) return .Some(path)
+    }
+    .None
+}
+
+/// Returns the number that sixteen bits spell.
+fn hwNetHalf(h u32) f64 {
+    const sign = values.ShlU32(h & 0x8000, 16)
+    const exp = (h >> 10) & 0x1f
+    var mant = h & 0x3ff
+    if exp == 31 return numeric.SingleOfBits(sign | 0x7f800000 | values.ShlU32(mant, 13))
+    if exp != 0 return numeric.SingleOfBits(sign | values.ShlU32(values.AddU32(exp, 112), 23) | values.ShlU32(mant, 13))
+    if mant == 0 return numeric.SingleOfBits(sign)
+    var e = -1
+    while true {
+        e += 1
+        mant = values.ShlU32(mant, 1)
+        if (mant & 0x400) != 0 break
+    }
+    numeric.SingleOfBits(sign | values.ShlU32(values.UintOfI32(127 - 15 - e), 23) | values.ShlU32(mant & 0x3ff, 13))
+}
+
+fn HwNetLoad(path String) HwNet {
+    const data = values.ReadFile(path) else fault {
+        values.Warn("handwriting model " + path + ": " + fault.Message)
+        return NoHwNet()
+    }
+    const magic = HwNetMagic()
+    if data.Size() < 8 || values.CompareBytes(data, 0, values.OctetsOfText(magic), 0, cells.Length(magic)) != 0 return NoHwNet()
+    var reader = modelReader { data = data pos = cells.Length(magic) }
+    const net = readNet(&reader) else fault {
+        values.Warn("handwriting model " + path + ": " + fault.Message)
+        return NoHwNet()
+    }
+    net
+}
+
+fn readNet(&reader modelReader) Result<HwNet, values.Fault> {
+    const source = reader.textValue() else fault { return .Err(fault) }
+    const license = reader.textValue() else fault { return .Err(fault) }
+    const chars = reader.textValue() else fault { return .Err(fault) }
+    const alphabet = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(chars, &i, &c) { alphabet.Add(c) }
+    const classes = alphabet.Size() + 1
+    const convCount = reader.count() else fault { return .Err(fault) }
+    var convs = col.NewVec<hwConv>()
+    for k in range(0, convCount, 1) {
+        const cin = reader.count() else fault { return .Err(fault) }
+        const cout = reader.count() else fault { return .Err(fault) }
+        const w = reader.tensor(cin * cout * 9) else fault { return .Err(fault) }
+        const b = reader.tensor(cout) else fault { return .Err(fault) }
+        convs.Push(hwConv { cin = cin cout = cout w = $w b = $b })
+    }
+    const projIn = reader.count() else fault { return .Err(fault) }
+    const projOut = reader.count() else fault { return .Err(fault) }
+    const projW = reader.tensor(projIn * projOut) else fault { return .Err(fault) }
+    const projB = reader.tensor(projOut) else fault { return .Err(fault) }
+    const lstmCount = reader.count() else fault { return .Err(fault) }
+    var lstm = col.NewVec<hwLstm>()
+    for k in range(0, lstmCount, 1) {
+        const input = reader.count() else fault { return .Err(fault) }
+        const hidden = reader.count() else fault { return .Err(fault) }
+        const wih = reader.tensor(4 * hidden * input) else fault { return .Err(fault) }
+        const whh = reader.tensor(4 * hidden * hidden) else fault { return .Err(fault) }
+        const bias = reader.tensor(4 * hidden) else fault { return .Err(fault) }
+        lstm.Push(hwLstm { input = input hidden = hidden wih = $wih whh = $whh bias = $bias })
+    }
+    const outIn = reader.count() else fault { return .Err(fault) }
+    const outOut = reader.count() else fault { return .Err(fault) }
+    if outOut != classes return .Ok(NoHwNet())
+    const outW = reader.tensor(outIn * outOut) else fault { return .Err(fault) }
+    const outB = reader.tensor(outOut) else fault { return .Err(fault) }
+    if convs.Len() < 5 return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "truncated model"))
+    .Ok(HwNet {
+        cell = cells.NewCell(hwNetData {
+            chars = chars
+            source = source
+            license = license
+            alphabet = alphabet
+            convs = $convs
+            projW = $projW
+            projB = $projB
+            projIn = projIn
+            projOut = projOut
+            lstm = $lstm
+            outW = $outW
+            outB = $outB
+            classes = classes
+        })
+    })
+}
+
+fn HwNetRender(strokes cells.List<Stroke>, &width i32) Option<numeric.Floats> {
+    var left = 0.0
+    var scale = 0.0
+    HwNetRenderScaled(strokes, &width, &left, &scale)
+}
+
+/// Draws strokes in a strip of the height the network reads, white on black.
+fn HwNetRenderScaled(strokes cells.List<Stroke>, &width i32, &left f64, &scale f64) Option<numeric.Floats> {
+    width = 0
+    left = 0.0
+    scale = 1.0
+    var x0 = numeric.MaxReal()
+    var y0 = numeric.MaxReal()
+    var x1 = -numeric.MaxReal()
+    var y1 = -numeric.MaxReal()
+    var count = 0
+    for s in strokes.Items() {
+        for p in s.Points().Items() {
+            x0 = numeric.Min(x0, p.X())
+            y0 = numeric.Min(y0, p.Y())
+            x1 = numeric.Max(x1, p.X())
+            y1 = numeric.Max(y1, p.Y())
+            count += 1
+        }
+    }
+    if count == 0 return .None
+    const w = x1 - x0
+    const h = y1 - y0
+    const pad = f64.From(HwNetPad())
+    const ss = HwNetSs()
+    const fine = f64.From(ss)
+    const inner = f64.From(HwNetH()) - 2.0 * pad
+    const longest = f64.From(HwNetWmax()) - 2.0 * pad
+    var sc = inner / numeric.Max(h, 1e-6)
+    if w * sc > longest { sc = longest / numeric.Max(w, 1e-6) }
+    const wd = numeric.MaxInt(values.IntOfF64(numeric.Ceil(w * sc)) + 2 * HwNetPad(), HwNetH() / 2)
+    const oy = pad + (inner - h * sc) / 2.0
+    left = x0
+    scale = sc
+    var grid = inkGrid { cells = numeric.NewOctets(HwNetH() * ss * wd * ss) width = wd * ss height = HwNetH() * ss reach = numeric.Round(HwNetLw() * fine / 2.0 * 4.0) / 4.0 }
+    const step = 0.5 * fine
+    for s in strokes.Items() {
+        var px = 0.0
+        var py = 0.0
+        var first = true
+        for p in s.Points().Items() {
+            const qx = ((p.X() - x0) * sc + pad) * fine
+            const qy = ((p.Y() - y0) * sc + oy) * fine
+            if first {
+                grid.stamp(qx, qy)
+            } else {
+                const n = numeric.MaxInt(1, values.IntOfF64(numeric.Ceil(numeric.Hypot(qx - px, qy - py) / step)))
+                for j in range(1, n + 1, 1) {
+                    const t = f64.From(j) / f64.From(n)
+                    grid.stamp(px + (qx - px) * t, py + (qy - py) * t)
+                }
+            }
+            first = false
+            px = qx
+            py = qy
+        }
+    }
+    var img = numeric.NewFloats(HwNetH() * wd)
+    for y in range(0, HwNetH(), 1) {
+        for x in range(0, wd, 1) {
+            var sum = 0
+            for a in range(0, ss, 1) {
+                for b in range(0, ss, 1) { sum += grid.cells.At((y * ss + a) * grid.width + x * ss + b) }
+            }
+            img.Set(y * wd + x, f64.From(sum) / f64.From(ss * ss))
+        }
+    }
+    width = wd
+    .Some(img)
+}
+
+struct inkGrid {
+    cells numeric.Octets
+    width i32
+    height i32
+    reach f64
+
+    fn stamp(&self, x f64, y f64) void {
+        const cx = values.IntOfF64(numeric.Floor(x))
+        const cy = values.IntOfF64(numeric.Floor(y))
+        const ri = values.IntOfF64(numeric.Ceil(self.reach))
+        for yy in range(-ri, ri + 1, 1) {
+            const row = cy + yy
+            if row < 0 || row >= self.height continue
+            for xx in range(-ri, ri + 1, 1) {
+                const column = cx + xx
+                if column < 0 || column >= self.width || f64.From(xx * xx + yy * yy) > self.reach * self.reach continue
+                self.cells.Set(row * self.width + column, 1)
+            }
+        }
+    }
+}
+
+struct convJob {
+    input numeric.FloatsView
+    weights numeric.FloatsView
+    bias numeric.FloatsView
+    target numeric.FloatsView
+    cin i32
+    h i32
+    w i32
+}
+
+/// Adds a run of numbers times a factor to another run.
+fn addScaled(target *f32, source *f32, factor f32, amount usize) void {
+    var at usize = 0
+    // SAFETY: the callers pass runs of at least amount numbers.
+    unsafe {
+        while at < amount {
+            *(target + at) = *(target + at) + factor * *(source + at)
+            at += 1
+        }
+    }
+}
+
+/// Adds the products of two runs to a number, one after the other.
+fn addProducts(start f32, left *f32, right *f32, amount usize) f32 {
+    var sum = start
+    var at usize = 0
+    // SAFETY: the callers pass runs of at least amount numbers.
+    unsafe {
+        while at < amount {
+            sum = sum + *(left + at) * *(right + at)
+            at += 1
+        }
+    }
+    sum
+}
+
+fn sizeOfRun(amount i32) usize {
+    const size = usize.From(amount) else { return 0 }
+    size
+}
+
+fn convPart(job convJob, o0 i32, o1 i32) void {
+    const plane = job.h * job.w
+    for o in range(o0, o1, 1) {
+        const ob = o * plane
+        const bias = job.bias.At(o)
+        for i in range(0, plane, 1) { job.target.Set(ob + i, bias) }
+        for ci in range(0, job.cin, 1) {
+            for cell in range(0, 9, 1) {
+                const at = (o * job.cin + ci) * 9 + cell
+                if job.weights.At(at) == 0.0 continue
+                const dy = cell / 3 - 1
+                const dx = cell % 3 - 1
+                const xs = numeric.MaxInt(0, -dx)
+                const amount = sizeOfRun(numeric.MinInt(job.w, job.w - dx) - xs)
+                if amount == 0 continue
+                for y in range(numeric.MaxInt(0, -dy), numeric.MinInt(job.h, job.h - dy), 1) {
+                    // SAFETY: the rows lie inside the planes and the views outlive the job.
+                    unsafe { addScaled(job.target.DataAt(ob + y * job.w + xs), job.input.DataAt(ci * plane + (y + dy) * job.w + dx + xs), *job.weights.DataAt(at), amount) }
+                }
+            }
+        }
+        for i in range(0, plane, 1) {
+            if job.target.At(ob + i) < 0.0 { job.target.Set(ob + i, 0.0) }
+        }
+    }
+}
+
+fn hwNetConv(input numeric.Floats, h i32, w i32, layer hwConv) numeric.Floats {
+    const target = numeric.NewFloats(layer.cout * h * w)
+    const job = convJob { input = input.View() weights = layer.w.View() bias = layer.b.View() target = target.View() cin = layer.cin h = h w = w }
+    const n = numeric.MinInt(numeric.ProcessorCount(), 8)
+    const small = n <= 1 || i64.From(h) * i64.From(w) * i64.From(layer.cin) * i64.From(layer.cout) < 200000
+    const piece = layer.cout if small else (layer.cout + n - 1) / n
+    imaging.Range(layer.cout, fn() transferable fn(i32, i32) void capture(job) {
+        fn(start i32, end i32) void capture(job) { convPart(job, start, end) }
+    }, piece)
+    target
+}
+
+fn hwNetPool(input numeric.Floats, c i32, h i32, w i32, ph i32, pw i32) numeric.Floats {
+    const oh = h / ph
+    const ow = w / pw
+    var out = numeric.NewFloats(c * oh * ow)
+    for k in range(0, c, 1) {
+        for y in range(0, oh, 1) {
+            for x in range(0, ow, 1) {
+                var m = -numeric.Infinity()
+                for a in range(0, ph, 1) {
+                    for b in range(0, pw, 1) { m = numeric.Max(m, input.At(k * h * w + (y * ph + a) * w + x * pw + b)) }
+                }
+                out.Set(k * oh * ow + y * ow + x, m)
+            }
+        }
+    }
+    out
+}
+
+fn hwNetSigmoid(x f64) f64 { numeric.RoundF32(1.0 / numeric.RoundF32(1.0 + numeric.RoundF32(numeric.Exp(-x)))) }
+
+struct lstmJob {
+    input numeric.FloatsView
+    wih numeric.FloatsView
+    whh numeric.FloatsView
+    bias numeric.FloatsView
+    out numeric.FloatsView
+    steps i32
+    size i32
+    hidden i32
+    reverse bool
+}
+
+fn runLstm(job lstmJob) void {
+    const hd = job.hidden
+    const wide = sizeOfRun(job.size)
+    const deep = sizeOfRun(hd)
+    const hs = numeric.NewFloats(hd)
+    var cs = numeric.NewFloats(hd)
+    var gates = numeric.NewFloats(4 * hd)
+    const hidden = hs.View()
+    for step in range(0, job.steps, 1) {
+        const t = job.steps - 1 - step if job.reverse else step
+        for g in range(0, 4 * hd, 1) {
+            // SAFETY: every run lies inside its tensor, and the tensors outlive the job.
+            unsafe {
+                const seen = addProducts(*job.bias.DataAt(g), job.wih.DataAt(g * job.size), job.input.DataAt(t * job.size), wide)
+                gates.Set(g, f64.From(addProducts(seen, job.whh.DataAt(g * hd), hidden.DataAt(0), deep)))
+            }
+        }
+        for i in range(0, hd, 1) {
+            const ig = hwNetSigmoid(gates.At(i))
+            const fg = hwNetSigmoid(gates.At(hd + i))
+            const gg = numeric.RoundF32(numeric.Tanh(gates.At(2 * hd + i)))
+            const og = hwNetSigmoid(gates.At(3 * hd + i))
+            cs.Set(i, numeric.RoundF32(fg * cs.At(i)) + numeric.RoundF32(ig * gg))
+            hidden.Set(i, og * numeric.RoundF32(numeric.Tanh(cs.At(i))))
+            job.out.Set(t * hd + i, hidden.At(i))
+        }
+    }
+}
+
+fn lstmJobOf(layer hwLstm, input numeric.Floats, out numeric.Floats, steps i32, reverse bool) lstmJob {
+    lstmJob { input = input.View() wih = layer.wih.View() whh = layer.whh.View() bias = layer.bias.View() out = out.View() steps = steps size = layer.input hidden = layer.hidden reverse = reverse }
+}
+
+/// Runs the two directions of a recurrent layer at once and joins what they give at each step.
+fn hwNetBoth(ahead hwLstm, back hwLstm, input numeric.Floats, steps i32) numeric.Floats {
+    const hd = ahead.hidden
+    const left = numeric.NewFloats(steps * hd)
+    const right = numeric.NewFloats(steps * back.hidden)
+    const first = lstmJobOf(ahead, input, left, steps, false)
+    const second = lstmJobOf(back, input, right, steps, true)
+    imaging.Range(2, fn() transferable fn(i32, i32) void capture(first, second) {
+        fn(start i32, end i32) void capture(first, second) {
+            if start == 0 { runLstm(first) }
+            if end == 2 { runLstm(second) }
+        }
+    }, 1)
+    var joined = numeric.NewFloats(steps * 2 * hd)
+    for t in range(0, steps, 1) {
+        joined.CopyFrom(t * 2 * hd, left, t * hd, hd)
+        joined.CopyFrom(t * 2 * hd + hd, right, t * hd, hd)
+    }
+    joined
+}
+
+fn hwNetForward(net hwNetData, img numeric.Floats, width i32) hwNetOutput {
+    var w = (width + 3) / 4 * 4
+    var h = HwNetH()
+    var a = numeric.NewFloats(h * w)
+    for y in range(0, h, 1) { a.CopyFrom(y * w, img, y * width, width) }
+    for k in range(0, 5, 1) {
+        const ph = 1 if k == 2 || k == 4 else 2
+        const pw = 2 if k < 2 else 1
+        var channels = 0
+        const made = net.convs.At(k, fn(layer hwConv) numeric.Floats capture(a, h, w, ph, pw, &channels) {
+            channels = layer.cout
+            const seen = hwNetConv(a, h, w, layer)
+            if ph == 1 return seen
+            hwNetPool(seen, layer.cout, h, w, ph, pw)
+        }) else { return noOutput() }
+        a = $made
+        h = h / ph
+        w = w / pw
+        if k == 4 && channels * h != net.projIn return noOutput()
+    }
+    const steps = w
+    if steps < 1 return noOutput()
+    const channels = net.projIn / h
+    var seq = numeric.NewFloats(steps * net.projOut)
+    var feat = numeric.NewFloats(net.projIn)
+    for t in range(0, steps, 1) {
+        for k in range(0, channels, 1) {
+            for y in range(0, h, 1) { feat.Set(k * h + y, a.At(k * h * w + y * w + t)) }
+        }
+        applyLayer(net.projW, net.projB, feat, 0, net.projIn, &seq, t * net.projOut, net.projOut)
+        for o in range(0, net.projOut, 1) {
+            if seq.At(t * net.projOut + o) < 0.0 { seq.Set(t * net.projOut + o, 0.0) }
+        }
+    }
+    var dim = net.projOut
+    var k = 0
+    while k + 1 < net.lstm.Len() {
+        var hidden = 0
+        const made = net.lstm.At(k, fn(ahead hwLstm) numeric.Floats capture(net, seq, steps, k, &hidden) {
+            hidden = ahead.hidden
+            const both = net.lstm.At(k + 1, fn(back hwLstm) numeric.Floats capture(ahead, seq, steps) { hwNetBoth(ahead, back, seq, steps) }) else { numeric.NewFloats(0) }
+            both
+        }) else { return noOutput() }
+        seq = $made
+        dim = 2 * hidden
+        k += 2
+    }
+    const classes = net.classes
+    var lp = numeric.NewFloats(steps * classes)
+    for t in range(0, steps, 1) {
+        applyLayer(net.outW, net.outB, seq, t * dim, dim, &lp, t * classes, classes)
+        var mx = -numeric.Infinity()
+        for o in range(0, classes, 1) { mx = numeric.Max(mx, lp.At(t * classes + o)) }
+        var sum = 0.0
+        for o in range(0, classes, 1) { sum += numeric.Exp(numeric.RoundF32(lp.At(t * classes + o) - mx)) }
+        const lse = numeric.RoundF32(mx + numeric.RoundF32(numeric.Log(sum)))
+        for o in range(0, classes, 1) { lp.Set(t * classes + o, lp.At(t * classes + o) - lse) }
+    }
+    hwNetOutput { chances = $lp count = steps }
+}
+
+fn noOutput() hwNetOutput { hwNetOutput { chances = numeric.NewFloats(0) count = 0 } }
+
+fn applyLayer(weights numeric.Floats, bias numeric.Floats, input numeric.Floats, from i32, size i32, &target numeric.Floats, at i32, count i32) void {
+    const table = weights.View()
+    const added = bias.View()
+    const seen = input.View()
+    const amount = sizeOfRun(size)
+    for o in range(0, count, 1) {
+        // SAFETY: the rows lie inside the tensors, which outlive the call.
+        unsafe { target.Set(at + o, f64.From(addProducts(*added.DataAt(o), table.DataAt(o * size), seen.DataAt(from), amount))) }
+    }
+}
+
+/// Returns the likeliest class of a step.
+fn hwNetBest(lp numeric.Floats, step i32, classes i32) i32 {
+    var best = 0
+    for o in range(1, classes, 1) {
+        if lp.At(step * classes + o) > lp.At(step * classes + best) { best = o }
+    }
+    best
+}
+
+fn hwNetLogadd(a f64, b f64) f64 {
+    if a == -numeric.Infinity() return b
+    if b == -numeric.Infinity() return a
+    if a > b return a + platform.Log1p(numeric.Exp(b - a))
+    b + platform.Log1p(numeric.Exp(a - b))
+}
+
+struct lexiconHit {
+    word i32
+    score f64
+}
+
+/// The words as a tree of classes; first and next chain the children of a node.
+struct hwLexiconData {
+    label numeric.Ints
+    first numeric.Ints
+    next numeric.Ints
+    word numeric.Ints
+    nodes i32
+    words cells.List<String>
+    fan i32
+    fanNodes i32
+
+    fn child(&self, node i32, lab i32) i32 {
+        var c = self.first.At(node)
+        while c >= 0 {
+            if self.label.At(c) == lab return c
+            c = self.next.At(c)
+        }
+        if self.nodes == self.label.Len() {
+            self.label = longerInts(self.label)
+            self.first = longerInts(self.first)
+            self.next = longerInts(self.next)
+            self.word = longerInts(self.word)
+        }
+        const k = self.nodes
+        self.nodes += 1
+        self.label.Set(k, lab)
+        self.first.Set(k, -1)
+        self.word.Set(k, -1)
+        self.next.Set(k, self.first.At(node))
+        self.first.Set(node, k)
+        k
+    }
+
+    fn childCount(self, node i32) i32 {
+        var k = 0
+        var c = self.first.At(node)
+        while c >= 0 {
+            k += 1
+            c = self.next.At(c)
+        }
+        k
+    }
+
+    fn measureFan(&self) void {
+        if self.fanNodes == self.nodes return
+        self.fan = 1
+        for i in range(0, self.nodes, 1) { self.fan = numeric.MaxInt(self.fan, self.childCount(i)) }
+        self.fanNodes = self.nodes
+    }
+}
+
+fn longerInts(former numeric.Ints) numeric.Ints {
+    var longer = numeric.NewInts(former.Len() * 2)
+    longer.CopyFrom(0, former, 0, former.Len())
+    longer
+}
+
+struct lexiconSearch {
+    lp numeric.FloatsView
+    steps i32
+    classes i32
+    keep i32
+    fan i32
+    depthMax i32
+    tail numeric.Floats
+    blank numeric.Floats
+    letter numeric.Floats
+    hits cells.List<lexiconHit>
+    bar f64
+
+    fn offer(&self, word i32, score f64) void {
+        if self.hits.Size() >= self.keep && score >= self.bar return
+        self.hits.Add(lexiconHit { word = word score = score })
+        if self.hits.Size() < self.keep * 2 return
+        self.sortHits()
+        while self.hits.Size() > self.keep { discard self.hits.RemoveAt(self.hits.Size() - 1) }
+        self.bar = self.hits.At(self.hits.Size() - 1).score
+    }
+
+    fn sortHits(self) void {
+        self.hits.Sort(fn(a lexiconHit, b lexiconHit) i32 { -1 if a.score < b.score else (1 if a.score > b.score else 0) })
+    }
+
+    /// Fills the costs of a node from those of its parent and returns the least cost of a word below it.
+    fn enterNode(&self, lab i32, plab i32, depth i32, poff i32, off i32) f64 {
+        const never = numeric.Infinity()
+        var bound = never
+        for t in range(0, self.steps, 1) {
+            var enter = 0.0 if depth == 0 else never
+            var stay = never
+            if t > 0 {
+                const before = self.letter.At(off + t - 1)
+                enter = self.blank.At(poff + t - 1)
+                if plab != lab { enter = numeric.Min(enter, self.letter.At(poff + t - 1)) }
+                enter = numeric.Min(enter, before)
+                stay = numeric.Min(self.blank.At(off + t - 1), before)
+            }
+            const cc = numeric.RoundF32(enter - self.lp.At(t * self.classes + lab))
+            const cb = numeric.RoundF32(stay - self.lp.At(t * self.classes))
+            self.letter.Set(off + t, cc)
+            self.blank.Set(off + t, cb)
+            bound = numeric.Min(bound, numeric.RoundF32(numeric.Min(cb, cc) + self.tail.At(t + 1)))
+        }
+        bound
+    }
+}
+
+fn visitWords(tree hwLexiconData, &search lexiconSearch, node i32, depth i32, poff i32, plab i32) void {
+    if depth + 1 >= search.depthMax return
+    const n = tree.childCount(node)
+    var kids = numeric.NewInts(n)
+    var bounds = numeric.NewFloats(n)
+    var order = numeric.NewInts(n)
+    var c = tree.first.At(node)
+    for i in range(0, n, 1) {
+        kids.Set(i, c)
+        bounds.Set(i, search.enterNode(tree.label.At(c), plab, depth, poff, ((depth + 1) * search.fan + i) * search.steps))
+        order.Set(i, i)
+        c = tree.next.At(c)
+    }
+    for i in range(1, n, 1) {
+        const v = order.At(i)
+        var j = i - 1
+        while j >= 0 && bounds.At(order.At(j)) > bounds.At(v) {
+            order.Set(j + 1, order.At(j))
+            j -= 1
+        }
+        order.Set(j + 1, v)
+    }
+    for k in range(0, n, 1) {
+        const i = order.At(k)
+        if search.hits.Size() >= search.keep && bounds.At(i) >= search.bar break
+        const kid = kids.At(i)
+        const off = ((depth + 1) * search.fan + i) * search.steps
+        const last = off + search.steps - 1
+        if tree.word.At(kid) >= 0 { search.offer(tree.word.At(kid), numeric.Min(search.blank.At(last), search.letter.At(last))) }
+        if tree.first.At(kid) >= 0 { visitWords(tree, &search, kid, depth + 1, off, tree.label.At(kid)) }
+    }
+}
+
+struct HwLexicon implements cells.Handle<HwLexicon> {
+    cell cells.Cell<hwLexiconData>
+
+    fn Clone(self) HwLexicon { HwLexicon { cell = self.cell.Clone() } }
+
+    fn Same(self, other HwLexicon) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data hwLexiconData) i32 { data.words.Size() }) }
+
+    fn Add(self, text String, labels cells.List<i32>) void {
+        self.cell.Edit(fn(&data hwLexiconData) void capture(text, labels) {
+            var node = 0
+            for l in labels.Items() { node = data.child(node, l) }
+            if data.word.At(node) >= 0 return
+            data.word.Set(node, data.words.Size())
+            data.words.Add(strings.Copy(text))
+        })
+    }
+
+    /// Returns the words that best fit what the network read, the best first.
+    fn Search(self, lp numeric.Floats, t i32, classes i32, keep i32) cells.List<String> {
+        const out = cells.Texts()
+        if t < 1 return out
+        self.cell.Edit(fn(&data hwLexiconData) void { data.measureFan() })
+        const fan = cells.Read(self.cell, fn(data hwLexiconData) i32 { data.fan })
+        var tail = numeric.NewFloats(t + 1)
+        for back in range(0, t, 1) {
+            const step = t - 1 - back
+            var m = -numeric.Infinity()
+            for o in range(0, classes, 1) { m = numeric.Max(m, lp.At(step * classes + o)) }
+            tail.Set(step, tail.At(step + 1) - m)
+        }
+        const room = (t + 3) * fan * t
+        var search = lexiconSearch {
+            lp = lp.View()
+            steps = t
+            classes = classes
+            keep = keep
+            fan = fan
+            depthMax = t + 2
+            tail = $tail
+            blank = numeric.NewFloats(room)
+            letter = numeric.NewFloats(room)
+            hits = cells.NewList<lexiconHit>(fn(value lexiconHit) lexiconHit { value }, fn(left lexiconHit, right lexiconHit) bool { left.word == right.word })
+            bar = numeric.Infinity()
+        }
+        var acc = 0.0
+        for step in range(0, t, 1) {
+            acc = numeric.RoundF32(acc - lp.At(step * classes))
+            search.blank.Set(step, acc)
+            search.letter.Set(step, numeric.Infinity())
+        }
+        self.cell.With(fn(data hwLexiconData) void capture(&search) { visitWords(data, &search, 0, 0, 0, -1) })
+        search.sortHits()
+        const words = cells.Read(self.cell, fn(data hwLexiconData) cells.List<String> { data.words.Clone() })
+        for hit in search.hits.Items() {
+            if out.Size() >= keep break
+            out.Add(words.At(hit.word))
+        }
+        out
+    }
+}
+
+fn NoHwLexicon() HwLexicon { HwLexicon { cell = cells.NullCell<hwLexiconData>() } }
+
+fn NewHwLexicon() HwLexicon {
+    var data = hwLexiconData {
+        label = numeric.NewInts(1024)
+        first = numeric.NewInts(1024)
+        next = numeric.NewInts(1024)
+        word = numeric.NewInts(1024)
+        nodes = 1
+        words = cells.Texts()
+        fan = 1
+        fanNodes = -1
+    }
+    data.first.Set(0, -1)
+    data.next.Set(0, -1)
+    data.word.Set(0, -1)
+    HwLexicon { cell = cells.NewCell(data) }
+}

@@ -1,0 +1,518 @@
+package notes
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct pageMetaData {
+    extra cells.Map<String, String>
+    level i32
+    order f64
+    layout String
+    background String
+    rule String
+    ink String
+    canvasHeight i32
+}
+
+struct PageMeta implements cells.Handle<PageMeta> {
+    cell cells.Cell<pageMetaData>
+
+    fn Clone(self) PageMeta { PageMeta { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageMeta) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Extra(self) cells.Map<String, String> { cells.Read(self.cell, fn(data pageMetaData) cells.Map<String, String> { data.extra.Clone() }) }
+
+    fn SetExtra(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.extra = value.Clone() }) }
+
+    fn Level(self) i32 { cells.Read(self.cell, fn(data pageMetaData) i32 { data.level }) }
+
+    fn SetLevel(self, value i32) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.level = value }) }
+
+    fn Order(self) f64 { cells.Read(self.cell, fn(data pageMetaData) f64 { data.order }) }
+
+    fn SetOrder(self, value f64) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.order = value }) }
+
+    fn Layout(self) String { cells.Read(self.cell, fn(data pageMetaData) String { strings.Copy(data.layout) }) }
+
+    fn SetLayout(self, value String) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.layout = strings.Copy(value) }) }
+
+    fn Background(self) String { cells.Read(self.cell, fn(data pageMetaData) String { strings.Copy(data.background) }) }
+
+    fn SetBackground(self, value String) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.background = strings.Copy(value) }) }
+
+    fn Rule(self) String { cells.Read(self.cell, fn(data pageMetaData) String { strings.Copy(data.rule) }) }
+
+    fn SetRule(self, value String) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.rule = strings.Copy(value) }) }
+
+    fn Ink(self) String { cells.Read(self.cell, fn(data pageMetaData) String { strings.Copy(data.ink) }) }
+
+    fn SetInk(self, value String) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.ink = strings.Copy(value) }) }
+
+    fn CanvasHeight(self) i32 { cells.Read(self.cell, fn(data pageMetaData) i32 { data.canvasHeight }) }
+
+    fn SetCanvasHeight(self, value i32) void { self.cell.Edit(fn(&data pageMetaData) void capture(value) { data.canvasHeight = value }) }
+
+    fn IsCanvas(self) bool {
+        return self.Layout() == "canvas"
+    }
+
+    fn IsDefault(self) bool {
+        return self.Level() == 0 && self.Order() == 0.0 && self.Layout() == "" && self.Background() == "" && self.Rule() == "" && self.Ink() == "" && self.CanvasHeight() == 0 && self.Extra().Size() == 0
+    }
+
+    fn Copy(self) PageMeta {
+        const m = NewPageMeta()
+        m.SetLevel(self.Level())
+        m.SetOrder(self.Order())
+        m.SetLayout(self.Layout())
+        m.SetBackground(self.Background())
+        m.SetRule(self.Rule())
+        m.SetInk(self.Ink())
+        m.SetCanvasHeight(self.CanvasHeight())
+        const table = self.Extra()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            m.Extra().Set(strings.Copy(key), strings.Copy(entry))
+        }
+        return m
+    }
+
+    fn ToLine(self) String {
+        const sb = cells.NewWriterWith("<!-- page")
+        if self.Level() > 0 {
+            sb.Append(" level=" + format.I32(self.Level()))
+        }
+        if self.Order() != 0.0 {
+            sb.Append(" order=" + PageMetaFormatOrder(self.Order()))
+        }
+        if self.Layout() != "" {
+            sb.Append(" layout=" + PageMetaEnc(self.Layout()))
+        }
+        if self.Background() != "" {
+            sb.Append(" bg=" + PageMetaEnc(self.Background()))
+        }
+        if self.Rule() != "" {
+            sb.Append(" rule=" + PageMetaEnc(self.Rule()))
+        }
+        if self.Ink() != "" {
+            sb.Append(" ink=" + PageMetaEnc(self.Ink()))
+        }
+        if self.CanvasHeight() > 0 {
+            sb.Append(" height=" + format.I32(self.CanvasHeight()))
+        }
+        const keys = cells.Texts()
+        keys.AddAll(self.Extra().Keys())
+        keys.Sort(strings.Compare)
+        for k in keys.Items() {
+            sb.Append(" " + k + "=" + PageMetaEnc(cells.OrEmpty(self.Extra().Get(k))))
+        }
+        sb.Append(" -->")
+        return sb.Text()
+    }
+}
+
+fn NoPageMeta() PageMeta { PageMeta { cell = cells.NullCell<pageMetaData>() } }
+
+fn pageMetaFields() pageMetaData {
+
+    pageMetaData {
+        extra = cells.TextTable()
+        level = 0
+        order = 0.0
+        layout = ""
+        background = ""
+        rule = ""
+        ink = ""
+        canvasHeight = 0
+    }
+}
+
+fn freshPageMeta() PageMeta {
+
+    PageMeta { cell = cells.NewCell(pageMetaFields()) }
+}
+
+fn NewPageMeta() PageMeta {
+    const made = freshPageMeta()
+    made
+}
+
+fn PageMetaIsMetaLine(line String) bool {
+    const s = cells.Strip(line)
+    return strings.StartsWith(s, "<!-- page") && strings.EndsWith(s, "-->")
+}
+
+fn PageMetaParseLine(line String) PageMeta {
+    const m = NewPageMeta()
+    var s = cells.Strip(line)
+    s = cells.Strip(cells.Substring(s, 9, cells.Length(s) - 9 - 3))
+    for part in cells.Split(s, " ", 0).Items() {
+        const eq = cells.IndexOf(part, "=", 0)
+        if eq <= 0 continue
+        const k = cells.Substring(part, 0, eq)
+        const v = cells.Or(platform.UriUnescape(cells.Substring(part, eq + 1, -1), ""), "")
+        if k == "level" {
+            m.SetLevel(numeric.ClampInt(numeric.ParseInt(v), 0, 2))
+        }
+        if k == "order" {
+            m.SetOrder(values.ParseReal(v))
+        }
+        if k == "layout" {
+            m.SetLayout(strings.Copy(v))
+        }
+        if k == "bg" {
+            m.SetBackground(strings.Copy(v))
+        }
+        if k == "rule" {
+            m.SetRule(strings.Copy(v))
+        }
+        if k == "ink" {
+            m.SetInk(strings.Copy(v))
+        }
+        if k == "height" {
+            m.SetCanvasHeight(numeric.ParseInt(v))
+        }
+        if k != "level" && k != "order" && k != "layout" && k != "bg" && k != "rule" && k != "ink" && k != "height" {
+            m.Extra().Set(strings.Copy(k), strings.Copy(v))
+        }
+    }
+    return m
+}
+
+fn PageMetaEnc(v String) String {
+    return platform.UriEscape(v, "/:#.,", false)
+}
+
+fn PageMetaFormatOrder(v f64) String {
+    if v == numeric.Floor(v) && numeric.Abs(v) < 1e15 return i18n.FormatFixed(v, 0)
+    return values.RealText(v)
+}
+
+struct containerData {
+    x i32
+    y i32
+    width i32
+    markdown String
+}
+
+struct Container implements cells.Handle<Container> {
+    cell cells.Cell<containerData>
+
+    fn Clone(self) Container { Container { cell = self.cell.Clone() } }
+
+    fn Same(self, other Container) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn X(self) i32 { cells.Read(self.cell, fn(data containerData) i32 { data.x }) }
+
+    fn SetX(self, value i32) void { self.cell.Edit(fn(&data containerData) void capture(value) { data.x = value }) }
+
+    fn Y(self) i32 { cells.Read(self.cell, fn(data containerData) i32 { data.y }) }
+
+    fn SetY(self, value i32) void { self.cell.Edit(fn(&data containerData) void capture(value) { data.y = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data containerData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data containerData) void capture(value) { data.width = value }) }
+
+    fn Markdown(self) String { cells.Read(self.cell, fn(data containerData) String { strings.Copy(data.markdown) }) }
+
+    fn SetMarkdown(self, value String) void { self.cell.Edit(fn(&data containerData) void capture(value) { data.markdown = strings.Copy(value) }) }
+}
+
+fn NoContainer() Container { Container { cell = cells.NullCell<containerData>() } }
+
+fn containerFields() containerData {
+
+    containerData {
+        x = 40
+        y = 40
+        width = 480
+        markdown = ""
+    }
+}
+
+fn freshContainer() Container {
+
+    Container { cell = cells.NewCell(containerFields()) }
+}
+
+fn NewContainer(x i32, y i32, width i32, markdown String) Container {
+    const made = freshContainer()
+    made.SetX(x)
+    made.SetY(y)
+    made.SetWidth(width)
+    made.SetMarkdown(strings.Copy(markdown))
+    made
+}
+
+struct pageDocData {
+    meta PageMeta
+    containers cells.List<Container>
+    trailingNewline bool
+    title String
+    body String
+}
+
+struct PageDoc implements cells.Handle<PageDoc> {
+    cell cells.Cell<pageDocData>
+
+    fn Clone(self) PageDoc { PageDoc { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageDoc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Meta(self) PageMeta { cells.Read(self.cell, fn(data pageDocData) PageMeta { data.meta.Clone() }) }
+
+    fn SetMeta(self, value PageMeta) void { self.cell.Edit(fn(&data pageDocData) void capture(value) { data.meta = value.Clone() }) }
+
+    fn Containers(self) cells.List<Container> { cells.Read(self.cell, fn(data pageDocData) cells.List<Container> { data.containers.Clone() }) }
+
+    fn SetContainers(self, value cells.List<Container>) void { self.cell.Edit(fn(&data pageDocData) void capture(value) { data.containers = value.Clone() }) }
+
+    fn TrailingNewline(self) bool { cells.Read(self.cell, fn(data pageDocData) bool { data.trailingNewline }) }
+
+    fn SetTrailingNewline(self, value bool) void { self.cell.Edit(fn(&data pageDocData) void capture(value) { data.trailingNewline = value }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data pageDocData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data pageDocData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Body(self) String { cells.Read(self.cell, fn(data pageDocData) String { strings.Copy(data.body) }) }
+
+    fn SetBody(self, value String) void { self.cell.Edit(fn(&data pageDocData) void capture(value) { data.body = strings.Copy(value) }) }
+
+    fn SplitContainers(self, lines cells.List<String>) void {
+        self.Containers().Clear()
+        var current = NoContainer()
+        const buf = cells.Texts()
+        const loose = cells.Texts()
+        for line in lines.Items() {
+            const s = cells.Strip(line)
+            if current.IsNull() && strings.StartsWith(s, "<!-- block") && strings.EndsWith(s, "-->") {
+                const attrs = cells.Substring(s, 10, cells.Length(s) - 13)
+                current = NewContainer(numeric.ParseInt(RichTextAttr(attrs, "x")), numeric.ParseInt(RichTextAttr(attrs, "y")), numeric.MaxInt(80, numeric.ParseInt(RichTextAttr(attrs, "w"))), "")
+                buf.Clear()
+                continue
+            }
+            if !current.IsNull() && s == "<!-- /block -->" {
+                current.SetMarkdown(PageDocJoin(buf))
+                self.Containers().Add(current.Clone())
+                current = NoContainer()
+                continue
+            }
+            if !current.IsNull() {
+                buf.Add(strings.Copy(line))
+            } else {
+                if s != "" {
+                    loose.Add(strings.Copy(line))
+                }
+            }
+        }
+        if !current.IsNull() {
+            current.SetMarkdown(PageDocJoin(buf))
+            self.Containers().Add(current.Clone())
+        }
+        if loose.Size() > 0 {
+            var y = 40
+            for c in self.Containers().Items() {
+                y = numeric.MaxInt(y, c.Y() + 120)
+            }
+            self.Containers().Add(NewContainer(40, y, 560, PageDocJoin(loose)))
+        }
+    }
+
+    fn Serialize(self) String {
+        const sb = cells.NewWriter()
+        if cells.Strip(self.Title()) != "" {
+            const b = NewBlock(BlockKind.Heading1)
+            b.Add(NewSpan(values.Replaced(self.Title(), "\n", " "), false, false, ""))
+            sb.Append(RichTextRenderBlock(b, 1))
+        }
+        var content Option<String> = .None
+        if self.Meta().IsCanvas() {
+            const cb = cells.NewWriter()
+            var first = true
+            for c in self.Containers().Items() {
+                if cells.Strip(c.Markdown()) == "" continue
+                if !first {
+                    cb.Append("\n")
+                }
+                first = false
+                cb.Append("<!-- block x=\"" + format.I32(c.X()) + "\" y=\"" + format.I32(c.Y()) + "\" w=\"" + format.I32(c.Width()) + "\" -->\n")
+                cb.Append(c.Markdown())
+                cb.Append("\n<!-- /block -->")
+            }
+            content = .Some(cb.Text())
+        } else {
+            content = .Some(self.Body())
+        }
+        if sb.Len() > 0 && (!cells.IsText(content, "") || !self.Meta().IsDefault()) {
+            sb.Append("\n")
+        }
+        sb.Append(cells.OrEmpty(content))
+        if !self.Meta().IsDefault() {
+            if sb.Len() > 0 {
+                sb.Append("\n")
+            }
+            sb.Append(self.Meta().ToLine())
+        }
+        if self.TrailingNewline() {
+            sb.Append("\n")
+        }
+        return sb.Text()
+    }
+
+    fn PlainText(self) String {
+        const sb = cells.NewWriter()
+        if self.Title() != "" {
+            sb.Append(self.Title() + "\n")
+        }
+        if self.Meta().IsCanvas() {
+            for c in self.Containers().Items() {
+                sb.Append(RichTextPlain(c.Markdown()))
+            }
+        } else {
+            sb.Append(RichTextPlain(self.Body()))
+        }
+        return sb.Text()
+    }
+
+    fn FlowMarkdown(self) String {
+        if !self.Meta().IsCanvas() return self.Body()
+        const sorted = cells.Handles<Container>()
+        sorted.AddAll(self.Containers())
+        sorted.Sort(fn(a Container, b Container) i32 {
+            a.Y() - b.Y() if a.Y() != b.Y() else a.X() - b.X()
+        })
+        const sb = cells.NewWriter()
+        for c in sorted.Items() {
+            if cells.Strip(c.Markdown()) == "" continue
+            if sb.Len() > 0 {
+                sb.Append("\n\n")
+            }
+            sb.Append(c.Markdown())
+        }
+        return sb.Text()
+    }
+}
+
+fn NoPageDoc() PageDoc { PageDoc { cell = cells.NullCell<pageDocData>() } }
+
+fn pageDocFields() pageDocData {
+
+    pageDocData {
+        meta = NewPageMeta()
+        containers = cells.Handles<Container>()
+        trailingNewline = false
+        title = ""
+        body = ""
+    }
+}
+
+fn freshPageDoc() PageDoc {
+
+    PageDoc { cell = cells.NewCell(pageDocFields()) }
+}
+
+fn NewPageDoc() PageDoc {
+    const made = freshPageDoc()
+    made
+}
+
+fn PageDocParse(text String) PageDoc {
+    const doc = NewPageDoc()
+    var t = values.Replaced(text, "\r\n", "\n")
+    doc.SetTrailingNewline(strings.EndsWith(t, "\n"))
+    if doc.TrailingNewline() {
+        t = cells.Substring(t, 0, cells.Length(t) - 1)
+    }
+    const lines = cells.Split(t, "\n", 0)
+    const kept = cells.Texts()
+    for line in lines.Items() {
+        if PageMetaIsMetaLine(line) {
+            doc.SetMeta(PageMetaParseLine(line))
+            continue
+        }
+        kept.Add(strings.Copy(line))
+    }
+    while kept.Size() > 0 && kept.At(kept.Size() - 1) == "" && lines.Size() > kept.Size() {
+        discard kept.RemoveAt(kept.Size() - 1)
+    }
+    var start = 0
+    if kept.Size() > 0 && strings.StartsWith(kept.At(0), "# ") && !strings.Contains(kept.At(0), "<!--") {
+        const probe = RichTextParse(kept.At(0))
+        doc.SetTitle(probe.At(0).PlainText() if probe.Size() > 0 else cells.Substring(kept.At(0), 2, -1))
+        start = 1
+    }
+    const bodyLines = cells.Texts()
+    for i in range(start, kept.Size(), 1) {
+        bodyLines.Add(kept.At(i))
+    }
+    if doc.Meta().IsCanvas() {
+        doc.SplitContainers(bodyLines)
+    } else {
+        doc.SetBody(PageDocJoin(bodyLines))
+    }
+    return doc
+}
+
+fn PageDocJoin(lines cells.List<String>) String {
+    const sb = cells.NewWriter()
+    for i in range(0, lines.Size(), 1) {
+        if i > 0 {
+            sb.Append("\n")
+        }
+        sb.Append(lines.At(i))
+    }
+    return sb.Text()
+}
+
+fn PageDocTitleOf(text String) String {
+    const d = PageDocParse(text)
+    if d.Title() != "" return d.Title()
+    for line in cells.Split(d.FlowMarkdown(), "\n", 0).Items() {
+        if cells.Strip(line) == "" || strings.StartsWith(cells.Strip(line), "<!--") continue
+        const bl = RichTextParse(line)
+        if bl.Size() == 0 continue
+        const t = "" if bl.At(0).Kind().IsObject() else cells.Strip(bl.At(0).PlainText())
+        if t != "" return strings.Copy(t)
+    }
+    return ""
+}
+
+fn PageDocSnippetOf(text String) String {
+    const d = PageDocParse(text)
+    const sb = cells.NewWriter()
+    var skipFirst = d.Title() == ""
+    for line in cells.Split(RichTextPlain(d.FlowMarkdown()), "\n", 0).Items() {
+        const t = cells.Strip(line)
+        if t == "" continue
+        if skipFirst {
+            skipFirst = false
+            continue
+        }
+        if sb.Len() > 0 {
+            sb.Append(" ")
+        }
+        sb.Append(t)
+        if sb.Len() > 160 break
+    }
+    return sb.Text()
+}

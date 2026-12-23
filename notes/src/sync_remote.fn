@@ -1,0 +1,1400 @@
+package notes
+
+import sinty
+import sinty.accountweb
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct presenceData {
+    name String
+    page String
+    time i64
+}
+
+struct Presence implements cells.Handle<Presence> {
+    cell cells.Cell<presenceData>
+
+    fn Clone(self) Presence { Presence { cell = self.cell.Clone() } }
+
+    fn Same(self, other Presence) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data presenceData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data presenceData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Page(self) String { cells.Read(self.cell, fn(data presenceData) String { strings.Copy(data.page) }) }
+
+    fn SetPage(self, value String) void { self.cell.Edit(fn(&data presenceData) void capture(value) { data.page = strings.Copy(value) }) }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data presenceData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data presenceData) void capture(value) { data.time = value }) }
+}
+
+fn NoPresence() Presence { Presence { cell = cells.NullCell<presenceData>() } }
+
+fn presenceFields() presenceData {
+
+    presenceData {
+        name = ""
+        page = ""
+        time = 0
+    }
+}
+
+fn freshPresence() Presence {
+
+    Presence { cell = cells.NewCell(presenceFields()) }
+}
+
+fn NewPresence(name String, page String, time i64) Presence {
+    const made = freshPresence()
+    made.SetName(strings.Copy(name))
+    made.SetPage(strings.Copy(page))
+    made.SetTime(time)
+    made
+}
+
+struct remoteNoteData {
+    remoteId String
+    etag String
+    modified i64
+    stateValue NoteState
+}
+
+struct RemoteNote implements cells.Handle<RemoteNote> {
+    cell cells.Cell<remoteNoteData>
+
+    fn Clone(self) RemoteNote { RemoteNote { cell = self.cell.Clone() } }
+
+    fn Same(self, other RemoteNote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn RemoteId(self) String { cells.Read(self.cell, fn(data remoteNoteData) String { strings.Copy(data.remoteId) }) }
+
+    fn SetRemoteId(self, value String) void { self.cell.Edit(fn(&data remoteNoteData) void capture(value) { data.remoteId = strings.Copy(value) }) }
+
+    fn Etag(self) String { cells.Read(self.cell, fn(data remoteNoteData) String { strings.Copy(data.etag) }) }
+
+    fn SetEtag(self, value String) void { self.cell.Edit(fn(&data remoteNoteData) void capture(value) { data.etag = strings.Copy(value) }) }
+
+    fn Modified(self) i64 { cells.Read(self.cell, fn(data remoteNoteData) i64 { data.modified }) }
+
+    fn SetModified(self, value i64) void { self.cell.Edit(fn(&data remoteNoteData) void capture(value) { data.modified = value }) }
+
+    fn State(self) NoteState { cells.Read(self.cell, fn(data remoteNoteData) NoteState { data.stateValue.Clone() }) }
+
+    fn SetState(self, value NoteState) void { self.cell.Edit(fn(&data remoteNoteData) void capture(value) { data.stateValue = value.Clone() }) }
+}
+
+fn NoRemoteNote() RemoteNote { RemoteNote { cell = cells.NullCell<remoteNoteData>() } }
+
+fn remoteNoteFields() remoteNoteData {
+
+    remoteNoteData {
+        remoteId = ""
+        etag = ""
+        modified = 0
+        stateValue = NoNoteState()
+    }
+}
+
+fn freshRemoteNote() RemoteNote {
+
+    RemoteNote { cell = cells.NewCell(remoteNoteFields()) }
+}
+
+fn NewRemoteNote() RemoteNote {
+    const made = freshRemoteNote()
+    made
+}
+
+struct noteAttachmentsData {
+    made bool
+}
+
+struct NoteAttachments implements cells.Handle<NoteAttachments> {
+    cell cells.Cell<noteAttachmentsData>
+
+    fn Clone(self) NoteAttachments { NoteAttachments { cell = self.cell.Clone() } }
+
+    fn Same(self, other NoteAttachments) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoNoteAttachments() NoteAttachments { NoteAttachments { cell = cells.NullCell<noteAttachmentsData>() } }
+
+fn noteAttachmentsFields() noteAttachmentsData {
+
+    noteAttachmentsData {
+        made = true
+    }
+}
+
+fn freshNoteAttachments() NoteAttachments {
+
+    NoteAttachments { cell = cells.NewCell(noteAttachmentsFields()) }
+}
+
+fn NewNoteAttachments() NoteAttachments {
+    const made = freshNoteAttachments()
+    made
+}
+
+fn NoteAttachmentsPropfindNames() String { "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>" }
+
+fn NoteAttachmentsLinks(content String) cells.List<String> {
+    const list = cells.Texts()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("!\\[[^\\]]*\\]\\(([^)\\s]+)\\)", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        var info = platform.NoMatchInfo()
+        const found = re.Match(content)
+        info = found.Clone()
+        if found.Matches() {
+            while true {
+                const target = info.Fetch(1)
+                if !list.Contains(cells.OrEmpty(target)) {
+                    list.Add(cells.OrEmpty(target))
+                }
+                if !info.Next() break
+            }
+        }
+        const got2 = platform.NewRegex("(?:\\]\\(|src=\"|ink=|locked=)((?:attachments/|\\.attachments\\.)[^)\\s\"]+)", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const more = got2.Clone()
+        const found2 = more.Match(content)
+        info = found2.Clone()
+        if found2.Matches() {
+            while true {
+                const target = info.Fetch(1)
+                if !list.Contains(cells.OrEmpty(target)) {
+                    list.Add(cells.OrEmpty(target))
+                }
+                if !info.Next() break
+            }
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return list
+}
+
+fn NoteAttachmentsSidecars(name String) cells.List<String> {
+    var outList = cells.Texts()
+    if strings.StartsWith(name, "recording-") {
+        outList.Add(name + ".json")
+    }
+    if strings.StartsWith(name, "equation-") {
+        const dot = values.LastIndexOf(name, ".", 0)
+        const stem = cells.Substring(name, 0, dot) if dot > 0 else strings.Copy(name)
+        outList.Add(stem + ".tex")
+        outList.Add(stem + ".mml")
+    }
+    return outList.Copy()
+}
+
+fn NoteAttachmentsAddWithSidecars(files cells.Map<String, String>, name String, path String) void {
+    files.Set(strings.Copy(name), strings.Copy(path))
+    for side in NoteAttachmentsSidecars(name).Items() {
+        const sp = values.JoinPath([values.DirectoryName(path), strings.Copy(side)])
+        if values.IsRegularFile(sp) {
+            files.Set(strings.Copy(side), strings.Copy(sp))
+        }
+    }
+}
+
+fn NoteAttachmentsReplaceLink(content String, from String, to String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(content, "](" + from + ")", "](" + to + ")"), "src=\"" + from + "\"", "src=\"" + to + "\""), "ink=" + from, "ink=" + to), "locked=" + from, "locked=" + to)
+}
+
+fn NoteAttachmentsSafeName(name String) bool {
+    if name == "" || cells.Length(name) > 255 || strings.StartsWith(name, ".") return false
+    return !strings.Contains(name, "/") && !strings.Contains(name, "\\") && !strings.Contains(name, "\n")
+}
+
+fn NoteAttachmentsLocalName(name String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(name, " ", "-"), "(", ""), ")", ""), "[", ""), "]", "")
+}
+
+fn NoteAttachmentsEscapePath(path String) String {
+    var parts = cells.Texts()
+    for p in cells.Split(path, "/", 0).Items() {
+        if p != "" {
+            parts.Add(platform.UriEscape(p, "", false))
+        }
+    }
+    return cells.Join("/", parts)
+}
+
+fn NoteAttachmentsLocalLink(target String, &id String, &name String) Option<String> {
+    id = ""
+    name = ""
+    if !strings.StartsWith(target, "attachments/") return .None
+    const parts = cells.Split(target, "/", 0)
+    if parts.Size() != 3 return .None
+    id = parts.At(1)
+    name = cells.Or(platform.UriUnescape(parts.At(2), ""), "")
+    if !sinty.ValidNoteId(id) || !NoteAttachmentsSafeName(strings.Copy(name)) return .None
+    return .Some(strings.Copy(target))
+}
+
+fn NoteAttachmentsDownload(dav accountweb.DavClient, url String, target String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+    const got = dav.GetResource(url, cancellable) else fault { return .Err(fault) }
+    const got2 = got.Clone()
+    discard values.MakePrivateDirectories(values.DirectoryName(target))
+    const done = values.WriteFile(target, got2.Body()) else fault { return .Err(fault) }
+    discard done
+    discard gio.Chmod(target, 384)
+    .Ok(true)
+}
+
+fn NoteAttachmentsRemoteNames(dav accountweb.DavClient, folderUrl String, cancellable streams.Cancellable) Result<cells.Set<String>, values.Fault> {
+    var ms = accountweb.NoMultistatus()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = dav.Propfind(folderUrl, "1", NoteAttachmentsPropfindNames(), cancellable) else fault {
+            failure = .Some(fault)
+            break
+        }
+        ms = got.Clone()
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                const e = raised.Clone()
+                return .Ok(cells.NullSet<String>())
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    const set = cells.TextSet()
+    for resp in ms.Responses().Items() {
+        if resp.Removed() || resp.IsType(accountweb.NsDav(), "collection") continue
+        const href = resp.Href()
+        if strings.EndsWith(href, "/") continue
+        discard set.Add(cells.Or(platform.UriUnescape(cells.Substring(href, values.LastIndexOf(href, "/", 0) + 1, -1), ""), ""))
+    }
+    return .Ok(set)
+}
+
+fn NoteAttachmentsEnsureFolders(dav accountweb.DavClient, root String, path String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+    var url = strings.Copy(root)
+    for p in cells.Split(path, "/", 0).Items() {
+        if p == "" continue
+        url += platform.UriEscape(p, "", false) + "/"
+        const got = dav.Http().Send("MKCOL", url, .None, values.NoOctets(), cells.NullMap<String, String>(), cancellable) else fault { return .Err(fault) }
+        const response = got.Clone()
+        if response.Status() == 201 || response.Status() == 405 continue
+        const done = accountweb.HttpClientCheck(response, "MKCOL") else fault { return .Err(fault) }
+        discard done
+    }
+    .Ok(true)
+}
+
+fn NoteAttachmentsUploadMissing(dav accountweb.DavClient, root String, folderPath String, files cells.Map<String, String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+    const folderUrl = root + NoteAttachmentsEscapePath(folderPath) + "/"
+    const got = NoteAttachmentsRemoteNames(dav, folderUrl, cancellable) else fault { return .Err(fault) }
+    var existing = got.Clone()
+    if existing.IsNull() {
+        const done = NoteAttachmentsEnsureFolders(dav, root, folderPath, cancellable) else fault { return .Err(fault) }
+        discard done
+        existing = cells.TextSet()
+    }
+    for key in files.Keys().Items() {
+        const entry = files.At(key)
+        if existing.Has(key) continue
+        var data = values.NoOctets()
+        const got2 = values.ReadFile(entry) else fault { return .Err(fault) }
+        data = got2.Clone()
+        const known = gio.ContentTypeGetMimeType(platform.GuessContentType(key, data))
+        const mime = known if known != "" else "application/octet-stream"
+        const got3 = dav.Put(folderUrl + platform.UriEscape(key, "", false), mime, data.Copy(), .None, false, cancellable) else fault { return .Err(fault) }
+    }
+    .Ok(true)
+}
+
+struct nextcloudNotesRemoteData {
+    http accountweb.HttpClient
+    root String
+    files accountweb.DavClient
+    filesRoot String
+    notesPath Option<String>
+}
+
+struct NextcloudNotesRemote implements cells.Handle<NextcloudNotesRemote> {
+    base NotesRemote
+    cell cells.Cell<nextcloudNotesRemoteData>
+
+    fn Clone(self) NextcloudNotesRemote { NextcloudNotesRemote { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other NextcloudNotesRemote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Http(self) accountweb.HttpClient { cells.Read(self.cell, fn(data nextcloudNotesRemoteData) accountweb.HttpClient { data.http.Clone() }) }
+
+    fn SetHttp(self, value accountweb.HttpClient) void { self.cell.Edit(fn(&data nextcloudNotesRemoteData) void capture(value) { data.http = value.Clone() }) }
+
+    fn Root(self) String { cells.Read(self.cell, fn(data nextcloudNotesRemoteData) String { strings.Copy(data.root) }) }
+
+    fn SetRoot(self, value String) void { self.cell.Edit(fn(&data nextcloudNotesRemoteData) void capture(value) { data.root = strings.Copy(value) }) }
+
+    fn Files(self) accountweb.DavClient { cells.Read(self.cell, fn(data nextcloudNotesRemoteData) accountweb.DavClient { data.files.Clone() }) }
+
+    fn SetFiles(self, value accountweb.DavClient) void { self.cell.Edit(fn(&data nextcloudNotesRemoteData) void capture(value) { data.files = value.Clone() }) }
+
+    fn FilesRoot(self) String { cells.Read(self.cell, fn(data nextcloudNotesRemoteData) String { strings.Copy(data.filesRoot) }) }
+
+    fn SetFilesRoot(self, value String) void { self.cell.Edit(fn(&data nextcloudNotesRemoteData) void capture(value) { data.filesRoot = strings.Copy(value) }) }
+
+    fn NotesPath(self) Option<String> { cells.Read(self.cell, fn(data nextcloudNotesRemoteData) Option<String> { cells.CopyOption(data.notesPath) }) }
+
+    fn SetNotesPath(self, value Option<String>) void { self.cell.Edit(fn(&data nextcloudNotesRemoteData) void capture(value) { data.notesPath = cells.CopyOption(value) }) }
+
+    fn Kind(self) String {
+        return "nextcloud-notes"
+    }
+
+    fn FolderPath(self, category String, cancellable streams.Cancellable) String {
+        if self.NotesPath().IsNone() {
+            self.SetNotesPath(.Some("Notes"))
+            var failure Option<values.Fault> = .None
+            while true {
+                const headers = cells.TextTable()
+                headers.Set("Accept", "application/json")
+                const got = self.Http().Send("GET", self.Root() + "settings", .None, values.NoOctets(), headers, cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const response = got.Clone()
+                if response.Ok() {
+                    const got2 = NextcloudNotesRemoteParse(response) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const node = got2.Clone()
+                    if !node.IsNull() && node.GetNodeType() == jsondoc.NodeType.Object && node.GetObject().HasMember("notesPath") {
+                        var p = cells.Strip(node.GetObject().GetStringMember("notesPath"))
+                        while strings.StartsWith(p, "/") {
+                            p = cells.Substring(p, 1, -1)
+                        }
+                        while strings.EndsWith(p, "/") {
+                            p = cells.Substring(p, 0, cells.Length(p) - 1)
+                        }
+                        if p != "" && !strings.Contains(p, "..") {
+                            self.SetNotesPath(.Some(strings.Copy(p)))
+                        }
+                    }
+                }
+                break
+            }
+        }
+        var path = self.NotesPath()
+        if category != "" && !strings.Contains(category, "..") {
+            path = .Some(cells.OrEmpty(path) + ("/" + category))
+        }
+        return cells.OrEmpty(path)
+    }
+
+    fn Localize(self, remoteId String, localId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<String, values.Fault> {
+        var content = stateValue.Content()
+        if !strings.Contains(content, "](.attachments.") return .Ok(content)
+        var folder Option<String> = .None
+        for target in NoteAttachmentsLinks(content).Items() {
+            if !strings.StartsWith(target, ".attachments.") continue
+            const slash = cells.IndexOf(target, "/", 0)
+            if slash < 0 || cells.IndexOf(target, "/", slash + 1) >= 0 continue
+            const dir = cells.Substring(target, 0, slash)
+            const name = cells.Or(platform.UriUnescape(cells.Substring(target, slash + 1, -1), ""), "")
+            const local = NoteAttachmentsLocalName(name)
+            if !NoteAttachmentsSafeName(name) || !NoteAttachmentsSafeName(local) continue
+            const path = values.JoinPath([strings.Copy(notesDir), "attachments", strings.Copy(localId), strings.Copy(local)])
+            if !values.FileExists(path) {
+                if self.Files().IsNull() continue
+                if folder.IsNone() {
+                    folder = .Some(self.FolderPath(stateValue.Folder(), cancellable))
+                }
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = NoteAttachmentsDownload(self.Files(), self.FilesRoot() + NoteAttachmentsEscapePath(cells.OrEmpty(folder) + "/" + dir + "/" + name), path, cancellable) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("GLib.IOError.CANCELLED") {
+                            const e = raised.Clone()
+                            return .Err(e.Clone())
+                        } else {
+                            const e = raised.Clone()
+                            values.Warn("notes: cannot download the attachment " + name + ": " + e.Message)
+                            continue
+                        }
+                    }
+                    None: {}
+                }
+                for side in NoteAttachmentsSidecars(name).Items() {
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const done = NoteAttachmentsDownload(self.Files(), self.FilesRoot() + NoteAttachmentsEscapePath(cells.OrEmpty(folder) + "/" + dir + "/" + side), values.JoinPath([strings.Copy(notesDir), "attachments", strings.Copy(localId), NoteAttachmentsLocalName(side)]), cancellable) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done
+                        break
+                    }
+                    match failure2 {
+                        Some(raised): {
+                            if raised.Matches("GLib.IOError.CANCELLED") {
+                                const e = raised.Clone()
+                                return .Err(e.Clone())
+                            } else {
+                            }
+                        }
+                        None: {}
+                    }
+                }
+            }
+            content = NoteAttachmentsReplaceLink(content, target, "attachments/" + localId + "/" + local)
+        }
+        return .Ok(content)
+    }
+
+    fn Publish(self, localId String, remoteId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<NoteState, values.Fault> {
+        if self.Files().IsNull() || remoteId == "" return .Ok(stateValue.Clone())
+        const upload = cells.TextTable()
+        const renames = cells.TextTable()
+        const dir = ".attachments." + remoteId
+        for target in NoteAttachmentsLinks(stateValue.Content()).Items() {
+            var id Option<String> = .None
+            var name Option<String> = .None
+            var result String = ""
+            var result2 String = ""
+            const outcome = NoteAttachmentsLocalLink(target, &result, &result2)
+            id = .Some(strings.Copy(result))
+            name = .Some(strings.Copy(result2))
+            if outcome.IsNone() continue
+            const path = values.JoinPath([strings.Copy(notesDir), "attachments", cells.OrEmpty(id), cells.OrEmpty(name)])
+            if !values.IsRegularFile(path) continue
+            NoteAttachmentsAddWithSidecars(upload, cells.OrEmpty(name), path)
+            renames.Set(strings.Copy(target), dir + "/" + platform.UriEscape(cells.OrEmpty(name), "", false))
+        }
+        if upload.Size() == 0 return .Ok(stateValue.Clone())
+        const folder = self.FolderPath(stateValue.Folder(), cancellable)
+        const done = NoteAttachmentsUploadMissing(self.Files(), self.FilesRoot(), folder + "/" + dir, upload, cancellable) else fault { return .Err(fault) }
+        discard done
+        var content = stateValue.Content()
+        for key in renames.Keys().Items() {
+            const entry = renames.At(key)
+            content = NoteAttachmentsReplaceLink(content, key, entry)
+        }
+        return .Ok(NewNoteState(content, stateValue.Folder(), stateValue.Pinned()))
+    }
+
+    fn FetchMeta(self, cancellable streams.Cancellable) Result<Option<String>, values.Fault> {
+        if self.Files().IsNull() return .Ok(.None)
+        const folder = self.FolderPath("", cancellable)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Files().GetResource(self.FilesRoot() + NoteAttachmentsEscapePath(folder + "/" + NotebooksFileName()), cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = got.Clone()
+            return .Ok(.Some(got2.Text()))
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                    const e = raised.Clone()
+                    return .Ok(.None)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn PutMeta(self, text String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.Files().IsNull() return .Ok(true)
+        const folder = self.FolderPath("", cancellable)
+        const done = NoteAttachmentsEnsureFolders(self.Files(), self.FilesRoot(), folder, cancellable) else fault { return .Err(fault) }
+        discard done
+        const got = self.Files().Put(self.FilesRoot() + NoteAttachmentsEscapePath(folder + "/" + NotebooksFileName()), "application/json", values.OctetsOfText(text), .None, false, cancellable) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn List(self, knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> {
+        const headers = cells.TextTable()
+        headers.Set("Accept", "application/json")
+        const got = self.Http().SendOk("GET", self.Root() + "notes", .None, values.NoOctets(), headers, cancellable) else fault { return .Err(fault) }
+        const response = got.Clone()
+        const list = cells.Handles<RemoteNote>()
+        const got2 = NextcloudNotesRemoteParse(response) else fault { return .Err(fault) }
+        const node = got2.Clone()
+        if node.IsNull() || node.GetNodeType() != jsondoc.NodeType.Array {
+            return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.FAILED", i18n.TrIn("singularity-notes", "The server sent an unexpected answer")))
+        }
+        for item in node.GetArray().GetElements().Items() {
+            if item.GetNodeType() != jsondoc.NodeType.Object continue
+            const o = item.GetObject()
+            if o.HasMember("error") && o.GetBooleanMember("error") continue
+            list.Add(NextcloudNotesRemoteFromJson(o))
+        }
+        return .Ok(list)
+    }
+
+    fn Create(self, localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        const got = self.Http().SendOk("POST", self.Root() + "notes", .Some("application/json"), NextcloudNotesRemoteBodyOf(stateValue, modified), cells.NullMap<String, String>(), cancellable) else fault { return .Err(fault) }
+        const response = got.Clone()
+        const got2 = NextcloudNotesRemoteParse(response) else fault { return .Err(fault) }
+        return .Ok(NextcloudNotesRemoteFromJson(got2.GetObject()))
+    }
+
+    fn Update(self, remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        const headers = cells.TextTable()
+        if etag != "" {
+            headers.Set("If-Match", "\"" + etag + "\"")
+        }
+        const got = self.Http().Send("PUT", self.Root() + "notes/" + remoteId, .Some("application/json"), NextcloudNotesRemoteBodyOf(stateValue, modified), headers, cancellable) else fault { return .Err(fault) }
+        const response = got.Clone()
+        if response.Status() == 412 {
+            return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.CHANGED", "changed on the server"))
+        }
+        const done = accountweb.HttpClientCheck(response, "PUT") else fault { return .Err(fault) }
+        discard done
+        const got2 = NextcloudNotesRemoteParse(response) else fault { return .Err(fault) }
+        return .Ok(NextcloudNotesRemoteFromJson(got2.GetObject()))
+    }
+
+    fn Remove(self, remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const headers = cells.TextTable()
+        if etag != "" {
+            headers.Set("If-Match", "\"" + etag + "\"")
+        }
+        const got = self.Http().Send("DELETE", self.Root() + "notes/" + remoteId, .None, values.NoOctets(), headers, cancellable) else fault { return .Err(fault) }
+        const response = got.Clone()
+        if response.Status() == 404 return .Ok(true)
+        if response.Status() == 412 {
+            return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.CHANGED", "changed on the server"))
+        }
+        const done = accountweb.HttpClientCheck(response, "DELETE") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoNextcloudNotesRemote() NextcloudNotesRemote { NextcloudNotesRemote { base = NoNotesRemote() cell = cells.NullCell<nextcloudNotesRemoteData>() } }
+
+fn nextcloudNotesRemoteFields() nextcloudNotesRemoteData {
+
+    nextcloudNotesRemoteData {
+        http = accountweb.NoHttpClient()
+        root = ""
+        files = accountweb.NoDavClient()
+        filesRoot = ""
+        notesPath = .None
+    }
+}
+
+fn freshNextcloudNotesRemote() NextcloudNotesRemote {
+    const cell0 = cells.NewCell(nextcloudNotesRemoteFields())
+    NextcloudNotesRemote { base = NotesRemote { cell = cells.NewCell(notesRemoteFields()) sort = .NextcloudNotesRemote(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewNextcloudNotesRemote(account sinty.Account) NextcloudNotesRemote {
+    const made = freshNextcloudNotesRemote()
+    made.SetHttp(accountweb.NewHttpClient(account, sinty.AccountsCapability.Notes))
+    made.SetRoot(cells.Or(account.GetEndpoint("notes"), ""))
+    if !strings.EndsWith(made.Root(), "/") {
+        made.SetRoot(made.Root() + "/")
+    }
+    const webdav = account.GetEndpoint("webdav")
+    if !webdav.IsNone() && !cells.IsText(webdav, "") && account.HasCapability(sinty.AccountsCapability.Files) {
+        made.SetFiles(accountweb.NewDavClient(accountweb.NewHttpClient(account, sinty.AccountsCapability.Files)))
+        made.SetFilesRoot(cells.OrEmpty(cells.CopyOption(webdav) if strings.EndsWith(cells.OrEmpty(webdav), "/") else .Some(cells.OrEmpty(webdav) + "/")))
+    }
+    made
+}
+
+fn NextcloudNotesRemoteFromJson(o jsondoc.Object) RemoteNote {
+    const r = NewRemoteNote()
+    r.SetRemoteId(format.I64(o.GetIntMember("id")))
+    r.SetEtag(o.GetStringMember("etag") if o.HasMember("etag") else "")
+    r.SetModified(o.GetIntMember("modified") if o.HasMember("modified") else 0)
+    if o.HasMember("content") {
+        r.SetState(NewNoteState(o.GetStringMember("content"), o.GetStringMember("category") if o.HasMember("category") else "", o.HasMember("favorite") && o.GetBooleanMember("favorite")))
+    }
+    return r
+}
+
+fn NextcloudNotesRemoteBodyOf(stateValue NoteState, modified i64) values.Octets {
+    const o = jsondoc.NewObject()
+    o.SetStringMember("content", stateValue.Content())
+    o.SetStringMember("title", sinty.NoteTitleOf(stateValue.Content()))
+    o.SetStringMember("category", stateValue.Folder())
+    o.SetBooleanMember("favorite", stateValue.Pinned())
+    if modified > 0 {
+        o.SetIntMember("modified", modified)
+    }
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    return values.OctetsOfText(jsondoc.ToString(node, false))
+}
+
+fn NextcloudNotesRemoteParse(response accountweb.HttpResponse) Result<jsondoc.Node, values.Fault> {
+    const parser = jsondoc.NewParser()
+    const got = parser.LoadFromData(response.Text()) else fault { return .Err(fault) }
+    return .Ok(parser.GetRoot())
+}
+
+struct webDavNotesRemoteData {
+    dav accountweb.DavClient
+    root String
+    folderReady bool
+}
+
+struct WebDavNotesRemote implements cells.Handle<WebDavNotesRemote> {
+    base NotesRemote
+    cell cells.Cell<webDavNotesRemoteData>
+
+    fn Clone(self) WebDavNotesRemote { WebDavNotesRemote { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other WebDavNotesRemote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dav(self) accountweb.DavClient { cells.Read(self.cell, fn(data webDavNotesRemoteData) accountweb.DavClient { data.dav.Clone() }) }
+
+    fn SetDav(self, value accountweb.DavClient) void { self.cell.Edit(fn(&data webDavNotesRemoteData) void capture(value) { data.dav = value.Clone() }) }
+
+    fn Root(self) String { cells.Read(self.cell, fn(data webDavNotesRemoteData) String { strings.Copy(data.root) }) }
+
+    fn SetRoot(self, value String) void { self.cell.Edit(fn(&data webDavNotesRemoteData) void capture(value) { data.root = strings.Copy(value) }) }
+
+    fn FolderReady(self) bool { cells.Read(self.cell, fn(data webDavNotesRemoteData) bool { data.folderReady }) }
+
+    fn SetFolderReady(self, value bool) void { self.cell.Edit(fn(&data webDavNotesRemoteData) void capture(value) { data.folderReady = value }) }
+
+    fn Kind(self) String {
+        return "webdav"
+    }
+
+    fn EnsureFolder(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.FolderReady() return .Ok(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dav().Propfind(self.Root(), "0", WebDavNotesRemotePropfindBody(), cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                    const e = raised.Clone()
+                    var baseUrl = self.Root()
+                    const parts = cells.Texts()
+                    while true {
+                        const trimmed = cells.Substring(baseUrl, 0, cells.Length(baseUrl) - 1)
+                        const slash = values.LastIndexOf(trimmed, "/", 0)
+                        if slash < 0 break
+                        parts.Insert(0, cells.Substring(trimmed, slash + 1, -1))
+                        baseUrl = cells.Substring(trimmed, 0, slash + 1)
+                        var failure2 Option<values.Fault> = .None
+                        var failure2Break = false
+                        while true {
+                            const got = self.Dav().Propfind(baseUrl, "0", WebDavNotesRemotePropfindBody(), cancellable) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            failure2Break = true
+                            break
+                        }
+                        if failure2Break {
+                            break
+                        }
+                        match failure2 {
+                            Some(raised2): {
+                                if raised2.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                                } else {
+                                    return .Err(raised2.Clone())
+                                }
+                            }
+                            None: {}
+                        }
+                    }
+                    var url = strings.Copy(baseUrl)
+                    for p in parts.Items() {
+                        url += p + "/"
+                        var failure2 Option<values.Fault> = .None
+                        while true {
+                            const done = self.Dav().Mkcol(url, cancellable) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            discard done
+                            break
+                        }
+                        match failure2 {
+                            Some(raised2): {
+                                if raised2.Matches("Singularity.Accounts.AccountsError") {
+                                    const e3 = raised2.Clone()
+                                    if url == self.Root() {
+                                        return .Err(e3.Clone())
+                                    }
+                                } else {
+                                    return .Err(raised2.Clone())
+                                }
+                            }
+                            None: {}
+                        }
+                    }
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        self.SetFolderReady(true)
+        .Ok(true)
+    }
+
+    fn List(self, knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> {
+        const done = self.EnsureFolder(cancellable) else fault { return .Err(fault) }
+        discard done
+        const got = self.Dav().Propfind(self.Root(), "1", WebDavNotesRemotePropfindBody(), cancellable) else fault { return .Err(fault) }
+        const ms = got.Clone()
+        const list = cells.Handles<RemoteNote>()
+        for resp in ms.Responses().Items() {
+            if resp.Removed() || resp.IsType(accountweb.NsDav(), "collection") continue
+            const href = resp.Href()
+            const name = cells.Or(platform.UriUnescape(cells.Substring(href, values.LastIndexOf(href, "/", 0) + 1, -1), ""), "")
+            if !strings.EndsWith(name, ".md") continue
+            const r = NewRemoteNote()
+            r.SetRemoteId(strings.Copy(name))
+            r.SetEtag(WebDavNotesRemoteStripEtag(resp.Text(accountweb.NsDav(), "getetag")))
+            const known = knownEtags.Get(name)
+            if known.IsNone() || !cells.IsText(known, r.Etag()) || r.Etag() == "" {
+                const got2 = self.Dav().GetResource(self.Root() + platform.UriEscape(name, "", false), cancellable) else fault { return .Err(fault) }
+                const got3 = got2.Clone()
+                if got3.Body().Size() > 0 {
+                    r.SetState(WebDavNotesRemoteStateFromFile(got3.Text()))
+                }
+                const header = got3.Header("ETag")
+                if !header.IsNone() && !cells.IsText(header, "") {
+                    r.SetEtag(WebDavNotesRemoteStripEtag(cells.OrEmpty(header)))
+                }
+            }
+            list.Add(r.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn Create(self, localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        const done = self.EnsureFolder(cancellable) else fault { return .Err(fault) }
+        discard done
+        var name = localId + ".md"
+        var url = self.Root() + platform.UriEscape(name, "", false)
+        var etag Option<String> = .None
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dav().Put(url, "text/markdown; charset=utf-8", WebDavNotesRemoteFileOf(localId, stateValue, modified), .None, true, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            etag = .Some(strings.Copy(got))
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.CONFLICT") {
+                    const e = raised.Clone()
+                    name = localId + "-" + cells.Substring(sinty.NewNoteId(), 0, 8) + ".md"
+                    url = self.Root() + platform.UriEscape(name, "", false)
+                    const got = self.Dav().Put(url, "text/markdown; charset=utf-8", WebDavNotesRemoteFileOf(localId, stateValue, modified), .None, true, cancellable) else fault { return .Err(fault) }
+                    etag = .Some(strings.Copy(got))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const r = NewRemoteNote()
+        r.SetRemoteId(strings.Copy(name))
+        r.SetEtag(WebDavNotesRemoteStripEtag(cells.OrEmpty(etag)))
+        r.SetState(stateValue.Clone())
+        if r.Etag() == "" {
+            const got = self.FetchEtag(url, cancellable) else fault { return .Err(fault) }
+            r.SetEtag(strings.Copy(got))
+        }
+        return .Ok(r)
+    }
+
+    fn FetchEtag(self, url String, cancellable streams.Cancellable) Result<String, values.Fault> {
+        const got = self.Dav().Propfind(url, "0", WebDavNotesRemotePropfindBody(), cancellable) else fault { return .Err(fault) }
+        const ms = got.Clone()
+        for resp in ms.Responses().Items() {
+            return .Ok(WebDavNotesRemoteStripEtag(resp.Text(accountweb.NsDav(), "getetag")))
+        }
+        return .Ok("")
+    }
+
+    fn Update(self, remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        const url = self.Root() + platform.UriEscape(remoteId, "", false)
+        var newEtag Option<String> = .None
+        const id = cells.Substring(remoteId, 0, cells.Length(remoteId) - 3) if strings.EndsWith(remoteId, ".md") else strings.Copy(remoteId)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dav().Put(url, "text/markdown; charset=utf-8", WebDavNotesRemoteFileOf(id, stateValue, modified), .Some("\"" + etag + "\"") if etag != "" else .None, false, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            newEtag = .Some(strings.Copy(got))
+            if etag != "" && WebDavNotesRemoteStripEtag(cells.OrEmpty(newEtag)) == etag {
+                const waiting = fibers.Current()
+                const resume2 = NewSourceFunc(fn() bool capture($waiting) {
+                    waiting.Resume()
+                    false
+                })
+                const resume = resume2.Clone()
+                discard sit.AddTimeout(0, 1100, fn() bool capture($resume) { resume.Call() })
+                fibers.Pause()
+                const got2 = self.Dav().Put(url, "text/markdown; charset=utf-8", WebDavNotesRemoteFileOf(id, stateValue, modified), .Some("\"" + etag + "\""), false, cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                newEtag = .Some(strings.Copy(got2))
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.CONFLICT") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.CHANGED", "changed on the server"))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const r = NewRemoteNote()
+        r.SetRemoteId(strings.Copy(remoteId))
+        r.SetEtag(WebDavNotesRemoteStripEtag(cells.OrEmpty(newEtag)))
+        r.SetState(stateValue.Clone())
+        if r.Etag() == "" {
+            const got = self.FetchEtag(url, cancellable) else fault { return .Err(fault) }
+            r.SetEtag(strings.Copy(got))
+        }
+        return .Ok(r)
+    }
+
+    fn Localize(self, remoteId String, localId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<String, values.Fault> {
+        for target in NoteAttachmentsLinks(stateValue.Content()).Items() {
+            var id Option<String> = .None
+            var name Option<String> = .None
+            var result String = ""
+            var result2 String = ""
+            const outcome = NoteAttachmentsLocalLink(target, &result, &result2)
+            id = .Some(strings.Copy(result))
+            name = .Some(strings.Copy(result2))
+            if outcome.IsNone() continue
+            const path = values.JoinPath([strings.Copy(notesDir), "attachments", cells.OrEmpty(id), cells.OrEmpty(name)])
+            if values.FileExists(path) continue
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = NoteAttachmentsDownload(self.Dav(), self.Root() + NoteAttachmentsEscapePath("attachments/" + cells.OrEmpty(id) + "/" + cells.OrEmpty(name)), path, cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("GLib.IOError.CANCELLED") {
+                        const e = raised.Clone()
+                        return .Err(e.Clone())
+                    } else {
+                        const e = raised.Clone()
+                        values.Warn("notes: cannot download the attachment " + cells.OrEmpty(name) + ": " + e.Message)
+                        continue
+                    }
+                }
+                None: {}
+            }
+            for side in NoteAttachmentsSidecars(cells.OrEmpty(name)).Items() {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const done = NoteAttachmentsDownload(self.Dav(), self.Root() + NoteAttachmentsEscapePath("attachments/" + cells.OrEmpty(id) + "/" + side), values.JoinPath([strings.Copy(notesDir), "attachments", cells.OrEmpty(id), strings.Copy(side)]), cancellable) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure2 {
+                    Some(raised): {
+                        if raised.Matches("GLib.IOError.CANCELLED") {
+                            const e = raised.Clone()
+                            return .Err(e.Clone())
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+            }
+        }
+        return .Ok(stateValue.Content())
+    }
+
+    fn Publish(self, localId String, remoteId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<NoteState, values.Fault> {
+        const byFolder = cells.TextMap<cells.Map<String, String>>(fn(value cells.Map<String, String>) cells.Map<String, String> { value.Clone() })
+        for target in NoteAttachmentsLinks(stateValue.Content()).Items() {
+            var id Option<String> = .None
+            var name Option<String> = .None
+            var result String = ""
+            var result2 String = ""
+            const outcome = NoteAttachmentsLocalLink(target, &result, &result2)
+            id = .Some(strings.Copy(result))
+            name = .Some(strings.Copy(result2))
+            if outcome.IsNone() continue
+            const path = values.JoinPath([strings.Copy(notesDir), "attachments", cells.OrEmpty(id), cells.OrEmpty(name)])
+            if !values.IsRegularFile(path) continue
+            if !byFolder.Has(cells.OrEmpty(id)) {
+                byFolder.Set(cells.OrEmpty(id), cells.TextTable())
+            }
+            NoteAttachmentsAddWithSidecars(values.ValueOr<cells.Map<String, String>>(byFolder.Get(cells.OrEmpty(id)), cells.NullMap<String, String>()), cells.OrEmpty(name), path)
+        }
+        for key in byFolder.Keys().Items() {
+            const entry = byFolder.At(key)
+            const done = NoteAttachmentsUploadMissing(self.Dav(), self.Root(), "attachments/" + key, entry, cancellable) else fault { return .Err(fault) }
+            discard done
+        }
+        return .Ok(stateValue.Clone())
+    }
+
+    fn FetchMeta(self, cancellable streams.Cancellable) Result<Option<String>, values.Fault> {
+        const done = self.EnsureFolder(cancellable) else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dav().GetResource(self.Root() + NotebooksFileName(), cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = got.Clone()
+            return .Ok(.Some(got2.Text()))
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                    const e = raised.Clone()
+                    return .Ok(.None)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn PutMeta(self, text String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const done = self.EnsureFolder(cancellable) else fault { return .Err(fault) }
+        discard done
+        const got = self.Dav().Put(self.Root() + NotebooksFileName(), "application/json", values.OctetsOfText(text), .None, false, cancellable) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn PutPresence(self, who String, pageId String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const done = self.EnsureFolder(cancellable) else fault { return .Err(fault) }
+        discard done
+        const dir = self.Root() + ".presence/"
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dav().Propfind(dir, "0", WebDavNotesRemotePropfindBody(), cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                    const e = raised.Clone()
+                    const done2 = self.Dav().Mkcol(dir, cancellable) else fault { return .Err(fault) }
+                    discard done2
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const o = jsondoc.NewObject()
+        o.SetStringMember("name", who)
+        o.SetStringMember("page", pageId)
+        o.SetIntMember("time", values.RealMicros() / 1000000)
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(o)
+        const file = TagCatalogSlug(who) + ".json"
+        const got = self.Dav().Put(dir + platform.UriEscape(file, "", false), "application/json", values.OctetsOfText(jsondoc.ToString(node, false)), .None, false, cancellable) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn ListPresence(self, cancellable streams.Cancellable) Result<cells.List<Presence>, values.Fault> {
+        const list = cells.Handles<Presence>()
+        const dir = self.Root() + ".presence/"
+        var ms = accountweb.NoMultistatus()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dav().Propfind(dir, "1", WebDavNotesRemotePropfindBody(), cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            ms = got.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.NOT_FOUND") {
+                    const e = raised.Clone()
+                    return .Ok(list)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        for resp in ms.Responses().Items() {
+            if resp.Removed() || resp.IsType(accountweb.NsDav(), "collection") continue
+            const href = resp.Href()
+            const name = cells.Or(platform.UriUnescape(cells.Substring(href, values.LastIndexOf(href, "/", 0) + 1, -1), ""), "")
+            if !strings.EndsWith(name, ".json") continue
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = self.Dav().GetResource(dir + platform.UriEscape(name, "", false), cancellable) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const got2 = got.Clone()
+                const parser = jsondoc.NewParser()
+                const got3 = parser.LoadFromData(got2.Text()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const o = parser.GetRoot().GetObject()
+                list.Add(NewPresence(o.GetStringMember("name"), o.GetStringMember("page"), o.GetIntMember("time")))
+                break
+            }
+            match failure2 {
+                Some(raised): {
+                    if raised.Matches("GLib.IOError.CANCELLED") {
+                        const e = raised.Clone()
+                        return .Err(e.Clone())
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn Remove(self, remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Dav().Delete(self.Root() + platform.UriEscape(remoteId, "", false), .Some("\"" + etag + "\"") if etag != "" else .None, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Accounts.AccountsError.CONFLICT") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Notes.RemoteError.CHANGED", "changed on the server"))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+}
+
+fn NoWebDavNotesRemote() WebDavNotesRemote { WebDavNotesRemote { base = NoNotesRemote() cell = cells.NullCell<webDavNotesRemoteData>() } }
+
+fn webDavNotesRemoteFields() webDavNotesRemoteData {
+
+    webDavNotesRemoteData {
+        dav = accountweb.NoDavClient()
+        root = ""
+        folderReady = false
+    }
+}
+
+fn freshWebDavNotesRemote() WebDavNotesRemote {
+    const cell0 = cells.NewCell(webDavNotesRemoteFields())
+    WebDavNotesRemote { base = NotesRemote { cell = cells.NewCell(notesRemoteFields()) sort = .WebDavNotesRemote(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewWebDavNotesRemote(account sinty.Account, folder String) WebDavNotesRemote {
+    const made = freshWebDavNotesRemote()
+    const http = accountweb.NewHttpClient(account, sinty.AccountsCapability.Files)
+    made.SetDav(accountweb.NewDavClient(http))
+    var baseUrl = cells.Or(account.GetEndpoint("webdav"), "")
+    if !strings.EndsWith(baseUrl, "/") {
+        baseUrl += "/"
+    }
+    made.SetRoot(baseUrl + NoteAttachmentsEscapePath(folder) + "/")
+    made
+}
+
+fn WebDavNotesRemoteFolder() String { "Notes" }
+
+fn WebDavNotesRemotePropfindBody() String { "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>" }
+
+fn WebDavNotesRemoteStripEtag(etag String) String {
+    var e = cells.Strip(etag)
+    if strings.StartsWith(e, "W/") {
+        e = cells.Substring(e, 2, -1)
+    }
+    return values.Replaced(e, "\"", "")
+}
+
+fn WebDavNotesRemoteStateFromFile(text String) NoteState {
+    const n = sinty.ParseNote("remote", text)
+    return NewNoteState(n.Body(), n.Folder(), n.Pinned())
+}
+
+fn WebDavNotesRemoteFileOf(id String, stateValue NoteState, modified i64) values.Octets {
+    const n = sinty.NewNote(id)
+    n.SetBody(stateValue.Content())
+    n.SetFolder(stateValue.Folder())
+    n.SetPinned(stateValue.Pinned())
+    n.SetModified(modified)
+    return values.OctetsOfText(n.Serialize())
+}
+
+struct notesRemoteData {
+    made bool
+}
+
+enum notesRemoteSort {
+    Plain
+    NextcloudNotesRemote(cells.Cell<nextcloudNotesRemoteData>)
+    WebDavNotesRemote(cells.Cell<webDavNotesRemoteData>)
+}
+
+methods notesRemoteSort {
+    fn Clone(self) notesRemoteSort {
+        match self {
+            Plain: .Plain
+            NextcloudNotesRemote(held): .NextcloudNotesRemote(held.Clone())
+            WebDavNotesRemote(held): .WebDavNotesRemote(held.Clone())
+        }
+    }
+
+    fn asNextcloudNotesRemote(self, node NotesRemote) NextcloudNotesRemote {
+        match self {
+            NextcloudNotesRemote(held): NextcloudNotesRemote { base = node.Clone() cell = held.Clone() }
+            _: NoNextcloudNotesRemote()
+        }
+    }
+
+    fn isNextcloudNotesRemote(self) bool {
+        match self {
+            NextcloudNotesRemote(_held): true
+            _: false
+        }
+    }
+
+    fn asWebDavNotesRemote(self, node NotesRemote) WebDavNotesRemote {
+        match self {
+            WebDavNotesRemote(held): WebDavNotesRemote { base = node.Clone() cell = held.Clone() }
+            _: NoWebDavNotesRemote()
+        }
+    }
+
+    fn isWebDavNotesRemote(self) bool {
+        match self {
+            WebDavNotesRemote(_held): true
+            _: false
+        }
+    }
+}
+
+struct NotesRemote implements cells.Handle<NotesRemote> {
+    cell cells.Cell<notesRemoteData>
+    sort notesRemoteSort
+
+    fn Clone(self) NotesRemote { NotesRemote { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other NotesRemote) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Kind()
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Kind()
+        panic("abstract")
+    }
+
+    fn List(self, knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().List(knownEtags, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().List(knownEtags, cancellable)
+        panic("abstract")
+    }
+
+    fn Create(self, localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Create(localId, stateValue, modified, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Create(localId, stateValue, modified, cancellable)
+        panic("abstract")
+    }
+
+    fn Update(self, remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Update(remoteId, etag, stateValue, modified, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Update(remoteId, etag, stateValue, modified, cancellable)
+        panic("abstract")
+    }
+
+    fn Remove(self, remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Remove(remoteId, etag, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Remove(remoteId, etag, cancellable)
+        panic("abstract")
+    }
+
+    fn Localize(self, remoteId String, localId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<String, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Localize(remoteId, localId, stateValue, notesDir, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Localize(remoteId, localId, stateValue, notesDir, cancellable)
+        self.ownLocalize(remoteId, localId, stateValue, notesDir, cancellable)
+    }
+
+    fn ownLocalize(self, remoteId String, localId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<String, values.Fault> {
+        return .Ok(stateValue.Content())
+    }
+
+    fn Publish(self, localId String, remoteId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<NoteState, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Publish(localId, remoteId, stateValue, notesDir, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Publish(localId, remoteId, stateValue, notesDir, cancellable)
+        self.ownPublish(localId, remoteId, stateValue, notesDir, cancellable)
+    }
+
+    fn ownPublish(self, localId String, remoteId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<NoteState, values.Fault> {
+        return .Ok(stateValue.Clone())
+    }
+
+    fn FetchMeta(self, cancellable streams.Cancellable) Result<Option<String>, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().FetchMeta(cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().FetchMeta(cancellable)
+        self.ownFetchMeta(cancellable)
+    }
+
+    fn ownFetchMeta(self, cancellable streams.Cancellable) Result<Option<String>, values.Fault> {
+        return .Ok(.None)
+    }
+
+    fn PutMeta(self, text String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().PutMeta(text, cancellable)
+        if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().PutMeta(text, cancellable)
+        self.ownPutMeta(text, cancellable)
+    }
+
+    fn ownPutMeta(self, text String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn AsNextcloudNotesRemote(self) NextcloudNotesRemote { self.sort.asNextcloudNotesRemote(self) }
+
+    fn IsNextcloudNotesRemote(self) bool { self.sort.isNextcloudNotesRemote() }
+
+    fn AsWebDavNotesRemote(self) WebDavNotesRemote { self.sort.asWebDavNotesRemote(self) }
+
+    fn IsWebDavNotesRemote(self) bool { self.sort.isWebDavNotesRemote() }
+}
+
+fn NoNotesRemote() NotesRemote { NotesRemote { cell = cells.NullCell<notesRemoteData>() sort = .Plain } }
+
+fn notesRemoteFields() notesRemoteData {
+
+    notesRemoteData {
+        made = true
+    }
+}

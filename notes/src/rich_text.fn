@@ -1,0 +1,1791 @@
+package notes
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum BlockKind {
+    Paragraph
+    Heading1
+    Heading2
+    Heading3
+    Heading4
+    Heading5
+    Heading6
+    Quote
+    Code
+    Check
+    Bullet
+    Numbered
+    Image
+    File
+    Table
+    Ink
+    Equation
+    Recording
+    Rule
+}
+
+methods BlockKind {
+    fn Value(self) i32 {
+        match self {
+            Paragraph: 0
+            Heading1: 1
+            Heading2: 2
+            Heading3: 3
+            Heading4: 4
+            Heading5: 5
+            Heading6: 6
+            Quote: 7
+            Code: 8
+            Check: 9
+            Bullet: 10
+            Numbered: 11
+            Image: 12
+            File: 13
+            Table: 14
+            Ink: 15
+            Equation: 16
+            Recording: 17
+            Rule: 18
+        }
+    }
+
+    fn HeadingLevel(self) i32 {
+        match self {
+            Heading1: {
+                return 1
+            }
+            Heading2: {
+                return 2
+            }
+            Heading3: {
+                return 3
+            }
+            Heading4: {
+                return 4
+            }
+            Heading5: {
+                return 5
+            }
+            Heading6: {
+                return 6
+            }
+            _: {
+                return 0
+            }
+        }
+    }
+
+    fn IsList(self) bool {
+        return self.Value() == BlockKind.Check.Value() || self.Value() == BlockKind.Bullet.Value() || self.Value() == BlockKind.Numbered.Value()
+    }
+
+    fn IsObject(self) bool {
+        return self.Value() == BlockKind.Image.Value() || self.Value() == BlockKind.File.Value() || self.Value() == BlockKind.Table.Value() || self.Value() == BlockKind.Ink.Value() || self.Value() == BlockKind.Equation.Value() || self.Value() == BlockKind.Recording.Value() || self.Value() == BlockKind.Rule.Value()
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn BlockKindOf(value i32) BlockKind {
+    if value == 1 return BlockKind.Heading1
+    if value == 2 return BlockKind.Heading2
+    if value == 3 return BlockKind.Heading3
+    if value == 4 return BlockKind.Heading4
+    if value == 5 return BlockKind.Heading5
+    if value == 6 return BlockKind.Heading6
+    if value == 7 return BlockKind.Quote
+    if value == 8 return BlockKind.Code
+    if value == 9 return BlockKind.Check
+    if value == 10 return BlockKind.Bullet
+    if value == 11 return BlockKind.Numbered
+    if value == 12 return BlockKind.Image
+    if value == 13 return BlockKind.File
+    if value == 14 return BlockKind.Table
+    if value == 15 return BlockKind.Ink
+    if value == 16 return BlockKind.Equation
+    if value == 17 return BlockKind.Recording
+    if value == 18 return BlockKind.Rule
+    BlockKind.Paragraph
+}
+
+fn BlockKindHeading(level i32) BlockKind {
+    if level == 1 return BlockKind.Heading1
+    if level == 2 return BlockKind.Heading2
+    if level == 3 return BlockKind.Heading3
+    if level == 4 return BlockKind.Heading4
+    if level == 5 return BlockKind.Heading5
+    if level == 6 return BlockKind.Heading6
+    return BlockKind.Paragraph
+}
+
+struct spanData {
+    text String
+    bold bool
+    italic bool
+    href String
+    underline bool
+    strike bool
+    code bool
+    highlight String
+    color String
+    font String
+    size i32
+}
+
+struct Span implements cells.Handle<Span> {
+    cell cells.Cell<spanData>
+
+    fn Clone(self) Span { Span { cell = self.cell.Clone() } }
+
+    fn Same(self, other Span) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data spanData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data spanData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data spanData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.italic = value }) }
+
+    fn Href(self) String { cells.Read(self.cell, fn(data spanData) String { strings.Copy(data.href) }) }
+
+    fn SetHref(self, value String) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.href = strings.Copy(value) }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data spanData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data spanData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.strike = value }) }
+
+    fn Code(self) bool { cells.Read(self.cell, fn(data spanData) bool { data.code }) }
+
+    fn SetCode(self, value bool) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.code = value }) }
+
+    fn Highlight(self) String { cells.Read(self.cell, fn(data spanData) String { strings.Copy(data.highlight) }) }
+
+    fn SetHighlight(self, value String) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.highlight = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data spanData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn Font(self) String { cells.Read(self.cell, fn(data spanData) String { strings.Copy(data.font) }) }
+
+    fn SetFont(self, value String) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.font = strings.Copy(value) }) }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data spanData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data spanData) void capture(value) { data.size = value }) }
+
+    fn WithText(self, t String) Span {
+        const s = NewSpan(t, self.Bold(), self.Italic(), self.Href())
+        s.SetUnderline(self.Underline())
+        s.SetStrike(self.Strike())
+        s.SetCode(self.Code())
+        s.SetHighlight(self.Highlight())
+        s.SetColor(self.Color())
+        s.SetFont(self.Font())
+        s.SetSize(self.Size())
+        return s
+    }
+
+    fn SameStyle(self, other Span) bool {
+        return self.Bold() == other.Bold() && self.Italic() == other.Italic() && self.Href() == other.Href() && self.Underline() == other.Underline() && self.Strike() == other.Strike() && self.Code() == other.Code() && self.Highlight() == other.Highlight() && self.Color() == other.Color() && self.Font() == other.Font() && self.Size() == other.Size()
+    }
+
+    fn HasStyleSpan(self) bool {
+        return self.Color() != "" || self.Font() != "" || self.Size() > 0
+    }
+}
+
+fn NoSpan() Span { Span { cell = cells.NullCell<spanData>() } }
+
+fn spanFields() spanData {
+
+    spanData {
+        text = ""
+        bold = false
+        italic = false
+        href = ""
+        underline = false
+        strike = false
+        code = false
+        highlight = ""
+        color = ""
+        font = ""
+        size = 0
+    }
+}
+
+fn freshSpan() Span {
+
+    Span { cell = cells.NewCell(spanFields()) }
+}
+
+fn NewSpan(text String, bold bool, italic bool, href String) Span {
+    const made = freshSpan()
+    made.SetText(strings.Copy(text))
+    made.SetBold(bold)
+    made.SetItalic(italic)
+    made.SetHref(strings.Copy(href))
+    made
+}
+
+struct tableDataData {
+    rows cells.List<cells.List<String>>
+    aligns cells.List<String>
+    shading cells.Map<String, String>
+}
+
+struct TableData implements cells.Handle<TableData> {
+    cell cells.Cell<tableDataData>
+
+    fn Clone(self) TableData { TableData { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rows(self) cells.List<cells.List<String>> { cells.Read(self.cell, fn(data tableDataData) cells.List<cells.List<String>> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<cells.List<String>>) void { self.cell.Edit(fn(&data tableDataData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Aligns(self) cells.List<String> { cells.Read(self.cell, fn(data tableDataData) cells.List<String> { data.aligns.Clone() }) }
+
+    fn SetAligns(self, value cells.List<String>) void { self.cell.Edit(fn(&data tableDataData) void capture(value) { data.aligns = value.Clone() }) }
+
+    fn Shading(self) cells.Map<String, String> { cells.Read(self.cell, fn(data tableDataData) cells.Map<String, String> { data.shading.Clone() }) }
+
+    fn SetShading(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data tableDataData) void capture(value) { data.shading = value.Clone() }) }
+
+    fn Columns(self) i32 {
+        var c = 0
+        for r in self.Rows().Items() {
+            c = numeric.MaxInt(c, r.Size())
+        }
+        return c
+    }
+
+    fn Normalize(self) void {
+        const c = numeric.MaxInt(1, self.Columns())
+        if self.Rows().Size() == 0 {
+            self.Rows().Add(cells.Texts())
+        }
+        for r in self.Rows().Items() {
+            while r.Size() < c {
+                r.Add("")
+            }
+        }
+        while self.Aligns().Size() < c {
+            self.Aligns().Add("")
+        }
+        while self.Aligns().Size() > c {
+            discard self.Aligns().RemoveAt(self.Aligns().Size() - 1)
+        }
+    }
+
+    fn Cell(self, r i32, c i32) String {
+        if r < 0 || r >= self.Rows().Size() || c < 0 || c >= self.Rows().At(r).Size() return ""
+        return self.Rows().At(r).At(c)
+    }
+
+    fn Shade(self, r i32, c i32) String {
+        return cells.Or(self.Shading().Get(format.I32(r) + ":" + format.I32(c)), "")
+    }
+
+    fn SetShade(self, r i32, c i32, color String) void {
+        const key = format.I32(r) + ":" + format.I32(c)
+        if color == "" {
+            discard self.Shading().Unset(key)
+        } else {
+            self.Shading().Set(strings.Copy(key), strings.Copy(color))
+        }
+    }
+
+    fn Copy(self) TableData {
+        const t = NewTableData()
+        for r in self.Rows().Items() {
+            const nr = cells.Texts()
+            nr.AddAll(r)
+            t.Rows().Add(nr.Clone())
+        }
+        t.Aligns().AddAll(self.Aligns())
+        const table = self.Shading()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            t.Shading().Set(strings.Copy(key), strings.Copy(entry))
+        }
+        return t
+    }
+
+    fn SortBy(self, column i32, descending bool, keepHeader bool) void {
+        if self.Rows().Size() < 2 return
+        const first = 1 if keepHeader else 0
+        const body = cells.Handles<cells.List<String>>()
+        const shades = cells.Handles<cells.Map<i32, String>>()
+        var i = first
+        while i < self.Rows().Size() {
+            body.Add(self.Rows().At(i))
+            const m = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+            var c = 0
+            while c < self.Rows().At(i).Size() {
+                const s = self.Shade(i, c)
+                if s != "" {
+                    m.Set(c, strings.Copy(s))
+                }
+                c += 1
+            }
+            shades.Add(m.Clone())
+            i += 1
+        }
+        const order = cells.Ints()
+        for i2 in range(0, body.Size(), 1) {
+            order.Add(i2)
+        }
+        order.Sort(fn(a i32, b i32) i32 capture(body, column, descending) {
+            var r = TableDataCompareCells(body.At(a).At(column) if body.At(a).Size() > column else "", body.At(b).At(column) if body.At(b).Size() > column else "")
+            if r == 0 {
+                r = a - b
+            }
+            return -r if descending else r
+        })
+        var i2 = first
+        while i2 < self.Rows().Size() {
+            var c = 0
+            while c < self.Rows().At(i2).Size() {
+                self.SetShade(i2, c, "")
+                c += 1
+            }
+            i2 += 1
+        }
+        for i3 in range(0, order.Size(), 1) {
+            self.Rows().Set(first + i3, body.At(order.At(i3)))
+            const table = shades.At(order.At(i3))
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                self.SetShade(first + i3, key, entry)
+            }
+        }
+    }
+
+    fn ToCsv(self) String {
+        const sb = cells.NewWriter()
+        for r in self.Rows().Items() {
+            var first = true
+            for c in r.Items() {
+                if !first {
+                    sb.Append(",")
+                }
+                first = false
+                if strings.Contains(c, ",") || strings.Contains(c, "\"") || strings.Contains(c, "\n") {
+                    sb.Append("\"" + values.Replaced(c, "\"", "\"\"") + "\"")
+                } else {
+                    sb.Append(c)
+                }
+            }
+            sb.Append("\n")
+        }
+        return sb.Text()
+    }
+}
+
+fn NoTableData() TableData { TableData { cell = cells.NullCell<tableDataData>() } }
+
+fn tableDataFields() tableDataData {
+
+    tableDataData {
+        rows = cells.Handles<cells.List<String>>()
+        aligns = cells.Texts()
+        shading = cells.TextTable()
+    }
+}
+
+fn freshTableData() TableData {
+
+    TableData { cell = cells.NewCell(tableDataFields()) }
+}
+
+fn NewTableData() TableData {
+    const made = freshTableData()
+    made
+}
+
+fn TableDataCompareCells(a String, b String) i32 {
+    var x = 0.0
+    var y = 0.0
+    const nx = values.TryReal(values.Replaced(cells.Strip(a), ",", "."), &x)
+    const ny = values.TryReal(values.Replaced(cells.Strip(b), ",", "."), &y)
+    if nx && ny && cells.Strip(a) != "" && cells.Strip(b) != "" {
+        return -1 if x < y else (1 if x > y else 0)
+    }
+    return values.Collate(platform.CaseFold(a), platform.CaseFold(b))
+}
+
+struct blockData {
+    tags cells.List<String>
+    table TableData
+    spans cells.List<Span>
+    kind BlockKind
+    checked bool
+    image String
+    alt String
+    width i32
+    indent i32
+    anchor String
+    lang String
+    raw String
+}
+
+struct Block implements cells.Handle<Block> {
+    cell cells.Cell<blockData>
+
+    fn Clone(self) Block { Block { cell = self.cell.Clone() } }
+
+    fn Same(self, other Block) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tags(self) cells.List<String> { cells.Read(self.cell, fn(data blockData) cells.List<String> { data.tags.Clone() }) }
+
+    fn SetTags(self, value cells.List<String>) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.tags = value.Clone() }) }
+
+    fn Table(self) TableData { cells.Read(self.cell, fn(data blockData) TableData { data.table.Clone() }) }
+
+    fn SetTable(self, value TableData) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.table = value.Clone() }) }
+
+    fn Spans(self) cells.List<Span> { cells.Read(self.cell, fn(data blockData) cells.List<Span> { data.spans.Clone() }) }
+
+    fn SetSpans(self, value cells.List<Span>) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.spans = value.Clone() }) }
+
+    fn Kind(self) BlockKind { cells.Read(self.cell, fn(data blockData) BlockKind { data.kind }) }
+
+    fn SetKind(self, value BlockKind) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.kind = value }) }
+
+    fn Checked(self) bool { cells.Read(self.cell, fn(data blockData) bool { data.checked }) }
+
+    fn SetChecked(self, value bool) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.checked = value }) }
+
+    fn Image(self) String { cells.Read(self.cell, fn(data blockData) String { strings.Copy(data.image) }) }
+
+    fn SetImage(self, value String) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.image = strings.Copy(value) }) }
+
+    fn Alt(self) String { cells.Read(self.cell, fn(data blockData) String { strings.Copy(data.alt) }) }
+
+    fn SetAlt(self, value String) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.alt = strings.Copy(value) }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data blockData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.width = value }) }
+
+    fn Indent(self) i32 { cells.Read(self.cell, fn(data blockData) i32 { data.indent }) }
+
+    fn SetIndent(self, value i32) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.indent = value }) }
+
+    fn Anchor(self) String { cells.Read(self.cell, fn(data blockData) String { strings.Copy(data.anchor) }) }
+
+    fn SetAnchor(self, value String) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.anchor = strings.Copy(value) }) }
+
+    fn Lang(self) String { cells.Read(self.cell, fn(data blockData) String { strings.Copy(data.lang) }) }
+
+    fn SetLang(self, value String) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.lang = strings.Copy(value) }) }
+
+    fn Raw(self) String { cells.Read(self.cell, fn(data blockData) String { strings.Copy(data.raw) }) }
+
+    fn SetRaw(self, value String) void { self.cell.Edit(fn(&data blockData) void capture(value) { data.raw = strings.Copy(value) }) }
+
+    fn PlainText(self) String {
+        if self.Kind() == BlockKind.Table && !self.Table().IsNull() {
+            const sb = cells.NewWriter()
+            for r in self.Table().Rows().Items() {
+                sb.Append(cells.Join("\t", r.Copy()))
+                sb.Append("\n")
+            }
+            return cells.Strip(sb.Text())
+        }
+        if self.Kind() == BlockKind.Code return self.Raw()
+        const sb = cells.NewWriter()
+        for s in self.Spans().Items() {
+            sb.Append(s.Text())
+        }
+        return sb.Text()
+    }
+
+    fn Add(self, span Span) void {
+        if span.Text() == "" return
+        if self.Spans().Size() > 0 && self.Spans().At(self.Spans().Size() - 1).SameStyle(span) {
+            const last = self.Spans().At(self.Spans().Size() - 1)
+            last.SetText(last.Text() + span.Text())
+            return
+        }
+        self.Spans().Add(span.Clone())
+    }
+
+    fn HasTag(self, tag String) bool {
+        return self.Tags().Contains(tag)
+    }
+}
+
+fn NoBlock() Block { Block { cell = cells.NullCell<blockData>() } }
+
+fn blockFields() blockData {
+
+    blockData {
+        tags = cells.Texts()
+        table = NoTableData()
+        spans = cells.Handles<Span>()
+        kind = BlockKind.Paragraph
+        checked = false
+        image = ""
+        alt = ""
+        width = 0
+        indent = 0
+        anchor = ""
+        lang = ""
+        raw = ""
+    }
+}
+
+fn freshBlock() Block {
+
+    Block { cell = cells.NewCell(blockFields()) }
+}
+
+fn NewBlock(kind BlockKind) Block {
+    const made = freshBlock()
+    made.SetKind(kind)
+    made
+}
+
+struct inlineStateData {
+    bold bool
+    italic bool
+    underline bool
+    strike bool
+    highlight String
+    styles cells.List<String>
+}
+
+struct InlineState implements cells.Handle<InlineState> {
+    cell cells.Cell<inlineStateData>
+
+    fn Clone(self) InlineState { InlineState { cell = self.cell.Clone() } }
+
+    fn Same(self, other InlineState) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data inlineStateData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data inlineStateData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data inlineStateData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data inlineStateData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data inlineStateData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data inlineStateData) void capture(value) { data.underline = value }) }
+
+    fn Strike(self) bool { cells.Read(self.cell, fn(data inlineStateData) bool { data.strike }) }
+
+    fn SetStrike(self, value bool) void { self.cell.Edit(fn(&data inlineStateData) void capture(value) { data.strike = value }) }
+
+    fn Highlight(self) String { cells.Read(self.cell, fn(data inlineStateData) String { strings.Copy(data.highlight) }) }
+
+    fn SetHighlight(self, value String) void { self.cell.Edit(fn(&data inlineStateData) void capture(value) { data.highlight = strings.Copy(value) }) }
+
+    fn Styles(self) cells.List<String> { cells.Read(self.cell, fn(data inlineStateData) cells.List<String> { data.styles.Clone() }) }
+
+    fn SetStyles(self, value cells.List<String>) void { self.cell.Edit(fn(&data inlineStateData) void capture(value) { data.styles = value.Clone() }) }
+
+    fn Make(self, text String, href String) Span {
+        const s = NewSpan(text, self.Bold(), self.Italic(), href)
+        s.SetUnderline(self.Underline())
+        s.SetStrike(self.Strike())
+        s.SetHighlight(self.Highlight())
+        for st in self.Styles().Items() {
+            RichTextApplyStyle(s, st)
+        }
+        return s
+    }
+}
+
+fn NoInlineState() InlineState { InlineState { cell = cells.NullCell<inlineStateData>() } }
+
+fn inlineStateFields() inlineStateData {
+
+    inlineStateData {
+        bold = false
+        italic = false
+        underline = false
+        strike = false
+        highlight = ""
+        styles = cells.Texts()
+    }
+}
+
+fn freshInlineState() InlineState {
+
+    InlineState { cell = cells.NewCell(inlineStateFields()) }
+}
+
+fn NewInlineState() InlineState {
+    const made = freshInlineState()
+    made
+}
+
+struct richTextData {
+    made bool
+}
+
+struct RichText implements cells.Handle<RichText> {
+    cell cells.Cell<richTextData>
+
+    fn Clone(self) RichText { RichText { cell = self.cell.Clone() } }
+
+    fn Same(self, other RichText) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoRichText() RichText { RichText { cell = cells.NullCell<richTextData>() } }
+
+fn richTextFields() richTextData {
+
+    richTextData {
+        made = true
+    }
+}
+
+fn freshRichText() RichText {
+
+    RichText { cell = cells.NewCell(richTextFields()) }
+}
+
+fn NewRichText() RichText {
+    const made = freshRichText()
+    made
+}
+
+fn RichTextEscapable() String { "\\*_[]()!#-<>~=`|&+." }
+
+@threadlocal
+var richTextImageReKept platform.Regex = platform.NoRegex()
+
+fn RichTextImageRe() platform.Regex { richTextImageReKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetRichTextImageRe(fresh platform.Regex) void {
+    richTextImageReKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var richTextImgHtmlReKept platform.Regex = platform.NoRegex()
+
+fn RichTextImgHtmlRe() platform.Regex { richTextImgHtmlReKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetRichTextImgHtmlRe(fresh platform.Regex) void {
+    richTextImgHtmlReKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var richTextFileReKept platform.Regex = platform.NoRegex()
+
+fn RichTextFileRe() platform.Regex { richTextFileReKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetRichTextFileRe(fresh platform.Regex) void {
+    richTextFileReKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var richTextAnchorReKept platform.Regex = platform.NoRegex()
+
+fn RichTextAnchorRe() platform.Regex { richTextAnchorReKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetRichTextAnchorRe(fresh platform.Regex) void {
+    richTextAnchorReKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var richTextNumberReKept platform.Regex = platform.NoRegex()
+
+fn RichTextNumberRe() platform.Regex { richTextNumberReKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetRichTextNumberRe(fresh platform.Regex) void {
+    richTextNumberReKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var richTextShadingReKept platform.Regex = platform.NoRegex()
+
+fn RichTextShadingRe() platform.Regex { richTextShadingReKept.With(fn(value platform.Regex) platform.Regex { value.Clone() }) }
+
+fn SetRichTextShadingRe(fresh platform.Regex) void {
+    richTextShadingReKept.Edit(fn(&value platform.Regex) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn RichTextEnsureRegex() void {
+    if !RichTextImageRe().IsNull() return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("^!\\[((?:[^\\]\\\\]|\\\\.)*)\\]\\(([^)\\s]+)\\)\\s*$", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetRichTextImageRe(got.Clone())
+        const got2 = platform.NewRegex("^<img\\s+([^>]*?)/?>\\s*$", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetRichTextImgHtmlRe(got2.Clone())
+        const got3 = platform.NewRegex("^\\[((?:[^\\]\\\\]|\\\\.)*)\\]\\((attachments/[^)\\s]+)\\)\\s*$", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetRichTextFileRe(got3.Clone())
+        const got4 = platform.NewRegex("\\s?<a id=\"([A-Za-z0-9_-]+)\"></a>\\s*$", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetRichTextAnchorRe(got4.Clone())
+        const got5 = platform.NewRegex("^(\\d{1,9})[.)] ", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetRichTextNumberRe(got5.Clone())
+        const got6 = platform.NewRegex("^<!-- table( [^>]*)? -->$", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetRichTextShadingRe(got6.Clone())
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                panic(e.Message)
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn RichTextAttr(attrs String, name String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex(name + "=\"([^\"]*)\"", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        var info = platform.NoMatchInfo()
+        const found = re.Match(attrs)
+        info = found.Clone()
+        if found.Matches() return cells.OrEmpty(info.Fetch(1))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return ""
+}
+
+fn RichTextLeadingSpaces(line String) i32 {
+    var n = 0
+    while n < cells.Length(line) && (cells.ByteAt(line, n) == 32 || cells.ByteAt(line, n) == 9) {
+        n = n + (4 if cells.ByteAt(line, n) == 9 else 1)
+    }
+    return n
+}
+
+fn RichTextIsListLine(s String) bool {
+    if strings.StartsWith(s, "- ") || strings.StartsWith(s, "* ") || strings.StartsWith(s, "+ ") return true
+    var info = platform.NoMatchInfo()
+    const found = RichTextNumberRe().Match(s)
+    info = found.Clone()
+    return found.Matches()
+}
+
+fn RichTextIndentUnit(lines cells.List<String>) i32 {
+    var unit = 0
+    for line in lines.Items() {
+        var n = 0
+        while n < cells.Length(line) && cells.ByteAt(line, n) == 32 {
+            n += 1
+        }
+        if n == 0 || n >= cells.Length(line) continue
+        if !RichTextIsListLine(cells.Substring(line, n, -1)) continue
+        if unit == 0 || n < unit {
+            unit = n
+        }
+    }
+    return 4 if unit < 2 else numeric.MinInt(unit, 4)
+}
+
+fn RichTextIsTableSeparator(line String) bool {
+    const s = cells.Strip(line)
+    if !strings.StartsWith(s, "|") && !strings.Contains(s, "|") return false
+    var dash = false
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if c == 45 {
+            dash = true
+        } else {
+            if c != 124 && c != 58 && c != 32 return false
+        }
+    }
+    return dash
+}
+
+fn RichTextSplitRow(line String) cells.List<String> {
+    const cellsValue = cells.Texts()
+    var s = cells.Strip(line)
+    if strings.StartsWith(s, "|") {
+        s = cells.Substring(s, 1, -1)
+    }
+    if strings.EndsWith(s, "|") && !strings.EndsWith(s, "\\|") {
+        s = cells.Substring(s, 0, cells.Length(s) - 1)
+    }
+    const buf = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(s) {
+        if cells.ByteAt(s, i) == 92 && i + 1 < cells.Length(s) && cells.ByteAt(s, i + 1) == 124 {
+            buf.AppendChar(124)
+            i += 1
+            i += 1
+            continue
+        }
+        if cells.ByteAt(s, i) == 124 {
+            cellsValue.Add(values.Replaced(cells.Strip(buf.Text()), "<br>", "\n"))
+            buf.Truncate(0)
+            i += 1
+            continue
+        }
+        buf.Append(values.ByteText(cells.ByteAt(s, i)))
+        i += 1
+    }
+    cellsValue.Add(values.Replaced(cells.Strip(buf.Text()), "<br>", "\n"))
+    return cellsValue
+}
+
+fn RichTextParse(markdown String) cells.List<Block> {
+    RichTextEnsureRegex()
+    const blocks = cells.Handles<Block>()
+    var text = values.Replaced(markdown, "\r\n", "\n")
+    if strings.EndsWith(text, "\n") {
+        text = cells.Substring(text, 0, cells.Length(text) - 1)
+    }
+    const lines = cells.Split(text, "\n", 0)
+    const unit = RichTextIndentUnit(lines)
+    var shading = ""
+    var i = 0
+    while i < lines.Size() {
+        const line = lines.At(i)
+        const st = cells.Strip(line)
+        var sm = platform.NoMatchInfo()
+        const found = RichTextShadingRe().Match(st)
+        sm = found.Clone()
+        if found.Matches() && i + 1 < lines.Size() && strings.StartsWith(cells.Strip(lines.At(i + 1)), "|") {
+            shading = cells.Or(sm.Fetch(1), "")
+            i += 1
+            continue
+        }
+        if strings.StartsWith(line, "```") {
+            const lang = cells.Strip(cells.Substring(line, 3, -1))
+            var j = i + 1
+            var closed = false
+            const code = cells.Texts()
+            while j < lines.Size() {
+                if cells.Strip(lines.At(j)) == "```" {
+                    closed = true
+                    break
+                }
+                code.Add(lines.At(j))
+                j += 1
+            }
+            if closed {
+                if code.Size() == 0 {
+                    code.Add("")
+                }
+                for k in range(0, code.Size(), 1) {
+                    const b = NewBlock(BlockKind.Code)
+                    b.SetRaw(code.At(k))
+                    if k == 0 {
+                        b.SetLang(strings.Copy(lang))
+                    }
+                    blocks.Add(b.Clone())
+                }
+                i = j
+                i += 1
+                continue
+            }
+        }
+        if strings.StartsWith(st, "|") && i + 1 < lines.Size() && RichTextIsTableSeparator(lines.At(i + 1)) {
+            const b = NewBlock(BlockKind.Table)
+            b.SetTable(NewTableData())
+            b.Table().Rows().Add(RichTextSplitRow(line))
+            for a in RichTextSplitRow(lines.At(i + 1)).Items() {
+                const l = strings.StartsWith(a, ":")
+                const r = strings.EndsWith(a, ":")
+                b.Table().Aligns().Add("center" if l && r else ("right" if r else ("left" if l else "")))
+            }
+            var j = i + 2
+            while j < lines.Size() && strings.StartsWith(cells.Strip(lines.At(j)), "|") {
+                b.Table().Rows().Add(RichTextSplitRow(lines.At(j)))
+                j += 1
+            }
+            RichTextParseShading(shading, b.Table())
+            shading = ""
+            b.Table().Normalize()
+            blocks.Add(b.Clone())
+            i = j - 1
+            i += 1
+            continue
+        }
+        shading = ""
+        blocks.Add(RichTextParseLine(line, unit))
+        i += 1
+    }
+    if blocks.Size() == 0 {
+        blocks.Add(NewBlock(BlockKind.Paragraph))
+    }
+    return blocks
+}
+
+fn RichTextParseShading(attrs String, t TableData) void {
+    const s = RichTextAttr(attrs, "shading")
+    if s == "" return
+    for part in cells.Split(s, ",", 0).Items() {
+        const f = cells.Split(part, ":", 0)
+        if f.Size() != 3 continue
+        t.SetShade(numeric.ParseInt(f.At(0)), numeric.ParseInt(f.At(1)), f.At(2))
+    }
+}
+
+fn RichTextTakeAnchor(line String, &anchor String) String {
+    anchor = ""
+    var info = platform.NoMatchInfo()
+    const found = RichTextAnchorRe().Match(line)
+    info = found.Clone()
+    if found.Matches() {
+        anchor = cells.OrEmpty(info.Fetch(1))
+        var start = 0
+        var end = 0
+        discard info.FetchPos(0, &start, &end)
+        return cells.Substring(line, 0, start)
+    }
+    return strings.Copy(line)
+}
+
+fn RichTextTakeTags(text String, &tags cells.List<String>) String {
+    var found = cells.Texts()
+    var s = strings.Copy(text)
+    while strings.StartsWith(s, "[!") {
+        const close = cells.IndexOf(s, "]", 0)
+        if close < 3 break
+        const name = cells.Substring(s, 2, close - 2)
+        var ok = true
+        for k in range(0, cells.Length(name), 1) {
+            const c = cells.ByteAt(name, k)
+            if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 45 || c == 95) {
+                ok = false
+            }
+        }
+        if !ok break
+        found.Add(values.Down(name))
+        s = cells.Substring(s, close + 1, -1)
+        if strings.StartsWith(s, " ") {
+            s = cells.Substring(s, 1, -1)
+        }
+    }
+    tags = found.Copy()
+    return s
+}
+
+fn RichTextParseLine(rawLine String, unit i32) Block {
+    var anchor Option<String> = .None
+    var result String = ""
+    const outcome = RichTextTakeAnchor(rawLine, &result)
+    anchor = .Some(strings.Copy(result))
+    const line = strings.Copy(outcome)
+    var b = NoBlock()
+    const st = cells.Strip(line)
+    var info = platform.NoMatchInfo()
+    const found = RichTextImageRe().Match(st)
+    info = found.Clone()
+    if found.Matches() {
+        b = RichTextImageBlock(RichTextUnescape(cells.OrEmpty(info.Fetch(1))), cells.OrEmpty(info.Fetch(2)), 0)
+        b.SetAnchor(cells.OrEmpty(anchor))
+        return b
+    }
+    const found2 = RichTextImgHtmlRe().Match(st)
+    info = found2.Clone()
+    if found2.Matches() {
+        const attrs = info.Fetch(1)
+        const src = RichTextAttr(cells.OrEmpty(attrs), "src")
+        if src != "" {
+            b = RichTextImageBlock(RichTextHtmlUnescape(RichTextAttr(cells.OrEmpty(attrs), "alt")), src, numeric.ParseInt(RichTextAttr(cells.OrEmpty(attrs), "width")))
+            b.SetAnchor(cells.OrEmpty(anchor))
+            return b
+        }
+    }
+    const found3 = RichTextFileRe().Match(st)
+    info = found3.Clone()
+    if found3.Matches() {
+        const target = info.Fetch(2)
+        const name = values.BaseName(cells.OrEmpty(target))
+        b = NewBlock(BlockKind.Recording if strings.StartsWith(name, "recording-") else BlockKind.File)
+        b.SetAlt(RichTextUnescape(cells.OrEmpty(info.Fetch(1))))
+        b.SetImage(cells.OrEmpty(target))
+        b.SetAnchor(cells.OrEmpty(anchor))
+        return b
+    }
+    if st == "---" || st == "***" || st == "___" {
+        b = NewBlock(BlockKind.Rule)
+        return b
+    }
+    const spaces = RichTextLeadingSpaces(line)
+    var rest = cells.Substring(line, numeric.MinInt(cells.Length(line), RichTextCountWsBytes(line)), -1)
+    var level = 0
+    while level < 6 && strings.StartsWith(rest, "#") {
+        level += 1
+        rest = cells.Substring(rest, 1, -1)
+    }
+    if level > 0 && strings.StartsWith(rest, " ") && spaces == 0 {
+        b = NewBlock(BlockKindHeading(level))
+        rest = cells.Substring(rest, 1, -1)
+    } else {
+        rest = cells.Substring(line, numeric.MinInt(cells.Length(line), RichTextCountWsBytes(line)), -1)
+        if strings.StartsWith(rest, "> ") || rest == ">" {
+            b = NewBlock(BlockKind.Quote)
+            rest = cells.Substring(rest, 2, -1) if cells.Length(rest) > 2 else ""
+        } else {
+            if strings.StartsWith(rest, "- [ ] ") || strings.StartsWith(rest, "- [x] ") || strings.StartsWith(rest, "- [X] ") || strings.StartsWith(rest, "* [ ] ") || strings.StartsWith(rest, "* [x] ") || rest == "- [ ]" || rest == "- [x]" {
+                b = NewBlock(BlockKind.Check)
+                b.SetChecked(cells.ByteAt(rest, 3) != 32)
+                rest = cells.Substring(rest, 6, -1) if cells.Length(rest) > 6 else ""
+                b.SetIndent(spaces / unit)
+            } else {
+                if strings.StartsWith(rest, "- ") || strings.StartsWith(rest, "* ") || strings.StartsWith(rest, "+ ") {
+                    b = NewBlock(BlockKind.Bullet)
+                    rest = cells.Substring(rest, 2, -1)
+                    b.SetIndent(spaces / unit)
+                } else {
+                    const found4 = RichTextNumberRe().Match(rest)
+                    info = found4.Clone()
+                    if found4.Matches() {
+                        b = NewBlock(BlockKind.Numbered)
+                        rest = cells.Substring(rest, cells.Length(cells.OrEmpty(info.Fetch(0))), -1)
+                        b.SetIndent(spaces / unit)
+                    } else {
+                        b = NewBlock(BlockKind.Paragraph)
+                        var em = 0
+                        while strings.StartsWith(rest, "&emsp;") {
+                            em += 1
+                            rest = cells.Substring(rest, 6, -1)
+                        }
+                        b.SetIndent(em)
+                    }
+                }
+            }
+        }
+    }
+    var tags = cells.NullList<String>()
+    rest = RichTextTakeTags(rest, &tags)
+    b.SetTags(tags.Copy())
+    b.SetAnchor(cells.OrEmpty(anchor))
+    RichTextParseInline(rest, b)
+    return b
+}
+
+fn RichTextCountWsBytes(line String) i32 {
+    var n = 0
+    while n < cells.Length(line) && (cells.ByteAt(line, n) == 32 || cells.ByteAt(line, n) == 9) {
+        n += 1
+    }
+    return n
+}
+
+fn RichTextImageBlock(alt String, path String, width i32) Block {
+    const name = values.BaseName(path)
+    var kind = BlockKind.Image
+    if strings.StartsWith(name, "ink-") && strings.EndsWith(name, ".svg") {
+        kind = BlockKind.Ink
+    } else {
+        if strings.StartsWith(name, "equation-") {
+            kind = BlockKind.Equation
+        }
+    }
+    const b = NewBlock(kind)
+    b.SetAlt(strings.Copy(alt))
+    b.SetImage(strings.Copy(path))
+    b.SetWidth(width)
+    return b
+}
+
+fn RichTextApplyStyle(s Span, style String) void {
+    for decl in cells.Split(style, ";", 0).Items() {
+        const colon = cells.IndexOf(decl, ":", 0)
+        if colon < 0 continue
+        const k = values.Down(cells.Strip(cells.Substring(decl, 0, colon)))
+        const v = cells.Strip(cells.Substring(decl, colon + 1, -1))
+        if k == "color" {
+            s.SetColor(strings.Copy(v))
+        }
+        if k == "background" || k == "background-color" {
+            s.SetHighlight(strings.Copy(v))
+        }
+        if k == "font-family" {
+            s.SetFont(values.Replaced(values.Replaced(v, "'", ""), "\"", ""))
+        }
+        if k == "font-size" {
+            s.SetSize(numeric.ParseInt(values.Replaced(values.Replaced(v, "pt", ""), "px", "")))
+        }
+    }
+}
+
+fn RichTextParseInline(text String, into Block) void {
+    const st = NewInlineState()
+    var i = 0
+    const buf = cells.NewWriter()
+    while i < cells.Length(text) {
+        const c = cells.ByteAt(text, i)
+        if c == 92 && i + 1 < cells.Length(text) && cells.IndexOfChar(RichTextEscapable(), values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, i + 1))), 0) >= 0 {
+            buf.Append(values.ByteText(cells.ByteAt(text, i + 1)))
+            i += 2
+            continue
+        }
+        if c == 96 {
+            const close = cells.IndexOf(text, "`", i + 1)
+            if close > i + 1 {
+                into.Add(st.Make(buf.Text(), ""))
+                buf.Truncate(0)
+                const s = st.Make(cells.Substring(text, i + 1, close - i - 1), "")
+                s.SetCode(true)
+                into.Add(s)
+                i = close + 1
+                continue
+            }
+        }
+        if c == 60 {
+            const rest = cells.Substring(text, i, -1)
+            var consumed = 0
+            if strings.StartsWith(rest, "<u>") {
+                into.Add(st.Make(buf.Text(), ""))
+                buf.Truncate(0)
+                st.SetUnderline(true)
+                consumed = 3
+            } else {
+                if strings.StartsWith(rest, "</u>") {
+                    into.Add(st.Make(buf.Text(), ""))
+                    buf.Truncate(0)
+                    st.SetUnderline(false)
+                    consumed = 4
+                } else {
+                    if strings.StartsWith(rest, "<mark>") {
+                        into.Add(st.Make(buf.Text(), ""))
+                        buf.Truncate(0)
+                        st.SetHighlight("yellow")
+                        consumed = 6
+                    } else {
+                        if strings.StartsWith(rest, "<mark style=\"") {
+                            const end = cells.IndexOf(rest, "\">", 0)
+                            if end > 0 {
+                                into.Add(st.Make(buf.Text(), ""))
+                                buf.Truncate(0)
+                                const probe = NewSpan("", false, false, "")
+                                RichTextApplyStyle(probe, cells.Substring(rest, 13, end - 13))
+                                st.SetHighlight(probe.Highlight() if probe.Highlight() != "" else "yellow")
+                                consumed = end + 2
+                            }
+                        } else {
+                            if strings.StartsWith(rest, "</mark>") {
+                                into.Add(st.Make(buf.Text(), ""))
+                                buf.Truncate(0)
+                                st.SetHighlight("")
+                                consumed = 7
+                            } else {
+                                if strings.StartsWith(rest, "<span style=\"") {
+                                    const end = cells.IndexOf(rest, "\">", 0)
+                                    if end > 0 {
+                                        into.Add(st.Make(buf.Text(), ""))
+                                        buf.Truncate(0)
+                                        st.Styles().Add(cells.Substring(rest, 13, end - 13))
+                                        consumed = end + 2
+                                    }
+                                } else {
+                                    if strings.StartsWith(rest, "</span>") && st.Styles().Size() > 0 {
+                                        into.Add(st.Make(buf.Text(), ""))
+                                        buf.Truncate(0)
+                                        discard st.Styles().RemoveAt(st.Styles().Size() - 1)
+                                        consumed = 7
+                                    } else {
+                                        if strings.StartsWith(rest, "<s>") || strings.StartsWith(rest, "<del>") {
+                                            into.Add(st.Make(buf.Text(), ""))
+                                            buf.Truncate(0)
+                                            st.SetStrike(true)
+                                            consumed = 3 if strings.StartsWith(rest, "<s>") else 5
+                                        } else {
+                                            if strings.StartsWith(rest, "</s>") || strings.StartsWith(rest, "</del>") {
+                                                into.Add(st.Make(buf.Text(), ""))
+                                                buf.Truncate(0)
+                                                st.SetStrike(false)
+                                                consumed = 4 if strings.StartsWith(rest, "</s>") else 6
+                                            } else {
+                                                if strings.StartsWith(rest, "<br>") {
+                                                    buf.AppendChar(32)
+                                                    consumed = 4
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if consumed > 0 {
+                i += consumed
+                continue
+            }
+        }
+        if c == 126 && i + 1 < cells.Length(text) && cells.ByteAt(text, i + 1) == 126 {
+            if st.Strike() || cells.IndexOf(text, "~~", i + 2) > i + 2 {
+                into.Add(st.Make(buf.Text(), ""))
+                buf.Truncate(0)
+                st.SetStrike(!st.Strike())
+                i += 2
+                continue
+            }
+        }
+        if c == 61 && i + 1 < cells.Length(text) && cells.ByteAt(text, i + 1) == 61 {
+            if st.Highlight() != "" || cells.IndexOf(text, "==", i + 2) > i + 2 {
+                into.Add(st.Make(buf.Text(), ""))
+                buf.Truncate(0)
+                st.SetHighlight("" if st.Highlight() != "" else "yellow")
+                i += 2
+                continue
+            }
+        }
+        if c == 42 && i + 1 < cells.Length(text) && cells.ByteAt(text, i + 1) == 42 {
+            if st.Bold() || cells.IndexOf(text, "**", i + 2) > i + 2 {
+                into.Add(st.Make(buf.Text(), ""))
+                buf.Truncate(0)
+                st.SetBold(!st.Bold())
+                i += 2
+                continue
+            }
+        }
+        if c == 42 && (st.Italic() || RichTextHasClosingStar(text, i + 1)) {
+            into.Add(st.Make(buf.Text(), ""))
+            buf.Truncate(0)
+            st.SetItalic(!st.Italic())
+            i += 1
+            continue
+        }
+        if c == 91 {
+            const close = RichTextFindLabelEnd(text, i + 1)
+            const end = cells.IndexOf(text, ")", close + 2) if close >= 0 else -1
+            if close > i && end > close {
+                const label = cells.Substring(text, i + 1, close - i - 1)
+                const href = cells.Substring(text, close + 2, end - close - 2)
+                if !strings.Contains(href, " ") {
+                    into.Add(st.Make(buf.Text(), ""))
+                    buf.Truncate(0)
+                    const inner = NewBlock(BlockKind.Paragraph)
+                    RichTextParseInline(label, inner)
+                    for s in inner.Spans().Items() {
+                        const merged = st.Make(s.Text(), href)
+                        merged.SetBold(merged.Bold() || s.Bold())
+                        merged.SetItalic(merged.Italic() || s.Italic())
+                        merged.SetUnderline(merged.Underline() || s.Underline())
+                        merged.SetStrike(merged.Strike() || s.Strike())
+                        if s.Highlight() != "" {
+                            merged.SetHighlight(s.Highlight())
+                        }
+                        if s.Color() != "" {
+                            merged.SetColor(s.Color())
+                        }
+                        if s.Font() != "" {
+                            merged.SetFont(s.Font())
+                        }
+                        if s.Size() > 0 {
+                            merged.SetSize(s.Size())
+                        }
+                        into.Add(merged)
+                    }
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        if c == 38 {
+            const rest = cells.Substring(text, i, -1)
+            const ents = cells.TextsOf(["&amp;", "&lt;", "&gt;", "&quot;", "&emsp;", "&nbsp;"])
+            const vals = cells.TextsOf(["&", "<", ">", "\"", " ", " "])
+            var hit = false
+            for k in range(0, ents.Size(), 1) {
+                if strings.StartsWith(rest, ents.At(k)) {
+                    buf.Append(vals.At(k))
+                    i += cells.Length(ents.At(k))
+                    hit = true
+                    break
+                }
+            }
+            if hit continue
+        }
+        buf.Append(values.ByteText(c))
+        i += 1
+    }
+    into.Add(st.Make(buf.Text(), ""))
+}
+
+fn RichTextFindLabelEnd(text String, from i32) i32 {
+    var depth = 0
+    var j = from
+    while j < cells.Length(text) - 1 {
+        if cells.ByteAt(text, j) == 92 {
+            j += 1
+            j += 1
+            continue
+        }
+        if cells.ByteAt(text, j) == 91 {
+            depth += 1
+        }
+        if cells.ByteAt(text, j) == 93 {
+            if depth == 0 {
+                return j if cells.ByteAt(text, j + 1) == 40 else -1
+            }
+            depth -= 1
+        }
+        j += 1
+    }
+    return -1
+}
+
+fn RichTextHasClosingStar(text String, from i32) bool {
+    if from >= cells.Length(text) || cells.ByteAt(text, from) == 32 return false
+    var j = from
+    while j < cells.Length(text) {
+        if cells.ByteAt(text, j) == 92 {
+            j += 1
+            j += 1
+            continue
+        }
+        if cells.ByteAt(text, j) == 42 {
+            if j + 1 < cells.Length(text) && cells.ByteAt(text, j + 1) == 42 {
+                j += 1
+                j += 1
+                continue
+            }
+            return j > from
+        }
+        j += 1
+    }
+    return false
+}
+
+fn RichTextUnescape(s String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(s) {
+        if cells.ByteAt(s, i) == 92 && i + 1 < cells.Length(s) {
+            sb.Append(values.ByteText(cells.ByteAt(s, i + 1)))
+            i += 1
+        } else {
+            sb.Append(values.ByteText(cells.ByteAt(s, i)))
+        }
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn RichTextHtmlUnescape(s String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(s, "&quot;", "\""), "&lt;", "<"), "&gt;", ">"), "&amp;", "&")
+}
+
+fn RichTextHtmlEscape(s String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+}
+
+fn RichTextEscape(s String) String {
+    const sb = cells.NewWriter()
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        const doubled = i + 1 < cells.Length(s) && cells.ByteAt(s, i + 1) == c
+        if c == 92 || c == 42 || c == 91 || c == 93 || c == 96 || c == 60 {
+            sb.AppendChar(92)
+        } else {
+            if (c == 126 || c == 61) && doubled {
+                sb.AppendChar(92)
+            } else {
+                if c == 38 && RichTextEntityLike(s, i) {
+                    sb.AppendChar(92)
+                }
+            }
+        }
+        sb.Append(values.ByteText(c))
+    }
+    return sb.Text()
+}
+
+fn RichTextEntityLike(s String, i i32) bool {
+    const semi = cells.IndexOf(s, ";", i)
+    if semi < 0 || semi - i > 8 return false
+    for j in range(i + 1, semi, 1) {
+        if !cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, j)))) return false
+    }
+    return semi > i + 1
+}
+
+fn RichTextEscapeLineStart(s String) String {
+    if strings.StartsWith(s, "#") || strings.StartsWith(s, "- ") || strings.StartsWith(s, "* ") || strings.StartsWith(s, "+ ") || strings.StartsWith(s, "!") || strings.StartsWith(s, ">") || strings.StartsWith(s, "|") || strings.StartsWith(s, "---") || strings.StartsWith(s, "___") || strings.StartsWith(s, "```") || strings.StartsWith(s, "[!") return "\\" + s
+    var info = platform.NoMatchInfo()
+    RichTextEnsureRegex()
+    const found = RichTextNumberRe().Match(s)
+    info = found.Clone()
+    if found.Matches() {
+        const num = info.Fetch(1)
+        return cells.OrEmpty(num) + "\\" + cells.Substring(s, cells.Length(cells.OrEmpty(num)), -1)
+    }
+    if strings.StartsWith(s, " ") || strings.StartsWith(s, "\t") return "&nbsp;" + cells.Substring(s, 1, -1)
+    return strings.Copy(s)
+}
+
+fn RichTextStyleAttr(s Span) String {
+    var parts = cells.Texts()
+    if s.Color() != "" {
+        parts.Add("color:" + s.Color())
+    }
+    if s.Font() != "" {
+        parts.Add("font-family:" + s.Font())
+    }
+    if s.Size() > 0 {
+        parts.Add("font-size:" + format.I32(s.Size()) + "pt")
+    }
+    return cells.Join(";", parts)
+}
+
+fn RichTextRenderInline(spans cells.List<Span>) String {
+    const sb = cells.NewWriter()
+    var bold = false
+    var italic = false
+    for s in spans.Items() {
+        if s.Text() == "" continue
+        if italic && !s.Italic() {
+            sb.Append("*")
+            italic = false
+        }
+        if bold && !s.Bold() {
+            sb.Append("**")
+            bold = false
+        }
+        if !bold && s.Bold() {
+            sb.Append("**")
+            bold = true
+        }
+        if !italic && s.Italic() {
+            sb.Append("*")
+            italic = true
+        }
+        const inner = cells.NewWriter()
+        if s.HasStyleSpan() {
+            inner.Append("<span style=\"" + RichTextStyleAttr(s) + "\">")
+        }
+        if s.Highlight() != "" {
+            inner.Append("==" if s.Highlight() == "yellow" else "<mark style=\"background:" + s.Highlight() + "\">")
+        }
+        if s.Underline() {
+            inner.Append("<u>")
+        }
+        if s.Strike() {
+            inner.Append("~~")
+        }
+        var body Option<String> = .None
+        if s.Code() {
+            body = .Some("`" + values.Replaced(s.Text(), "`", "'") + "`")
+        } else {
+            body = .Some(RichTextEscape(s.Text()))
+        }
+        inner.Append(cells.OrEmpty(body))
+        if s.Strike() {
+            inner.Append("~~")
+        }
+        if s.Underline() {
+            inner.Append("</u>")
+        }
+        if s.Highlight() != "" {
+            inner.Append("==" if s.Highlight() == "yellow" else "</mark>")
+        }
+        if s.HasStyleSpan() {
+            inner.Append("</span>")
+        }
+        if s.Href() != "" {
+            sb.Append("[" + inner.Text() + "](" + s.Href() + ")")
+        } else {
+            sb.Append(inner.Text())
+        }
+    }
+    if italic {
+        sb.Append("*")
+    }
+    if bold {
+        sb.Append("**")
+    }
+    return sb.Text()
+}
+
+fn RichTextTagPrefix(b Block) String {
+    const sb = cells.NewWriter()
+    for t in b.Tags().Items() {
+        sb.Append("[!" + t + "] ")
+    }
+    return sb.Text()
+}
+
+fn RichTextRenderBlock(b Block, number i32) String {
+    const anchor = " <a id=\"" + b.Anchor() + "\"></a>" if b.Anchor() != "" else ""
+    const subject = b.Kind()
+    if subject == BlockKind.Image || subject == BlockKind.Ink || subject == BlockKind.Equation {
+        if b.Width() > 0 return "<img src=\"" + b.Image() + "\" alt=\"" + RichTextHtmlEscape(b.Alt()) + "\" width=\"" + format.I32(b.Width()) + "\">" + anchor
+        return "![" + RichTextEscape(b.Alt()) + "](" + b.Image() + ")" + anchor
+    }
+    if subject == BlockKind.File || subject == BlockKind.Recording {
+        return "[" + RichTextEscape(b.Alt()) + "](" + b.Image() + ")" + anchor
+    }
+    if subject == BlockKind.Rule return "---"
+    if subject == BlockKind.Table {
+        const found = b.Table()
+        return RichTextRenderTable(found.Clone() if !found.IsNull() else NewTableData())
+    }
+    if subject == BlockKind.Code return b.Raw()
+    var inline = RichTextTagPrefix(b) + RichTextRenderInline(b.Spans())
+    if b.Tags().Size() == 0 {
+        inline = RichTextEscapeLineStart(inline) if b.Kind() == BlockKind.Paragraph && b.Indent() == 0 else RichTextProtectStart(inline)
+    }
+    const pad = values.RepeatText(32, b.Indent() * 4)
+    var result Option<String> = .None
+    const level = b.Kind().HeadingLevel()
+    if level > 0 {
+        result = .Some(values.RepeatText(35, level) + " " + inline)
+    } else {
+        if b.Kind() == BlockKind.Quote {
+            result = .Some("> " + inline)
+        } else {
+            if b.Kind() == BlockKind.Check {
+                result = .Some(pad + ("- [x] " if b.Checked() else "- [ ] ") + inline)
+            } else {
+                if b.Kind() == BlockKind.Bullet {
+                    result = .Some(pad + "- " + inline)
+                } else {
+                    if b.Kind() == BlockKind.Numbered {
+                        result = .Some(pad + (format.I32(number) + ". ") + inline)
+                    } else {
+                        const em = cells.NewWriter()
+                        var i = 0
+                        while i < b.Indent() {
+                            em.Append("&emsp;")
+                            i += 1
+                        }
+                        result = .Some(em.Text() + inline)
+                    }
+                }
+            }
+        }
+    }
+    return cells.OrEmpty(result) + anchor
+}
+
+fn RichTextProtectStart(inline String) String {
+    if strings.StartsWith(inline, "[!") return "\\" + inline
+    return strings.Copy(inline)
+}
+
+fn RichTextRenderTable(t TableData) String {
+    t.Normalize()
+    const sb = cells.NewWriter()
+    if t.Shading().Size() > 0 {
+        var parts = cells.Texts()
+        const keys = cells.Texts()
+        keys.AddAll(t.Shading().Keys())
+        keys.Sort(strings.Compare)
+        for k in keys.Items() {
+            parts.Add(k + ":" + cells.OrEmpty(t.Shading().Get(k)))
+        }
+        sb.Append("<!-- table shading=\"" + cells.Join(",", parts) + "\" -->\n")
+    }
+    var r = 0
+    while r < t.Rows().Size() {
+        sb.Append("|")
+        for c in t.Rows().At(r).Items() {
+            sb.Append(" " + RichTextCellEscape(c) + " |")
+        }
+        if r == 0 {
+            sb.Append("\n|")
+            var c2 = 0
+            while c2 < t.Columns() {
+                const a = t.Aligns().At(c2)
+                sb.Append(" :---: |" if a == "center" else (" ---: |" if a == "right" else (" :--- |" if a == "left" else " --- |")))
+                c2 += 1
+            }
+        }
+        if r < t.Rows().Size() - 1 {
+            sb.Append("\n")
+        }
+        r += 1
+    }
+    return sb.Text()
+}
+
+fn RichTextCellEscape(c String) String {
+    return values.Replaced(values.Replaced(values.Replaced(c, "\\", "\\\\"), "|", "\\|"), "\n", "<br>")
+}
+
+fn RichTextRender(blocks cells.List<Block>) String {
+    const sb = cells.NewWriter()
+    var first = true
+    const counters = values.IntsFilled(16, 0)
+    var i = 0
+    while i < blocks.Size() {
+        const b = blocks.At(i)
+        if !first {
+            sb.Append("\n")
+        }
+        first = false
+        if b.Kind() == BlockKind.Code {
+            sb.Append("```" + b.Lang() + "\n")
+            var j = i
+            while j < blocks.Size() && blocks.At(j).Kind() == BlockKind.Code && (j == i || blocks.At(j).Lang() == "") {
+                sb.Append(blocks.At(j).Raw())
+                sb.Append("\n")
+                j += 1
+            }
+            sb.Append("```")
+            i = j
+            for k in range(0, counters.Size(), 1) {
+                counters.Set(k, 0)
+            }
+            continue
+        }
+        const level = numeric.MinInt(b.Indent(), counters.Size() - 1)
+        if b.Kind() == BlockKind.Numbered {
+            counters.Set(level, counters.At(level) + 1)
+            for k in range(level + 1, counters.Size(), 1) {
+                counters.Set(k, 0)
+            }
+        } else {
+            if b.Kind().IsList() {
+                for k in range(level, counters.Size(), 1) {
+                    counters.Set(k, 0)
+                }
+            } else {
+                for k in range(0, counters.Size(), 1) {
+                    counters.Set(k, 0)
+                }
+            }
+        }
+        sb.Append(RichTextRenderBlock(b, counters.At(level) if b.Kind() == BlockKind.Numbered else 1))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn RichTextNumberLabel(n i32, level i32) String {
+    const subject = level % 3
+    if subject == 1 {
+        const sb = cells.NewWriter()
+        var v = n
+        while v > 0 {
+            v -= 1
+            sb.Prepend(cells.CharText(values.UintOfI8(values.SmallOfU8(values.ByteOfI32(97 + v % 26)))))
+            v /= 26
+        }
+        return sb.Text() + "."
+    }
+    if subject == 2 return RichTextRoman(n) + "."
+    return format.I32(n) + "."
+}
+
+fn RichTextRoman(n i32) String {
+    const valuesValue = cells.IntsOf([1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1])
+    const symbols = cells.TextsOf(["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"])
+    const sb = cells.NewWriter()
+    var v = n
+    for i in range(0, valuesValue.Size(), 1) {
+        while v >= valuesValue.At(i) {
+            sb.Append(symbols.At(i))
+            v -= valuesValue.At(i)
+        }
+    }
+    return sb.Text()
+}
+
+fn RichTextNumbering(blocks cells.List<Block>) cells.List<i32> {
+    const result = values.IntsFilled(blocks.Size(), 0)
+    const counters = values.IntsFilled(16, 0)
+    for i in range(0, blocks.Size(), 1) {
+        const b = blocks.At(i)
+        const level = numeric.MinInt(b.Indent(), counters.Size() - 1)
+        if b.Kind() == BlockKind.Numbered {
+            counters.Set(level, counters.At(level) + 1)
+            for k in range(level + 1, counters.Size(), 1) {
+                counters.Set(k, 0)
+            }
+            result.Set(i, counters.At(level))
+        } else {
+            if b.Kind().IsList() {
+                for k in range(level, counters.Size(), 1) {
+                    counters.Set(k, 0)
+                }
+            } else {
+                for k in range(0, counters.Size(), 1) {
+                    counters.Set(k, 0)
+                }
+            }
+        }
+    }
+    return result.Copy()
+}
+
+fn RichTextPlain(markdown String) String {
+    const sb = cells.NewWriter()
+    for b in RichTextParse(markdown).Items() {
+        var t = b.PlainText()
+        if b.Kind().IsObject() && b.Kind() != BlockKind.Table {
+            t = b.Alt()
+        }
+        if t == "" continue
+        sb.Append(t)
+        sb.Append("\n")
+    }
+    return sb.Text()
+}

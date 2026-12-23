@@ -1,0 +1,174 @@
+package noteswidget
+
+import sinty
+import sinty.collections as col
+import sinty.i18n
+import sit
+
+fn tr(message String) String { i18n.TrIn("singularity-notes", message) }
+
+fn sizes() col.Vec<sinty.WidgetSize> {
+    var list = col.NewVec<sinty.WidgetSize>()
+    list.Push(sinty.NewWidgetSize(2, 1))
+    list.Push(sinty.NewWidgetSize(2, 2))
+    list.Push(sinty.NewWidgetSize(4, 2))
+    list
+}
+
+/// Offers the widget with the pinned notes.
+fn NewPinnedProvider() sinty.OverviewWidgetProvider {
+    sinty.NewOverviewWidgetProvider(
+        "notes.pinned",
+        "dev.sinty.notes",
+        tr("Notes"),
+        "dev.sinty.notes",
+        sizes(),
+        fn(instance String, size sinty.WidgetSize, $config Option<sinty.Variant>) sit.WidgetRef {
+            discard instance
+            discard config
+            NewPinnedInstance(size)
+        },
+        fn(instance String) void { discard instance },
+        fn(instance String) bool {
+            discard instance
+            false
+        }
+    )
+}
+
+struct pinnedView {
+    size sinty.WidgetSize
+    box sit.Box
+    notes sit.Box
+    header sit.Label
+}
+
+/// Creates the widget: the pinned notes, or the recent ones, and a button that adds one.
+fn NewPinnedInstance(size sinty.WidgetSize) sit.WidgetRef {
+    const box = sit.NewBox(.Vertical, 6)
+    box.AddCssClass("overview-widget-card")
+    box.AddCssClass("overview-notes-pinned")
+    box.SetHexpand(true)
+    box.SetVexpand(true)
+    box.SetOverflow(.Hidden)
+
+    const inner = sit.NewBox(.Vertical, 6)
+    inner.SetMarginTop(12)
+    inner.SetMarginBottom(12)
+    inner.SetMarginStart(14)
+    inner.SetMarginEnd(10)
+    inner.SetVexpand(true)
+    box.Append(inner)
+
+    const top = sit.NewBox(.Horizontal, 8)
+    const icon = sit.NewImageFromIconName("dev.sinty.notes")
+    icon.SetPixelSize(24)
+    top.Append(icon)
+    const header = sit.NewLabel(tr("Pinned Notes"))
+    header.SetXalign(0.0)
+    header.SetHexpand(true)
+    header.AddCssClass("heading")
+    top.Append(header)
+    const add = sit.NewButtonFromIconName("list-add-symbolic")
+    add.AddCssClass("flat")
+    add.AddCssClass("circular")
+    add.SetTooltipText(tr("New Note"))
+    discard add.OnClicked(fn() void { activateApp("new-note", .None) })
+    top.Append(add)
+    inner.Append(top)
+
+    const notes = sit.NewBox(if size.W >= 4 { sit.Orientation.Horizontal } else { sit.Orientation.Vertical }, 6)
+    notes.SetVexpand(true)
+    notes.SetHomogeneous(size.W >= 4)
+    inner.Append(notes)
+
+    const shown = pinnedView { size = size box = box notes = notes header = header }
+    const store = sinty.DefaultNoteStore()
+    const changed = store.ConnectChanged(fn() void capture(shown) {
+        discard sit.AddIdle(200, fn() bool capture(shown) {
+            refresh(shown)
+            false
+        })
+    })
+    discard box.OnDestroy(fn() void capture(changed) { sinty.DefaultNoteStore().DisconnectChanged(changed) })
+    refresh(shown)
+    box.AsWidget()
+}
+
+fn capacity(size sinty.WidgetSize) i32 { if size.W >= 4 || size.H >= 2 { 3 } else { 1 } }
+
+fn refresh(shown pinnedView) void {
+    if !shown.box.IsAlive() return
+    sinty.ClearBox(shown.notes)
+    const all = sinty.DefaultNoteStore().All()
+    const most = capacity(shown.size)
+    var count = 0
+    for at in range(0, all.Len(), 1) {
+        const note = col.At(all, at)
+        if count == most || !note.Pinned() continue
+        shown.notes.Append(noteCard(note, shown.size))
+        count += 1
+    }
+    shown.header.SetLabel(if count > 0 { tr("Pinned Notes") } else { tr("Recent Notes") })
+    if count > 0 return
+    for at in range(0, all.Len(), 1) {
+        if count == most break
+        shown.notes.Append(noteCard(col.At(all, at), shown.size))
+        count += 1
+    }
+    if count > 0 return
+    const empty = sit.NewLabel(tr("No pinned notes"))
+    empty.AddCssClass("dim-label")
+    empty.SetWrap(true)
+    empty.SetVexpand(true)
+    shown.notes.Append(empty)
+}
+
+fn noteCard(note sinty.Note, size sinty.WidgetSize) sit.WidgetRef {
+    const button = sit.NewButton()
+    button.AddCssClass("flat")
+    button.AddCssClass("overview-notes-card")
+    const box = sit.NewBox(.Vertical, 2)
+    const known = note.Title()
+    const title = sit.NewLabel(if known != "" { known } else { tr("New Note") })
+    title.SetXalign(0.0)
+    title.SetEllipsize(.End)
+    title.AddCssClass("heading")
+    box.Append(title)
+    const snippet = note.Snippet()
+    if snippet != "" {
+        const large = size.W >= 4 && size.H >= 2
+        const sub = sit.NewLabel(snippet)
+        sub.SetXalign(0.0)
+        sub.SetEllipsize(.End)
+        sub.SetLines(if large { 4 } else { 1 })
+        sub.SetWrap(large)
+        sub.AddCssClass("caption")
+        sub.AddCssClass("dim-label")
+        box.Append(sub)
+    }
+    button.SetChild(box)
+    const id = note.Id()
+    discard button.OnClicked(fn() void capture($id) { activateApp("show-note", .Some(sinty.VariantText(id))) })
+    button.AsWidget()
+}
+
+fn warnWidget(message String) void { sit.Warning("", "Notes widget: " + message) }
+
+fn activateApp(name String, target Option<sinty.Variant>) void {
+    sinty.OverviewWidgetRegistryDefault().CloseOverview()
+    const bus = sinty.SessionBus() else {
+        warnWidget("no session bus")
+        return
+    }
+    var parameters = sinty.NewVariantBuilder("av")
+    match target {
+        Some(value): parameters.Add(sinty.VariantBoxed(value))
+        None: {}
+    }
+    var platform = sinty.NewVariantBuilder("a{sv}")
+    const arguments = sinty.VariantTuple3(sinty.VariantText(name), parameters.End(), platform.End())
+    bus.CallWith("dev.sinty.notes", "/dev/sinty/notes", "org.freedesktop.Application", "ActivateAction", arguments, 0, 20000, fn(reply Option<sinty.Variant>, problem String) void {
+        if reply.IsNone() { warnWidget(problem) }
+    })
+}

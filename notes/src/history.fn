@@ -1,0 +1,511 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct pageVersionData {
+    time i64
+    path String
+    author String
+}
+
+struct PageVersion implements cells.Handle<PageVersion> {
+    cell cells.Cell<pageVersionData>
+
+    fn Clone(self) PageVersion { PageVersion { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageVersion) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data pageVersionData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data pageVersionData) void capture(value) { data.time = value }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data pageVersionData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data pageVersionData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Author(self) String { cells.Read(self.cell, fn(data pageVersionData) String { strings.Copy(data.author) }) }
+
+    fn SetAuthor(self, value String) void { self.cell.Edit(fn(&data pageVersionData) void capture(value) { data.author = strings.Copy(value) }) }
+
+    fn Text(self) String {
+        var t Option<String> = .None
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.ReadFile(self.Path()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            t = .Some(values.TextFrom(got, 0))
+            if true return cells.OrEmpty(t)
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+        return ""
+    }
+}
+
+fn NoPageVersion() PageVersion { PageVersion { cell = cells.NullCell<pageVersionData>() } }
+
+fn pageVersionFields() pageVersionData {
+
+    pageVersionData {
+        time = 0
+        path = ""
+        author = ""
+    }
+}
+
+fn freshPageVersion() PageVersion {
+
+    PageVersion { cell = cells.NewCell(pageVersionFields()) }
+}
+
+fn NewPageVersion(time i64, path String, author String) PageVersion {
+    const made = freshPageVersion()
+    made.SetTime(time)
+    made.SetPath(strings.Copy(path))
+    made.SetAuthor(strings.Copy(author))
+    made
+}
+
+struct historyData {
+    dir String
+}
+
+struct History implements cells.Handle<History> {
+    cell cells.Cell<historyData>
+
+    fn Clone(self) History { History { cell = self.cell.Clone() } }
+
+    fn Same(self, other History) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dir(self) String { cells.Read(self.cell, fn(data historyData) String { strings.Copy(data.dir) }) }
+
+    fn SetDir(self, value String) void { self.cell.Edit(fn(&data historyData) void capture(value) { data.dir = strings.Copy(value) }) }
+
+    fn NoteDir(self, id String) String {
+        return values.JoinPath([self.Dir(), strings.Copy(id)])
+    }
+
+    fn List(self, id String) cells.List<PageVersion> {
+        const result = cells.Handles<PageVersion>()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(self.NoteDir(id)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = d.ReadName()
+                if !(!name.IsNone()) break
+                if !strings.EndsWith(cells.OrEmpty(name), ".md") continue
+                var stem = cells.Substring(cells.OrEmpty(name), 0, cells.Length(cells.OrEmpty(name)) - 3)
+                var author = ""
+                const dash = cells.IndexOf(stem, "-", 0)
+                if dash > 0 {
+                    author = cells.Or(platform.UriUnescape(cells.Substring(stem, dash + 1, -1), ""), "")
+                    stem = cells.Substring(stem, 0, dash)
+                }
+                result.Add(NewPageVersion(numeric.ParseInt64(stem), values.JoinPath([self.NoteDir(id), cells.OrEmpty(name)]), author))
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+        result.Sort(fn(a PageVersion, b PageVersion) i32 {
+            -1 if a.Time() > b.Time() else (1 if a.Time() < b.Time() else 0)
+        })
+        return result
+    }
+
+    fn Record(self, id String, text String, force bool) bool {
+        if !sinty.ValidNoteId(id) || cells.Strip(text) == "" return false
+        const existing = self.List(id)
+        const now = values.RealMicros() / 1000000
+        if existing.Size() > 0 {
+            if existing.At(0).Text() == text return false
+            if !force && now - existing.At(0).Time() < HistoryMinGap() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = values.WriteFile(existing.At(0).Path(), values.OctetsOfText(text)) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("GLib.FileError") {
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+                return true
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakePrivateDirectories(self.NoteDir(id))
+            const name = format.I64(now) + "-" + values.Replaced(platform.UriEscape(HistoryAuthorName(), "", false), "-", "%2D") + ".md"
+            const got = values.WriteFile(values.JoinPath([self.NoteDir(id), strings.Copy(name)]), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        for i in range(HistoryKeep(), existing.Size(), 1) {
+            discard values.RemoveFile(existing.At(i).Path())
+        }
+        return true
+    }
+
+    fn Forget(self, id String) void {
+        for v in self.List(id).Items() {
+            discard values.RemoveFile(v.Path())
+        }
+        discard values.RemoveFile(self.NoteDir(id))
+    }
+}
+
+fn NoHistory() History { History { cell = cells.NullCell<historyData>() } }
+
+fn historyFields() historyData {
+
+    historyData {
+        dir = ""
+    }
+}
+
+fn freshHistory() History {
+
+    History { cell = cells.NewCell(historyFields()) }
+}
+
+fn NewHistory(notesDir String) History {
+    const made = freshHistory()
+    made.SetDir(values.JoinPath([strings.Copy(notesDir), ".versions"]))
+    made
+}
+
+fn HistoryMinGap() i64 { 300 }
+
+fn HistoryKeep() i32 { 200 }
+
+fn HistoryAuthorName() String {
+    const real = values.RealName()
+    return strings.Copy(real) if real != "" && real != "Unknown" else values.UserName()
+}
+
+struct trashItemData {
+    id String
+    deleted i64
+    text String
+    folder String
+}
+
+struct TrashItem implements cells.Handle<TrashItem> {
+    cell cells.Cell<trashItemData>
+
+    fn Clone(self) TrashItem { TrashItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other TrashItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data trashItemData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data trashItemData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Deleted(self) i64 { cells.Read(self.cell, fn(data trashItemData) i64 { data.deleted }) }
+
+    fn SetDeleted(self, value i64) void { self.cell.Edit(fn(&data trashItemData) void capture(value) { data.deleted = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data trashItemData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data trashItemData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Folder(self) String { cells.Read(self.cell, fn(data trashItemData) String { strings.Copy(data.folder) }) }
+
+    fn SetFolder(self, value String) void { self.cell.Edit(fn(&data trashItemData) void capture(value) { data.folder = strings.Copy(value) }) }
+
+    fn Title(self) String {
+        const n = sinty.ParseNote(self.IdValue(), self.Text())
+        const t = PageDocTitleOf(n.Body())
+        return strings.Copy(t) if t != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+    }
+}
+
+fn NoTrashItem() TrashItem { TrashItem { cell = cells.NullCell<trashItemData>() } }
+
+fn trashItemFields() trashItemData {
+
+    trashItemData {
+        id = ""
+        deleted = 0
+        text = ""
+        folder = ""
+    }
+}
+
+fn freshTrashItem() TrashItem {
+
+    TrashItem { cell = cells.NewCell(trashItemFields()) }
+}
+
+fn NewTrashItem(id String, deleted i64, text String, folder String) TrashItem {
+    const made = freshTrashItem()
+    made.SetIdValue(strings.Copy(id))
+    made.SetDeleted(deleted)
+    made.SetText(strings.Copy(text))
+    made.SetFolder(strings.Copy(folder))
+    made
+}
+
+struct trashData {
+    dir String
+    notesDir String
+    changedEvent cells.Signal<bool>
+}
+
+struct Trash implements cells.Handle<Trash> {
+    cell cells.Cell<trashData>
+
+    fn Clone(self) Trash { Trash { cell = self.cell.Clone() } }
+
+    fn Same(self, other Trash) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dir(self) String { cells.Read(self.cell, fn(data trashData) String { strings.Copy(data.dir) }) }
+
+    fn SetDir(self, value String) void { self.cell.Edit(fn(&data trashData) void capture(value) { data.dir = strings.Copy(value) }) }
+
+    fn NotesDir(self) String { cells.Read(self.cell, fn(data trashData) String { strings.Copy(data.notesDir) }) }
+
+    fn SetNotesDir(self, value String) void { self.cell.Edit(fn(&data trashData) void capture(value) { data.notesDir = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data trashData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data trashData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data trashData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data trashData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Put(self, note sinty.Note) Result<bool, values.Fault> {
+        discard values.MakePrivateDirectories(self.Dir())
+        const text = note.Serialize()
+        const got = values.WriteFile(values.JoinPath([self.Dir(), note.Id() + ".md"]), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
+        const done = values.WriteFile(values.JoinPath([self.Dir(), note.Id() + ".deleted"]), values.OctetsOfText(format.I64(values.RealMicros() / 1000000))) else fault { return .Err(fault) }
+        discard done
+        self.EmitChanged()
+        .Ok(true)
+    }
+
+    fn Items(self) cells.List<TrashItem> {
+        const list = cells.Handles<TrashItem>()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(self.Dir()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = d.ReadName()
+                if !(!name.IsNone()) break
+                if !strings.EndsWith(cells.OrEmpty(name), ".md") continue
+                const id = cells.Substring(cells.OrEmpty(name), 0, cells.Length(cells.OrEmpty(name)) - 3)
+                var text Option<String> = .None
+                var whenValue Option<String> = .Some("0")
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got2 = values.ReadFile(values.JoinPath([self.Dir(), cells.OrEmpty(name)])) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    text = .Some(values.TextFrom(got2, 0))
+                    const got3 = values.ReadFile(values.JoinPath([self.Dir(), id + ".deleted"])) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    whenValue = .Some(values.TextFrom(got3, 0))
+                    break
+                }
+                match failure2 {
+                    Some(raised): {
+                        if raised.Matches("GLib.FileError") {
+                            const e = raised.Clone()
+                            continue
+                        } else {
+                            failure = .Some(raised.Clone())
+                            break
+                        }
+                    }
+                    None: {}
+                }
+                const n = sinty.ParseNote(id, cells.OrEmpty(text))
+                list.Add(NewTrashItem(id, numeric.ParseInt64(cells.Strip(cells.OrEmpty(whenValue))), cells.OrEmpty(text), n.Folder()))
+            }
+            if !failure.IsNone() break
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+        list.Sort(fn(a TrashItem, b TrashItem) i32 {
+            -1 if a.Deleted() > b.Deleted() else (1 if a.Deleted() < b.Deleted() else 0)
+        })
+        return list
+    }
+
+    fn Restore(self, id String, store sinty.NoteStore) Result<Option<sinty.Note>, values.Fault> {
+        const path = values.JoinPath([self.Dir(), id + ".md"])
+        var text Option<String> = .None
+        const got = values.ReadFile(path) else fault { return .Err(fault) }
+        text = .Some(values.TextFrom(got, 0))
+        var n = sinty.ParseNote(id, cells.OrEmpty(text))
+        if !store.Lookup(id).IsNone() {
+            n = sinty.ParseNote(sinty.NewNoteId(), cells.OrEmpty(text))
+        }
+        const kept = saveNote(store, n, false) else fault { return .Err(fault) }
+        discard values.RemoveFile(path)
+        discard values.RemoveFile(values.JoinPath([self.Dir(), id + ".deleted"]))
+        self.EmitChanged()
+        return .Ok(.Some(n))
+    }
+
+    fn DeleteForever(self, id String) void {
+        discard values.RemoveFile(values.JoinPath([self.Dir(), id + ".md"]))
+        discard values.RemoveFile(values.JoinPath([self.Dir(), id + ".deleted"]))
+        TrashRemoveTree(AttachmentsDirFor(self.NotesDir(), id))
+        NewHistory(self.NotesDir()).Forget(id)
+        self.EmitChanged()
+    }
+
+    fn Empty(self) void {
+        for i in self.Items().Items() {
+            self.DeleteForever(i.IdValue())
+        }
+    }
+
+    fn PurgeOld(self) i32 {
+        const limit = values.RealMicros() / 1000000 - TrashKeepDays() * 86400
+        var n = 0
+        for i in self.Items().Items() {
+            if i.Deleted() > 0 && i.Deleted() < limit {
+                self.DeleteForever(i.IdValue())
+                n += 1
+            }
+        }
+        return n
+    }
+}
+
+fn NoTrash() Trash { Trash { cell = cells.NullCell<trashData>() } }
+
+fn trashFields() trashData {
+
+    trashData {
+        dir = ""
+        notesDir = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshTrash() Trash {
+
+    Trash { cell = cells.NewCell(trashFields()) }
+}
+
+fn NewTrash(notesDir String) Trash {
+    const made = freshTrash()
+    made.SetNotesDir(strings.Copy(notesDir))
+    made.SetDir(values.JoinPath([strings.Copy(notesDir), ".trash"]))
+    made
+}
+
+fn TrashKeepDays() i64 { 60 }
+
+fn TrashRemoveTree(path String) void {
+    if !values.IsDirectory(path) return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.OpenFolder(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const d = got.Clone()
+        var name Option<String> = .None
+        while true {
+            name = d.ReadName()
+            if !(!name.IsNone()) break
+            const child = values.JoinPath([strings.Copy(path), cells.OrEmpty(name)])
+            if values.IsDirectory(child) && !isLink(child) {
+                TrashRemoveTree(child)
+            } else {
+                discard values.RemoveFile(child)
+            }
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.FileError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    discard values.RemoveFile(path)
+}

@@ -1,0 +1,828 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct ribbonMenuBuilderData {
+    run fn(sinty.ContextMenu) void
+}
+
+struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
+    cell cells.Cell<ribbonMenuBuilderData>
+
+    fn Clone(self) RibbonMenuBuilder { RibbonMenuBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other RibbonMenuBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data ribbonMenuBuilderData) void capture(menu) { runRibbonMenuBuilder(data.run, menu) }) }
+}
+
+fn NoRibbonMenuBuilder() RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NullCell<ribbonMenuBuilderData>() } }
+
+fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewCell<ribbonMenuBuilderData>(ribbonMenuBuilderData { run = run }) } }
+
+fn runRibbonMenuBuilder(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
+
+struct actData {
+    run fn() void
+}
+
+struct Act implements cells.Handle<Act> {
+    cell cells.Cell<actData>
+
+    fn Clone(self) Act { Act { cell = self.cell.Clone() } }
+
+    fn Same(self, other Act) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data actData) void { runAct(data.run) }) }
+}
+
+fn NoAct() Act { Act { cell = cells.NullCell<actData>() } }
+
+fn NewAct($run fn() void) Act { Act { cell = cells.NewCell<actData>(actData { run = run }) } }
+
+fn runAct(call fn() void) void { call() }
+
+struct colorChosenData {
+    run fn(String) void
+}
+
+struct ColorChosen implements cells.Handle<ColorChosen> {
+    cell cells.Cell<colorChosenData>
+
+    fn Clone(self) ColorChosen { ColorChosen { cell = self.cell.Clone() } }
+
+    fn Same(self, other ColorChosen) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, c String) void { self.cell.With(fn(data colorChosenData) void capture(c) { runColorChosen(data.run, c) }) }
+}
+
+fn NoColorChosen() ColorChosen { ColorChosen { cell = cells.NullCell<colorChosenData>() } }
+
+fn NewColorChosen($run fn(String) void) ColorChosen { ColorChosen { cell = cells.NewCell<colorChosenData>(colorChosenData { run = run }) } }
+
+fn runColorChosen(call fn(String) void, c String) void { call(c) }
+
+struct ribbonData {
+    syncing bool
+    styleSelector Option<sinty.RibbonSelector>
+    fontSelector Option<sinty.RibbonSelector>
+    sizeSelector Option<sinty.RibbonSelector>
+    toggles cells.Map<String, sinty.RibbonToggle>
+    toolButtons cells.Map<InkTool, sinty.RibbonToggle>
+    canvasToggle Option<sinty.RibbonToggle>
+    recordAudio Option<sinty.RibbonButton>
+    recordVideo Option<sinty.RibbonButton>
+    page PageView
+    tagSummaryRequestedEvent cells.Signal<bool>
+    versionsRequestedEvent cells.Signal<bool>
+    pageLinkRequestedEvent cells.Signal<bool>
+}
+
+struct Ribbon implements cells.Handle<Ribbon> {
+    native Option<sinty.ContextRibbon>
+    cell cells.Cell<ribbonData>
+
+    fn Clone(self) Ribbon { Ribbon { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other Ribbon) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ContextRibbon { values.Must(self.native) }
+
+    fn Syncing(self) bool { cells.Read(self.cell, fn(data ribbonData) bool { data.syncing }) }
+
+    fn SetSyncing(self, value bool) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.syncing = value }) }
+
+    fn StyleSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data ribbonData) sinty.RibbonSelector { values.Must(data.styleSelector) }) }
+
+    fn SetStyleSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.styleSelector = .Some(value) }) }
+
+    fn FontSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data ribbonData) sinty.RibbonSelector { values.Must(data.fontSelector) }) }
+
+    fn SetFontSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.fontSelector = .Some(value) }) }
+
+    fn SizeSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data ribbonData) sinty.RibbonSelector { values.Must(data.sizeSelector) }) }
+
+    fn SetSizeSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.sizeSelector = .Some(value) }) }
+
+    fn Toggles(self) cells.Map<String, sinty.RibbonToggle> { cells.Read(self.cell, fn(data ribbonData) cells.Map<String, sinty.RibbonToggle> { data.toggles.Clone() }) }
+
+    fn SetToggles(self, value cells.Map<String, sinty.RibbonToggle>) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.toggles = value.Clone() }) }
+
+    fn ToolButtons(self) cells.Map<InkTool, sinty.RibbonToggle> { cells.Read(self.cell, fn(data ribbonData) cells.Map<InkTool, sinty.RibbonToggle> { data.toolButtons.Clone() }) }
+
+    fn SetToolButtons(self, value cells.Map<InkTool, sinty.RibbonToggle>) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.toolButtons = value.Clone() }) }
+
+    fn CanvasToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data ribbonData) sinty.RibbonToggle { values.Must(data.canvasToggle) }) }
+
+    fn SetCanvasToggle(self, value sinty.RibbonToggle) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.canvasToggle = .Some(value) }) }
+
+    fn RecordAudio(self) sinty.RibbonButton { cells.Read(self.cell, fn(data ribbonData) sinty.RibbonButton { values.Must(data.recordAudio) }) }
+
+    fn SetRecordAudio(self, value sinty.RibbonButton) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.recordAudio = .Some(value) }) }
+
+    fn RecordVideo(self) sinty.RibbonButton { cells.Read(self.cell, fn(data ribbonData) sinty.RibbonButton { values.Must(data.recordVideo) }) }
+
+    fn SetRecordVideo(self, value sinty.RibbonButton) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.recordVideo = .Some(value) }) }
+
+    fn Page(self) PageView { cells.Read(self.cell, fn(data ribbonData) PageView { data.page.Clone() }) }
+
+    fn SetPage(self, value PageView) void { self.cell.Edit(fn(&data ribbonData) void capture(value) { data.page = value.Clone() }) }
+
+    fn OnTagSummaryRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.tagSummaryRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitTagSummaryRequested(self) void { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.tagSummaryRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetTagSummaryRequested(self, id u64) void { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.tagSummaryRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnVersionsRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.versionsRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitVersionsRequested(self) void { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.versionsRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetVersionsRequested(self, id u64) void { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.versionsRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPageLinkRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPageLinkRequested(self) void { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPageLinkRequested(self, id u64) void { cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.tagSummaryRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.versionsRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data ribbonData) cells.Signal<bool> { data.pageLinkRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Ed(self) RichEditor {
+        return self.Page().ActiveEditor()
+    }
+
+    fn Act(self, c sinty.RibbonContext, icon String, label String, shortcut Option<String>, cb Act) void {
+        const b = c.AddButton(icon, label, "", "", .None)
+        b.Item.SetShortcut(cells.OrEmpty(shortcut))
+        const cb2 = cb.Clone()
+        discard b.Item.OnActivated(fn() void capture($cb2) {
+            cb2.Call()
+        })
+    }
+
+    fn LabeledButton(self, c sinty.RibbonContext, icon String, label String, tip String, cb Act) sinty.RibbonButton {
+        const b = c.AddButton(icon, label, tip, "", .None)
+        b.Item.SetLabelInCompact(true)
+        const cb2 = cb.Clone()
+        discard b.Item.OnActivated(fn() void capture($cb2) {
+            cb2.Call()
+        })
+        return b
+    }
+
+    fn StyleToggle(self, c sinty.RibbonContext, key String, icon String, label String, shortcut Option<String>) void {
+        const t = c.AddToggle(icon, label, "", "", .None)
+        t.Item.SetShortcut(cells.OrEmpty(shortcut))
+        const owner = self.Clone()
+        const key2 = strings.Copy(key)
+        discard t.OnToggled(fn(active bool) void capture($owner, $key2) {
+            if owner.Syncing() || owner.Ed().IsNull() return
+            owner.Ed().ApplyInline(key2, active)
+        })
+        self.Toggles().Set(strings.Copy(key), t)
+    }
+
+    fn Menu(self, c sinty.RibbonContext, icon String, label String, tip Option<String>, withLabel bool, build RibbonMenuBuilder) sinty.RibbonMenu {
+        const m = c.AddMenu(icon, label, cells.OrEmpty(tip))
+        m.Item.SetLabelInCompact(withLabel)
+        const hook = build.Clone()
+        m.SetBuilder(fn(value1 sinty.ContextMenu) void capture($hook) { hook.Call(value1) })
+        return m
+    }
+
+    fn BuildHome(self, c sinty.RibbonContext) void {
+        self.SetStyleSelector(c.AddSelector(i18n.TrIn("singularity-notes", "Paragraph Style"), 9, ""))
+        self.StyleSelector().AddOption("0", i18n.TrIn("singularity-notes", "Body"))
+        self.StyleSelector().AddOption("1", i18n.TrIn("singularity-notes", "Title"))
+        for i in range(2, 6 + 1, 1) {
+            self.StyleSelector().AddOption(format.I32(i), i18n.Fill1(i18n.TrIn("singularity-notes", "Heading %d"), format.I32(i - 1)))
+        }
+        self.StyleSelector().AddSeparator()
+        self.StyleSelector().AddOption("quote", i18n.TrIn("singularity-notes", "Quote"))
+        self.StyleSelector().AddOption("code", i18n.TrIn("singularity-notes", "Code"))
+        self.StyleSelector().SetText(i18n.TrIn("singularity-notes", "Body"))
+        const owner = self.Clone()
+        discard self.StyleSelector().OnChanged(fn(id String) void capture($owner) {
+            if owner.Ed().IsNull() return
+            if id == "quote" || id == "code" {
+                owner.Ed().SetBlockStyle(id)
+            } else {
+                owner.Ed().SetHeading(numeric.ParseInt(id))
+            }
+            owner.Sync()
+        })
+        self.SetFontSelector(c.AddSelector(i18n.TrIn("singularity-notes", "Font"), 8, ""))
+        self.FontSelector().AddOption("", i18n.TrIn("singularity-notes", "Default Font"))
+        for f in RichEditorFonts().Items() {
+            self.FontSelector().AddOption(f, f)
+        }
+        const owner3 = self.Clone()
+        self.FontSelector().AddExtra(fn(m sinty.ContextMenu) void capture($owner3) {
+            const owner2 = owner3.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Other Font…"), "", fn() void capture($owner2) {
+                owner2.ChooseFont()
+            })
+        })
+        self.FontSelector().SetText(i18n.TrIn("singularity-notes", "Font"))
+        const owner4 = self.Clone()
+        discard self.FontSelector().OnChanged(fn(id String) void capture($owner4) {
+            if owner4.Ed().IsNull() return
+            owner4.Ed().SetFont(.None if id == "" else .Some(strings.Copy(id)))
+            owner4.Sync()
+        })
+        self.SetSizeSelector(c.AddSelector(i18n.TrIn("singularity-notes", "Font Size"), 3, ""))
+        self.SizeSelector().AddOption("0", i18n.TrIn("singularity-notes", "Default Size"))
+        for s in RichEditorSizes().Items() {
+            self.SizeSelector().AddOption(format.I32(s), format.I32(s))
+        }
+        self.SizeSelector().SetText("11")
+        const owner5 = self.Clone()
+        discard self.SizeSelector().OnChanged(fn(id String) void capture($owner5) {
+            if owner5.Ed().IsNull() return
+            owner5.Ed().SetSize(numeric.ParseInt(id))
+            owner5.Sync()
+        })
+        discard c.AddSeparator()
+        self.StyleToggle(c, "bold", "format-text-bold-symbolic", i18n.TrIn("singularity-notes", "Bold"), .Some("Ctrl+B"))
+        self.StyleToggle(c, "italic", "format-text-italic-symbolic", i18n.TrIn("singularity-notes", "Italic"), .Some("Ctrl+I"))
+        self.StyleToggle(c, "underline", "format-text-underline-symbolic", i18n.TrIn("singularity-notes", "Underline"), .Some("Ctrl+U"))
+        self.StyleToggle(c, "strike", "format-text-strikethrough-symbolic", i18n.TrIn("singularity-notes", "Strikethrough"), .Some("Ctrl+-"))
+        self.StyleToggle(c, "mono", "notes-code-symbolic", i18n.TrIn("singularity-notes", "Inline Code"), .None)
+        const owner9 = self.Clone()
+        discard self.Menu(c, "notes-text-color-symbolic", i18n.TrIn("singularity-notes", "Text Color"), .None, false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner9) {
+            const owner6 = owner9.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Automatic"), "", fn() void capture($owner6) {
+                owner6.Ed().SetColor(.None)
+            })
+            for colValue in RibbonTextColors().Items() {
+                const cc = strings.Copy(colValue)
+                const owner7 = owner9.Clone()
+                const cc2 = strings.Copy(cc)
+                m.AddWidget(owner9.SwatchRow(RibbonColorName(colValue), colValue, NewAct(fn() void capture($owner7, $cc2) {
+                    owner7.Ed().SetColor(.Some(strings.Copy(cc2)))
+                })))
+            }
+            const owner8 = owner9.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Other Color…"), "", fn() void capture($owner8) {
+                const owner7 = owner8.Clone()
+                owner8.ChooseColor(NewColorChosen(fn(colValue2 String) void capture($owner7) {
+                    owner7.Ed().SetColor(.Some(strings.Copy(colValue2)))
+                }))
+            })
+        }))
+        const owner12 = self.Clone()
+        discard self.Menu(c, "notes-marker-symbolic", i18n.TrIn("singularity-notes", "Highlight"), .Some(i18n.TrIn("singularity-notes", "Highlight (Ctrl+Shift+H)")), false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner12) {
+            const owner10 = owner12.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "No Highlight"), "", fn() void capture($owner10) {
+                owner10.Ed().SetHighlight(.None)
+            })
+            for colValue in RibbonHighlights().Items() {
+                const cc = strings.Copy(colValue)
+                const owner11 = owner12.Clone()
+                const cc2 = strings.Copy(cc)
+                m.AddWidget(owner12.SwatchRow(RibbonColorName(colValue), "#ffe066" if colValue == "yellow" else strings.Copy(colValue), NewAct(fn() void capture($owner11, $cc2) {
+                    owner11.Ed().SetHighlight(.Some(strings.Copy(cc2)))
+                })))
+            }
+        }))
+        const owner13 = self.Clone()
+        self.Act(c, "edit-clear-all-symbolic", i18n.TrIn("singularity-notes", "Clear Formatting"), .None, NewAct(fn() void capture($owner13) {
+            owner13.Ed().ClearFormatting()
+        }))
+        discard c.AddSeparator()
+        const owner14 = self.Clone()
+        self.Act(c, "view-list-bullet-symbolic", i18n.TrIn("singularity-notes", "Bulleted List"), .Some("Ctrl+."), NewAct(fn() void capture($owner14) {
+            owner14.Ed().ToggleList(BlockKind.Bullet)
+        }))
+        const owner15 = self.Clone()
+        self.Act(c, "notes-list-numbered-symbolic", i18n.TrIn("singularity-notes", "Numbered List"), .Some("Ctrl+/"), NewAct(fn() void capture($owner15) {
+            owner15.Ed().ToggleList(BlockKind.Numbered)
+        }))
+        const owner16 = self.Clone()
+        self.Act(c, "checkbox-checked-symbolic", i18n.TrIn("singularity-notes", "To Do"), .Some("Ctrl+1"), NewAct(fn() void capture($owner16) {
+            owner16.Ed().ToggleList(BlockKind.Check)
+        }))
+        const owner17 = self.Clone()
+        self.Act(c, "notes-outdent-symbolic", i18n.TrIn("singularity-notes", "Decrease Indent"), .Some("Shift+Tab"), NewAct(fn() void capture($owner17) {
+            owner17.Ed().ChangeIndent(-1)
+        }))
+        const owner18 = self.Clone()
+        self.Act(c, "notes-indent-symbolic", i18n.TrIn("singularity-notes", "Increase Indent"), .Some("Tab"), NewAct(fn() void capture($owner18) {
+            owner18.Ed().ChangeIndent(1)
+        }))
+        discard c.AddSeparator()
+        const owner22 = self.Clone()
+        discard self.Menu(c, "notes-tag-symbolic", i18n.TrIn("singularity-notes", "Tag"), .Some(i18n.TrIn("singularity-notes", "Tag the paragraph")), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner22) {
+            const current = owner22.Ed().CurrentTags() if !owner22.Ed().IsNull() else cells.Texts()
+            for t in TagCatalogGetDefault().All().Items() {
+                const id = t.IdValue()
+                var label = t.Label() + ("   Ctrl+" + t.Shortcut() if t.Shortcut() != "" else "")
+                if current.Contains(id) {
+                    label = i18n.Fill1(i18n.TrIn("singularity-notes", "Remove %s"), t.Label())
+                }
+                const owner19 = owner22.Clone()
+                const id2 = strings.Copy(id)
+                m.AddItem(label, t.Icon(), fn() void capture($owner19, $id2) {
+                    owner19.Ed().ToggleTag(id2)
+                })
+            }
+            m.AddSeparator()
+            const owner19 = owner22.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "New Tag…"), "list-add-symbolic", fn() void capture($owner19) {
+                owner19.NewCustomTag()
+            })
+            const owner20 = owner22.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Remove All Tags (Ctrl+0)"), "edit-clear-symbolic", fn() void capture($owner20) {
+                owner20.Ed().ClearTags()
+            })
+            const owner21 = owner22.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Find Tags…"), "system-search-symbolic", fn() void capture($owner21) {
+                owner21.EmitTagSummaryRequested()
+            })
+        }))
+        const owner23 = self.Clone()
+        self.Act(c, "insert-link-symbolic", i18n.TrIn("singularity-notes", "Add Link"), .Some("Ctrl+K"), NewAct(fn() void capture($owner23) {
+            owner23.Ed().RequestLink()
+        }))
+        const link = c.AddButton("notes-link-page-symbolic", i18n.TrIn("singularity-notes", "Link to a Page"), i18n.TrIn("singularity-notes", "Link to a Page, Section or Paragraph ([[)"), "", .None)
+        const owner24 = self.Clone()
+        discard link.Item.OnActivated(fn() void capture($owner24) {
+            owner24.EmitPageLinkRequested()
+        })
+        const owner25 = self.Clone()
+        self.Act(c, "notes-task-symbolic", i18n.TrIn("singularity-notes", "Add to Tasks"), .None, NewAct(fn() void capture($owner25) {
+            owner25.Page().AddTask()
+        }))
+    }
+
+    fn ChooseColor(self, cb ColorChosen) void {
+        const d = sit.NewColorDialog()
+        d.SetWithAlpha(false)
+        const cb2 = cb.Clone()
+        d.ChooseRgbaAsync(windowOf(self.base().Root), .None, fn($outcome Result<sit.Rgba, sit.DialogError>) void capture($cb2) {
+            const color = outcome else { return }
+            cb2.Call(colorHex(color))
+        })
+    }
+
+    fn ChooseFont(self) void {
+        const owner = self.Clone()
+        sit.NewFontDialog().Choose(windowOf(self.base().Root), sit.FontLevel.Family, .None, fn(outcome Result<sit.FontDescription, sit.DialogError>) void capture($owner) {
+            match outcome {
+                Ok(font): { if !owner.Ed().IsNull() { owner.Ed().SetFont(.Some(font.GetFamily())) } }
+                Err(_): {}
+            }
+        })
+    }
+
+    fn NewCustomTag(self) void {
+        const app = runningApplication()
+        const dialog = sinty.NewApplicationConfirmDialog(app, i18n.TrIn("singularity-notes", "New Tag"), "notes-tag", i18n.TrIn("singularity-notes", "Give the tag a name. It is available in every page."), i18n.TrIn("singularity-notes", "Create"), sinty.ConfirmActionStyle.Suggested)
+        setTransientFor(dialog.Dialog.Window, windowOf(self.base().Root))
+        const entry = sit.NewEntry()
+        entry.SetPlaceholderText(i18n.TrIn("singularity-notes", "Tag Name"))
+        dialog.CustomArea().Append(entry)
+        discard entry.OnActivate(fn() void capture(dialog) {
+            sinty.AnswerConfirmDialog(dialog.Dialog.Window, sinty.ConfirmResponse.Primary)
+        })
+        const owner = self.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture(entry, $owner, dialog) {
+            if r.Same(sinty.ConfirmResponse.Primary) && cells.Strip(entry.GetText()) != "" && !owner.Ed().IsNull() {
+                owner.Ed().ToggleTag(TagCatalogGetDefault().AddCustom(cells.Strip(entry.GetText())))
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+    }
+
+    fn SwatchRow(self, label String, color String, cb Act) sit.WidgetRef {
+        const btn = sit.NewButton()
+        btn.AddCssClass("flat")
+        btn.AddCssClass("menu-row")
+        const box = sit.NewBox(sit.Orientation.Horizontal, 10)
+        const sw = sit.NewDrawingArea()
+        sw.SetSizeRequest(16, 16)
+        sw.SetValign(sit.Align.Center)
+        const cc = strings.Copy(color)
+        const cc2 = strings.Copy(cc)
+        sw.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($cc2) {
+            const c = parsedColor(cc2)
+            cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 7.0, 0.0, 2.0 * numeric.Pi())
+            cr.SetSourceRgba(c.Red, c.Green, c.Blue, 1.0)
+            cr.FillPreserve()
+            cr.SetSourceRgba(0.0, 0.0, 0.0, 0.25)
+            cr.SetLineWidth(1.0)
+            cr.Stroke()
+        })
+        box.Append(sw)
+        box.Append(sit.NewLabel(label))
+        btn.SetChild(box)
+        const cb2 = cb.Clone()
+        discard btn.OnClicked(fn() void capture($cb2) {
+            cb2.Call()
+        })
+        return btn.AsWidget()
+    }
+
+    fn BuildInsert(self, c sinty.RibbonContext) void {
+        const owner2 = self.Clone()
+        discard self.Menu(c, "notes-table-symbolic", i18n.TrIn("singularity-notes", "Table"), .Some(i18n.TrIn("singularity-notes", "Insert Table")), true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+            const sizes = values.GridOf<i32>(cells.IntsOf([2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 3, 6, 4]), 2)
+            var i = 0
+            while i < sizes.Rows() {
+                const r = sizes.At(i, 0)
+                const colValue = sizes.At(i, 1)
+                const owner = owner2.Clone()
+                m.AddItem(i18n.Fill2(i18n.TrIn("singularity-notes", "%d × %d"), format.I32(colValue), format.I32(r)), "", fn() void capture($owner, r, colValue) {
+                    owner.Page().InsertTable(r, colValue)
+                })
+                i += 1
+            }
+        }))
+        const owner3 = self.Clone()
+        discard self.LabeledButton(c, "insert-image-symbolic", i18n.TrIn("singularity-notes", "Picture"), i18n.TrIn("singularity-notes", "Insert a picture"), NewAct(fn() void capture($owner3) {
+            owner3.Page().InsertPicture()
+        }))
+        const owner4 = self.Clone()
+        discard self.LabeledButton(c, "mail-attachment-symbolic", i18n.TrIn("singularity-notes", "File"), i18n.TrIn("singularity-notes", "Attach a file"), NewAct(fn() void capture($owner4) {
+            owner4.Page().InsertAttachment()
+        }))
+        const owner5 = self.Clone()
+        discard self.LabeledButton(c, "document-print-symbolic", i18n.TrIn("singularity-notes", "Printout"), i18n.TrIn("singularity-notes", "Insert the pages of a PDF"), NewAct(fn() void capture($owner5) {
+            owner5.Page().InsertPrintoutFile()
+        }))
+        discard c.AddSeparator()
+        const owner6 = self.Clone()
+        discard self.LabeledButton(c, "notes-pen-symbolic", i18n.TrIn("singularity-notes", "Drawing"), i18n.TrIn("singularity-notes", "Insert a drawing space"), NewAct(fn() void capture($owner6) {
+            owner6.Page().InsertDrawing()
+        }))
+        const owner7 = self.Clone()
+        discard self.LabeledButton(c, "notes-equation-symbolic", i18n.TrIn("singularity-notes", "Equation"), i18n.TrIn("singularity-notes", "Write an equation with Formula"), NewAct(fn() void capture($owner7) {
+            owner7.Page().InsertEquation()
+        }))
+        const owner8 = self.Clone()
+        discard self.LabeledButton(c, "applications-science-symbolic", i18n.TrIn("singularity-notes", "Math"), i18n.TrIn("singularity-notes", "Math Assistant: solve and graph"), NewAct(fn() void capture($owner8) {
+            owner8.Page().OpenMathAssistant()
+        }))
+        discard c.AddSeparator()
+        const owner9 = self.Clone()
+        self.SetRecordAudio(self.LabeledButton(c, "audio-input-microphone-symbolic", i18n.TrIn("singularity-notes", "Audio"), i18n.TrIn("singularity-notes", "Record audio linked to your notes"), NewAct(fn() void capture($owner9) {
+            if owner9.Page().Recording() {
+                owner9.Page().StopRecording()
+            } else {
+                owner9.Page().StartRecording(false)
+            }
+        })))
+        const owner10 = self.Clone()
+        self.SetRecordVideo(self.LabeledButton(c, "camera-web-symbolic", i18n.TrIn("singularity-notes", "Video"), i18n.TrIn("singularity-notes", "Record video linked to your notes"), NewAct(fn() void capture($owner10) {
+            if owner10.Page().Recording() {
+                owner10.Page().StopRecording()
+            } else {
+                owner10.Page().StartRecording(true)
+            }
+        })))
+        discard c.AddSeparator()
+        const owner11 = self.Clone()
+        self.Act(c, "notes-rule-symbolic", i18n.TrIn("singularity-notes", "Horizontal Line"), .None, NewAct(fn() void capture($owner11) {
+            owner11.Page().InsertRule()
+        }))
+        const owner14 = self.Clone()
+        discard self.Menu(c, "x-office-calendar-symbolic", i18n.TrIn("singularity-notes", "Date and Time"), .None, false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner14) {
+            const owner12 = owner14.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Date"), "", fn() void capture($owner12) {
+                owner12.Page().InsertDateTime(false)
+            })
+            const owner13 = owner14.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Date and Time"), "", fn() void capture($owner13) {
+                owner13.Page().InsertDateTime(true)
+            })
+        }))
+    }
+
+    fn ToolToggle(self, c sinty.RibbonContext, tool InkTool, icon String, label String) void {
+        const t = c.AddToggle(icon, label, "", "", .None)
+        const owner = self.Clone()
+        discard t.OnToggled(fn(active bool) void capture($owner, tool) {
+            if owner.Syncing() return
+            if active {
+                InkToolsGetDefault().SetTool(tool)
+            } else {
+                if InkToolsGetDefault().Tool() == tool {
+                    InkToolsGetDefault().SetTool(InkTool.None)
+                }
+            }
+        })
+        self.ToolButtons().Set(tool, t)
+    }
+
+    fn BuildDraw(self, c sinty.RibbonContext) void {
+        self.ToolToggle(c, InkTool.None, "insert-text-symbolic", i18n.TrIn("singularity-notes", "Type"))
+        self.ToolToggle(c, InkTool.Pen, "notes-pen-symbolic", i18n.TrIn("singularity-notes", "Pen"))
+        self.ToolToggle(c, InkTool.Highlighter, "notes-marker-symbolic", i18n.TrIn("singularity-notes", "Highlighter"))
+        self.ToolToggle(c, InkTool.Eraser, "notes-eraser-symbolic", i18n.TrIn("singularity-notes", "Eraser"))
+        self.ToolToggle(c, InkTool.Lasso, "notes-lasso-symbolic", i18n.TrIn("singularity-notes", "Lasso Select"))
+        const ruler = c.AddToggle("notes-ruler-symbolic", i18n.TrIn("singularity-notes", "Ruler"), i18n.TrIn("singularity-notes", "Ruler: draw straight lines along its edge; drag it to move, right-click to rotate"), "", .None)
+        const tools = InkToolsGetDefault()
+        const follow = ruler.Button()
+        follow.SetActive(tools.Ruler())
+        discard tools.OnNotify("ruler", fn() void capture(follow) { follow.SetActive(InkToolsGetDefault().Ruler()) })
+        discard follow.OnToggled(fn() void capture(follow) { InkToolsGetDefault().SetRuler(follow.GetActive()) })
+        discard c.AddSeparator()
+        self.ToolToggle(c, InkTool.Line, "notes-line-symbolic", i18n.TrIn("singularity-notes", "Line"))
+        self.ToolToggle(c, InkTool.Arrow, "notes-arrow-symbolic", i18n.TrIn("singularity-notes", "Arrow"))
+        self.ToolToggle(c, InkTool.Rectangle, "notes-rect-symbolic", i18n.TrIn("singularity-notes", "Rectangle"))
+        self.ToolToggle(c, InkTool.Ellipse, "notes-ellipse-symbolic", i18n.TrIn("singularity-notes", "Ellipse"))
+        self.ToolToggle(c, InkTool.Triangle, "notes-triangle-symbolic", i18n.TrIn("singularity-notes", "Triangle"))
+        discard c.AddSeparator()
+        for colValue in InkPaletteColors().Items() {
+            if colValue == "#ffffff" continue
+            const cc = strings.Copy(colValue)
+            const sw = sit.NewButton()
+            sw.AddCssClass("flat")
+            sw.AddCssClass("notes-ink-swatch")
+            sw.SetFocusOnClick(false)
+            sw.SetTooltipText(InkPaletteNameOf(colValue))
+            const da = sit.NewDrawingArea()
+            da.SetSizeRequest(16, 16)
+            const cc2 = strings.Copy(cc)
+            da.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($cc2) {
+                const rgba = parsedColor(cc2)
+                cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 7.0, 0.0, 2.0 * numeric.Pi())
+                cr.SetSourceRgba(rgba.Red, rgba.Green, rgba.Blue, 1.0)
+                cr.Fill()
+                if strings.Equal(InkToolsGetDefault().Color(), cc2) || strings.Equal(InkToolsGetDefault().HighlighterColor(), cc2) {
+                    cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 7.5, 0.0, 2.0 * numeric.Pi())
+                    cr.SetSourceRgba(0.5, 0.5, 0.5, 1.0)
+                    cr.SetLineWidth(1.5)
+                    cr.Stroke()
+                }
+            })
+            discard InkToolsGetDefault().OnNotice(fn(property String) void capture(da) { da.QueueDraw() })
+            sw.SetChild(da)
+            const cc3 = strings.Copy(cc)
+            discard sw.OnClicked(fn() void capture($cc3) {
+                const tools = InkToolsGetDefault()
+                if tools.Tool() == InkTool.Highlighter {
+                    tools.SetHighlighterColor(strings.Copy(cc3))
+                } else {
+                    tools.SetColor(strings.Copy(cc3))
+                    if !tools.Drawing() {
+                        tools.SetTool(InkTool.Pen)
+                    }
+                }
+            })
+            discard c.AddWidget(sw, InkPaletteNameOf(colValue), "")
+        }
+        discard self.Menu(c, "notes-width-symbolic", i18n.TrIn("singularity-notes", "Thickness"), .None, false, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void {
+            const widths = cells.RealsOf([1.5, 3.0, 5.0, 8.0, 12.0])
+            const names = cells.TextsOf([i18n.TrIn("singularity-notes", "Extra Fine"), i18n.TrIn("singularity-notes", "Fine"), i18n.TrIn("singularity-notes", "Medium"), i18n.TrIn("singularity-notes", "Thick"), i18n.TrIn("singularity-notes", "Extra Thick")])
+            for i in range(0, widths.Size(), 1) {
+                const w = widths.At(i)
+                m.AddItem(names.At(i), "", fn() void capture(w) {
+                    const tools = InkToolsGetDefault()
+                    if tools.Tool() == InkTool.Highlighter {
+                        tools.SetHighlighterWidth(w * 4.0)
+                    } else {
+                        tools.SetWidth(w)
+                    }
+                })
+            }
+        }))
+        discard c.AddSeparator()
+        const owner = self.Clone()
+        discard self.LabeledButton(c, "notes-pen-symbolic", i18n.TrIn("singularity-notes", "Drawing Space"), i18n.TrIn("singularity-notes", "Insert a drawing space in the page"), NewAct(fn() void capture($owner) {
+            owner.Page().InsertDrawing()
+        }))
+    }
+
+    fn BuildView(self, c sinty.RibbonContext) void {
+        self.SetCanvasToggle(c.AddToggle("notes-canvas-symbolic", i18n.TrIn("singularity-notes", "Free-Form Page"), i18n.TrIn("singularity-notes", "Place note containers anywhere on the page instead of one flowing column"), "", .None))
+        self.CanvasToggle().Item.SetLabelInCompact(true)
+        const owner = self.Clone()
+        discard self.CanvasToggle().OnToggled(fn(active bool) void capture($owner) {
+            if owner.Syncing() return
+            owner.Page().SetLayout(active)
+        })
+        const owner2 = self.Clone()
+        discard self.LabeledButton(c, "list-add-symbolic", i18n.TrIn("singularity-notes", "Container"), i18n.TrIn("singularity-notes", "Add a note container to the free-form page"), NewAct(fn() void capture($owner2) {
+            owner2.Page().AddCanvasContainer()
+        }))
+        discard c.AddSeparator()
+        const owner5 = self.Clone()
+        discard self.Menu(c, "color-select-symbolic", i18n.TrIn("singularity-notes", "Page Color"), .None, true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner5) {
+            const owner3 = owner5.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "None"), "", fn() void capture($owner3) {
+                owner3.Page().ApplyBackground("")
+            })
+            const ids = cells.TextsOf(["yellow", "green", "blue", "pink", "purple", "orange", "grey"])
+            const names = cells.TextsOf([i18n.TrIn("singularity-notes", "Yellow"), i18n.TrIn("singularity-notes", "Green"), i18n.TrIn("singularity-notes", "Blue"), i18n.TrIn("singularity-notes", "Pink"), i18n.TrIn("singularity-notes", "Purple"), i18n.TrIn("singularity-notes", "Orange"), i18n.TrIn("singularity-notes", "Grey")])
+            for i in range(0, ids.Size(), 1) {
+                const id = ids.At(i)
+                const colValue = PageBackgroundColorOf(id)
+                const owner4 = owner5.Clone()
+                const id2 = strings.Copy(id)
+                m.AddWidget(owner5.SwatchRow(names.At(i), colorText(values.Must(colValue)), NewAct(fn() void capture($owner4, $id2) {
+                    owner4.Page().ApplyBackground(id2)
+                })))
+            }
+        }))
+        const owner9 = self.Clone()
+        discard self.Menu(c, "notes-rule-lines-symbolic", i18n.TrIn("singularity-notes", "Rule Lines"), .None, true, NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner9) {
+            const owner6 = owner9.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "None"), "", fn() void capture($owner6) {
+                owner6.Page().ApplyRule("")
+            })
+            const owner7 = owner9.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Ruled Lines"), "", fn() void capture($owner7) {
+                owner7.Page().ApplyRule("lines")
+            })
+            const owner8 = owner9.Clone()
+            m.AddItem(i18n.TrIn("singularity-notes", "Grid"), "", fn() void capture($owner8) {
+                owner8.Page().ApplyRule("grid")
+            })
+        }))
+        discard c.AddSeparator()
+        const owner10 = self.Clone()
+        discard self.LabeledButton(c, "system-search-symbolic", i18n.TrIn("singularity-notes", "Find"), i18n.TrIn("singularity-notes", "Find in Page (Ctrl+F)"), NewAct(fn() void capture($owner10) {
+            owner10.Page().OpenFind(false)
+        }))
+        const owner11 = self.Clone()
+        discard self.LabeledButton(c, "document-open-recent-symbolic", i18n.TrIn("singularity-notes", "Versions"), i18n.TrIn("singularity-notes", "Page Versions"), NewAct(fn() void capture($owner11) {
+            owner11.EmitVersionsRequested()
+        }))
+        const owner12 = self.Clone()
+        discard self.LabeledButton(c, "audio-input-microphone-symbolic", i18n.TrIn("singularity-notes", "Transcribe"), i18n.TrIn("singularity-notes", "Turn the recordings of this page into text"), NewAct(fn() void capture($owner12) {
+            owner12.Page().TranscribeAll()
+        }))
+        const owner13 = self.Clone()
+        discard self.LabeledButton(c, "media-playback-start-symbolic", i18n.TrIn("singularity-notes", "Play Here"), i18n.TrIn("singularity-notes", "Play the recording from the moment this line was written"), NewAct(fn() void capture($owner13) {
+            owner13.Page().PlayFromCurrentLine()
+        }))
+        discard c.AddSeparator()
+        const owner14 = self.Clone()
+        discard self.LabeledButton(c, "notes-reader-symbolic", i18n.TrIn("singularity-notes", "Immersive Reader"), i18n.TrIn("singularity-notes", "Read the page in a large, calm view and have it read aloud"), NewAct(fn() void capture($owner14) {
+            owner14.Page().OpenReader()
+        }))
+        const owner15 = self.Clone()
+        discard self.LabeledButton(c, "notes-translate-symbolic", i18n.TrIn("singularity-notes", "Translate"), i18n.TrIn("singularity-notes", "Translate the selection or the page"), NewAct(fn() void capture($owner15) {
+            owner15.Page().Translate()
+        }))
+    }
+
+    fn Sync(self) void {
+        const e = self.Ed()
+        self.SetSyncing(true)
+        if !e.IsNull() {
+            const table = self.Toggles()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                entry.SetActive(e.HasTyping(key))
+            }
+            const st = e.CurrentBlockStyle()
+            if st == "body" {
+                self.StyleSelector().SetText(i18n.TrIn("singularity-notes", "Body"))
+            } else {
+                if st == "quote" {
+                    self.StyleSelector().SetText(i18n.TrIn("singularity-notes", "Quote"))
+                } else {
+                    if st == "code" {
+                        self.StyleSelector().SetText(i18n.TrIn("singularity-notes", "Code"))
+                    } else {
+                        if st == "h1" {
+                            self.StyleSelector().SetText(i18n.TrIn("singularity-notes", "Title"))
+                        } else {
+                            self.StyleSelector().SetText(i18n.Fill1(i18n.TrIn("singularity-notes", "Heading %d"), format.I32(numeric.ParseInt(cells.Substring(st, 1, -1)) - 1)))
+                        }
+                    }
+                }
+            }
+            const f = e.TypingValue("font")
+            self.FontSelector().SetText(strings.Copy(f) if f != "" else i18n.TrIn("singularity-notes", "Font"))
+            const sz = e.TypingValue("size")
+            self.SizeSelector().SetText(strings.Copy(sz) if sz != "" else "11")
+        }
+        self.CanvasToggle().SetActive(self.Page().IsCanvas())
+        self.RecordAudio().Item.SetLabel(i18n.TrIn("singularity-notes", "Stop") if self.Page().Recording() else i18n.TrIn("singularity-notes", "Audio"))
+        self.RecordVideo().Item.SetLabel(i18n.TrIn("singularity-notes", "Stop") if self.Page().Recording() else i18n.TrIn("singularity-notes", "Video"))
+        self.SetSyncing(false)
+        self.SyncTools()
+    }
+
+    fn SyncTools(self) void {
+        self.SetSyncing(true)
+        const t = InkToolsGetDefault().Tool()
+        const table = self.ToolButtons()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            entry.SetActive(key == t)
+        }
+        self.SetSyncing(false)
+    }
+}
+
+fn NoRibbon() Ribbon { Ribbon { native = .None cell = cells.NullCell<ribbonData>() } }
+
+fn ribbonFields() ribbonData {
+
+    ribbonData {
+        syncing = false
+        styleSelector = .None
+        fontSelector = .None
+        sizeSelector = .None
+        toggles = cells.TextMap<sinty.RibbonToggle>(fn(value sinty.RibbonToggle) sinty.RibbonToggle { value })
+        toolButtons = cells.NewMap<InkTool, sinty.RibbonToggle>(fn(value InkTool) InkTool { value }, fn(left InkTool, right InkTool) bool { left == right }, fn(value InkTool) u64 { values.UlongOfI32(value.Value()) }, fn(value sinty.RibbonToggle) sinty.RibbonToggle { value })
+        canvasToggle = .None
+        recordAudio = .None
+        recordVideo = .None
+        page = NoPageView()
+        tagSummaryRequestedEvent = cells.NewSignal<bool>()
+        versionsRequestedEvent = cells.NewSignal<bool>()
+        pageLinkRequestedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshRibbon() Ribbon {
+    const base = sinty.NewContextRibbon("")
+    Ribbon { native = .Some(base) cell = cells.NewCell(ribbonFields()) }
+}
+
+fn NewRibbon(page PageView) Ribbon {
+    const made = freshRibbon()
+    made.SetPage(page.Clone())
+    made.base().Root.SetOrientation(sit.Orientation.Vertical)
+    made.base().Root.SetSpacing(0)
+    made.base().Root.AddCssClass("notes-format-bar")
+    made.BuildHome(made.base().AddContext("home", i18n.TrIn("singularity-notes", "Home"), "format-text-bold-symbolic"))
+    made.BuildInsert(made.base().AddContext("insert", i18n.TrIn("singularity-notes", "Insert"), "list-add-symbolic"))
+    made.BuildDraw(made.base().AddContext("draw", i18n.TrIn("singularity-notes", "Draw"), "notes-pen-symbolic"))
+    made.BuildView(made.base().AddContext("view", i18n.TrIn("singularity-notes", "View"), "view-reveal-symbolic"))
+    const owner = made.Clone()
+    discard page.OnActiveChanged(fn() void capture($owner) { discard owner.Sync() })
+    discard made.base().OnContextChanged(fn(id String) void {
+        if id != "draw" && InkToolsGetDefault().Drawing() {
+            InkToolsGetDefault().SetTool(InkTool.None)
+        }
+    })
+    const owner2 = made.Clone()
+    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner2) { discard owner2.SyncTools() })
+    made.Sync()
+    made
+}
+
+@threadlocal
+var ribbonTextColorsKept cells.List<String> = cells.TextsOf(["#000000", "#5e5c64", "#e01b24", "#ff7800", "#e5a50a", "#2ec27e", "#1c71d8", "#9141ac", "#986a44"])
+
+fn RibbonTextColors() cells.List<String> { ribbonTextColorsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var ribbonHighlightsKept cells.List<String> = cells.TextsOf(["yellow", "#8ff0a4", "#99c1f1", "#f66151", "#ffbe6f", "#dc8add", "#deddda"])
+
+fn RibbonHighlights() cells.List<String> { ribbonHighlightsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn RibbonColorName(c String) String {
+    if c == "#000000" return i18n.TrIn("singularity-notes", "Black")
+    if c == "#5e5c64" return i18n.TrIn("singularity-notes", "Grey")
+    if c == "#e01b24" return i18n.TrIn("singularity-notes", "Red")
+    if c == "#ff7800" return i18n.TrIn("singularity-notes", "Orange")
+    if c == "#e5a50a" return i18n.TrIn("singularity-notes", "Gold")
+    if c == "#2ec27e" return i18n.TrIn("singularity-notes", "Green")
+    if c == "#1c71d8" return i18n.TrIn("singularity-notes", "Blue")
+    if c == "#9141ac" return i18n.TrIn("singularity-notes", "Purple")
+    if c == "#986a44" return i18n.TrIn("singularity-notes", "Brown")
+    if c == "yellow" return i18n.TrIn("singularity-notes", "Yellow")
+    if c == "#8ff0a4" return i18n.TrIn("singularity-notes", "Green")
+    if c == "#99c1f1" return i18n.TrIn("singularity-notes", "Blue")
+    if c == "#f66151" return i18n.TrIn("singularity-notes", "Red")
+    if c == "#ffbe6f" return i18n.TrIn("singularity-notes", "Orange")
+    if c == "#dc8add" return i18n.TrIn("singularity-notes", "Purple")
+    if c == "#deddda" return i18n.TrIn("singularity-notes", "Grey")
+    return strings.Copy(c)
+}

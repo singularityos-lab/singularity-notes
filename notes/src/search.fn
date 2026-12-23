@@ -1,0 +1,105 @@
+package notes
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.text as strings
+import texts
+
+/// Answers the search of the desktop: finds pages by their title, text, section and pictures.
+fn NotesSearchAnswer(app NotesApp, call sinty.SearchCall) void {
+    if call.Method == "GetInitialResultSet" || call.Method == "GetSubsearchResultSet" {
+        sinty.ReplySearchResults(call, values.PlainTexts(findPages(app, call.Terms)))
+        return
+    }
+    if call.Method == "GetResultMetas" {
+        describePages(app, call)
+        return
+    }
+    if call.Method == "ActivateAction" {
+        copyPage(app, call)
+        return
+    }
+    sinty.ReplySearchDone(call)
+    if call.Method == "ActivateResult" { app.ActivateAction("show-note", appcore.VariantString(call.Id)) }
+}
+
+fn findPages(app NotesApp, terms texts.List) cells.List<String> {
+    const ids = cells.Texts()
+    const query = cells.Strip(texts.Join(terms, " "))
+    if cells.CharCount(query) < 2 || !app.HasStore() return ids
+    const titleHits = cells.Texts()
+    const bodyHits = cells.Texts()
+    const q = platform.CaseFold(query)
+    const words = cells.Split(q, " ", 0)
+    for n in allNotes(app.Store()).Items() {
+        if SectionLocksIsLockedBody(n.Body()) continue
+        const title = platform.CaseFold(PageDocTitleOf(n.Body()))
+        const hay = platform.CaseFold(PageDocParse(n.Body()).PlainText() + "\n" + n.Folder() + "\n" + OcrIndexMediaText(app.Store().Dir(), n.Body()))
+        var ok = true
+        for term in words.Items() {
+            if term != "" && !strings.Contains(hay, term) { ok = false }
+        }
+        if !ok continue
+        if strings.Contains(title, q) {
+            titleHits.Add(n.Id())
+        } else {
+            bodyHits.Add(n.Id())
+        }
+    }
+    addSome(ids, titleHits)
+    addSome(ids, bodyHits)
+    ids
+}
+
+fn addSome(ids cells.List<String>, found cells.List<String>) void {
+    for id in found.Items() {
+        if ids.Size() >= NotesSearchMaxResults() return
+        ids.Add(strings.Copy(id))
+    }
+}
+
+fn describePages(app NotesApp, call sinty.SearchCall) void {
+    var metas = sinty.NewSearchMetas()
+    var rank = 0
+    for at in range(0, call.Ids.Len(), 1) {
+        const id = call.Ids.At(at)
+        const n = app.Store().Lookup(id) else { continue }
+        const title = PageDocTitleOf(n.Body())
+        const whenValue = NotesFormatWhen(n.Modified())
+        const snippet = PageDocSnippetOf(n.Body())
+        const parts = cells.Texts()
+        if whenValue != "" { parts.Add(whenValue) }
+        if n.Folder() != "" { parts.Add(n.Folder()) }
+        if snippet != "" { parts.Add(snippet) }
+        const meta = sinty.SearchMeta {
+            Id = strings.Copy(id)
+            Name = title if title != "" else i18n.TrIn("singularity-notes", "Untitled Page")
+            Description = cells.Join(", ", parts)
+            Icon = "dev.sinty.notes"
+            Score = f64.From(100 - rank)
+        }
+        var actions = sinty.NewSearchActions()
+        actions.Add("copy", i18n.TrIn("singularity-notes", "Copy"), "edit-copy-symbolic")
+        metas.AddWithActions(meta, &actions)
+        rank += 1
+    }
+    sinty.ReplySearchMetas(call, &metas)
+}
+
+fn copyPage(app NotesApp, call sinty.SearchCall) void {
+    const n = app.Store().Lookup(call.Id) else {
+        sinty.ReplySearchDone(call)
+        return
+    }
+    if call.Action != "copy" || SectionLocksIsLockedBody(n.Body()) {
+        sinty.ReplySearchDone(call)
+        return
+    }
+    sinty.ReplySearchCopy(call, cells.Strip(PageDocParse(n.Body()).PlainText()), false, 0)
+}
+
+fn NotesSearchMaxResults() i32 { 12 }
