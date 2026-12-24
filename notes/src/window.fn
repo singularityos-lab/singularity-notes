@@ -2283,7 +2283,9 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             pic.SetVisible(false)
             return pic
         }
-        pic.SetPaintable(qr.ToSurface(code, 6).Texture())
+        const drawn = qr.ToSurface(code, 6).Texture()
+        pic.SetPaintable(drawn)
+        sit.ReleasePaintable(drawn)
         return pic
     }
 

@@ -689,6 +689,7 @@ struct ImageObject implements cells.Handle<ImageObject> {
                 self.Picture().SetPaintable(texture)
                 self.SetNaturalW(texture.GetWidth())
                 self.SetNaturalH(texture.GetHeight())
+                sit.ReleasePaintable(texture)
                 break
             }
             match failure {

@@ -2096,6 +2096,7 @@ struct RichEditor implements cells.Handle<RichEditor> {
                     return
                 }
                 owner.InsertTexture(texture)
+                sit.ReleasePaintable(texture)
             })
             return true
         }

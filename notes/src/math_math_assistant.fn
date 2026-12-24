@@ -125,7 +125,9 @@ fn MathAssistantOpen(editor RichEditor, initial String) void {
             insertSteps.SetSensitive(true)
             if !current2.Get().Function().IsNull() && current2.Get().Function().UsesX() {
                 plot2.Set(MathSolverPlot(current2.Get().Function(), current2.Get().Roots(), 960, 600))
-                graph.SetPaintable(MathAssistantTextureOf(plot2.Get()))
+                const drawn = MathAssistantTextureOf(plot2.Get())
+                graph.SetPaintable(drawn)
+                sit.ReleasePaintable(drawn)
                 graph.SetVisible(true)
                 insertGraph.SetSensitive(true)
             } else {
