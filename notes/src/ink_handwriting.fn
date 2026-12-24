@@ -1962,7 +1962,7 @@ struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
     fn order(self, strokes cells.List<Stroke>) recognizerOrder {
         var places = numeric.NewNumbers()
         for s in strokes.Items() {
-            places.Push(f64.From(s.Points().Size()))
+            places.Push2(f64.From(s.Points().Size()), 1.0 if s.Tool() == "highlighter" else 0.0)
             for p in s.Points().Items() { places.Push2(p.X(), p.Y()) }
         }
         recognizerOrder {
@@ -2215,9 +2215,10 @@ fn readOrder(order recognizerOrder) String {
     while at < order.strokes.Len() {
         const count = values.IntOfF64(order.strokes.At(at))
         const stroke = NewStroke()
-        for k in range(0, count, 1) { stroke.Points().Add(NewInkPoint(order.strokes.At(at + 1 + 2 * k), order.strokes.At(at + 2 + 2 * k))) }
+        if order.strokes.At(at + 1) != 0.0 { stroke.SetTool("highlighter") }
+        for k in range(0, count, 1) { stroke.Points().Add(NewInkPoint(order.strokes.At(at + 2 + 2 * k), order.strokes.At(at + 3 + 2 * k))) }
         strokes.Add($stroke)
-        at += 1 + 2 * count
+        at += 2 + 2 * count
     }
     var recognizer = apartRecognizer.With(fn(value HandwritingRecognizer) HandwritingRecognizer { value.Clone() })
     if recognizer.IsNull() {

@@ -115,23 +115,7 @@ struct RecordingInfo implements cells.Handle<RecordingInfo> {
         o.SetArrayMember("marks", arr)
         var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(o)
-        var failure Option<values.Fault> = .None
-        while true {
-            const done = values.WriteFile(RecordingInfoSidecar(self.Path()), values.OctetsOfText(jsondoc.ToString(node, true))) else fault {
-                failure = .Some(fault)
-                break
-            }
-            discard done
-            break
-        }
-        match failure {
-            Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                } else {
-                }
-            }
-            None: {}
-        }
+        discard values.WriteFile(RecordingInfoSidecar(self.Path()), values.OctetsOfText(jsondoc.ToString(node, true)))
     }
 
     fn Mark(self, t f64, text String) void {
@@ -151,7 +135,7 @@ struct RecordingInfo implements cells.Handle<RecordingInfo> {
         for m2 in self.Marks().Items() {
             if cells.Length(s) > 3 && (strings.StartsWith(m2.Text(), s) || strings.StartsWith(s, m2.Text())) return m2.Time()
         }
-        return 0.0
+        return values.Gap()
     }
 
     fn TextsUntil(self, t f64, window f64) cells.List<String> {
@@ -195,11 +179,10 @@ fn RecordingInfoLoad(mediaPath String) RecordingInfo {
     const info = NewRecordingInfo()
     info.SetPath(strings.Copy(mediaPath))
     if !values.FileExists(RecordingInfoSidecar(mediaPath)) return info
-    var failure Option<values.Fault> = .None
     while true {
         const parser = jsondoc.NewParser()
         const got = parser.LoadFromFile(RecordingInfoSidecar(mediaPath)) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const o = parser.GetRoot().GetObject()

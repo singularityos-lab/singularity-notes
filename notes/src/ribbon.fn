@@ -553,7 +553,7 @@ struct Ribbon implements cells.Handle<Ribbon> {
         const tools = InkToolsGetDefault()
         const follow = ruler.Button()
         follow.SetActive(tools.Ruler())
-        discard tools.OnNotify("ruler", fn() void capture(follow) { follow.SetActive(InkToolsGetDefault().Ruler()) })
+        tools.Follow(follow, "ruler", fn() void capture(follow) { follow.SetActive(InkToolsGetDefault().Ruler()) })
         discard follow.OnToggled(fn() void capture(follow) { InkToolsGetDefault().SetRuler(follow.GetActive()) })
         discard c.AddSeparator()
         self.ToolToggle(c, InkTool.Line, "notes-line-symbolic", i18n.TrIn("singularity-notes", "Line"))
@@ -585,7 +585,7 @@ struct Ribbon implements cells.Handle<Ribbon> {
                     cr.Stroke()
                 }
             })
-            discard InkToolsGetDefault().OnNotice(fn(property String) void capture(da) { da.QueueDraw() })
+            InkToolsGetDefault().Follow(da, "", fn() void capture(da) { da.QueueDraw() })
             sw.SetChild(da)
             const cc3 = strings.Copy(cc)
             discard sw.OnClicked(fn() void capture($cc3) {
@@ -792,7 +792,7 @@ fn NewRibbon(page PageView) Ribbon {
         }
     })
     const owner2 = made.Clone()
-    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner2) { discard owner2.SyncTools() })
+    InkToolsGetDefault().Follow(made.base().Root, "tool", fn() void capture($owner2) { discard owner2.SyncTools() })
     made.Sync()
     made
 }

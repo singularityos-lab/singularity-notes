@@ -29,6 +29,9 @@ struct NoteRow implements cells.Handle<NoteRow> {
 
     fn base(self) sit.ListBoxRow { values.Must(self.native) }
 
+    /// The list box row the note shows in.
+    fn Row(self) sit.ListBoxRow { self.base() }
+
     fn Expander(self) Option<sit.Button> { cells.Read(self.cell, fn(data noteRowData) Option<sit.Button> { data.expander }) }
 
     fn SetExpander(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data noteRowData) void capture(value) { data.expander = value }) }

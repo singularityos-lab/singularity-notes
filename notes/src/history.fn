@@ -39,26 +39,11 @@ struct PageVersion implements cells.Handle<PageVersion> {
     fn SetAuthor(self, value String) void { self.cell.Edit(fn(&data pageVersionData) void capture(value) { data.author = strings.Copy(value) }) }
 
     fn Text(self) String {
-        var t Option<String> = .None
-        var failure Option<values.Fault> = .None
-        while true {
-            const got = values.ReadFile(self.Path()) else fault {
-                failure = .Some(fault)
-                break
-            }
-            t = .Some(values.TextFrom(got, 0))
-            if true return cells.OrEmpty(t)
-            break
+        const got = values.ReadFile(self.Path()) else fault {
+            discard fault
+            return ""
         }
-        match failure {
-            Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                } else {
-                }
-            }
-            None: {}
-        }
-        return ""
+        values.TextFrom(got, 0)
     }
 }
 
@@ -111,10 +96,9 @@ struct History implements cells.Handle<History> {
 
     fn List(self, id String) cells.List<PageVersion> {
         const result = cells.Handles<PageVersion>()
-        var failure Option<values.Fault> = .None
         while true {
             const got = values.OpenFolder(self.NoteDir(id)) else fault {
-                failure = .Some(fault)
+                discard fault
                 break
             }
             const d = got.Clone()
@@ -134,14 +118,6 @@ struct History implements cells.Handle<History> {
             }
             break
         }
-        match failure {
-            Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                } else {
-                }
-            }
-            None: {}
-        }
         result.Sort(fn(a PageVersion, b PageVersion) i32 {
             -1 if a.Time() > b.Time() else (1 if a.Time() < b.Time() else 0)
         })
@@ -155,23 +131,7 @@ struct History implements cells.Handle<History> {
         if existing.Size() > 0 {
             if existing.At(0).Text() == text return false
             if !force && now - existing.At(0).Time() < HistoryMinGap() {
-                var failure Option<values.Fault> = .None
-                while true {
-                    const done = values.WriteFile(existing.At(0).Path(), values.OctetsOfText(text)) else fault {
-                        failure = .Some(fault)
-                        break
-                    }
-                    discard done
-                    break
-                }
-                match failure {
-                    Some(raised): {
-                        if raised.Matches("GLib.FileError") {
-                        } else {
-                        }
-                    }
-                    None: {}
-                }
+                discard values.WriteFile(existing.At(0).Path(), values.OctetsOfText(text))
                 return true
             }
         }
@@ -179,7 +139,7 @@ struct History implements cells.Handle<History> {
         while true {
             discard values.MakePrivateDirectories(self.NoteDir(id))
             const name = format.I64(now) + "-" + values.Replaced(platform.UriEscape(HistoryAuthorName(), "", false), "-", "%2D") + ".md"
-            const got = values.WriteFile(values.JoinPath([self.NoteDir(id), strings.Copy(name)]), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault {
+            const got = values.WritePrivateFile(values.JoinPath([self.NoteDir(id), strings.Copy(name)]), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -339,7 +299,7 @@ struct Trash implements cells.Handle<Trash> {
     fn Put(self, note sinty.Note) Result<bool, values.Fault> {
         discard values.MakePrivateDirectories(self.Dir())
         const text = note.Serialize()
-        const got = values.WriteFile(values.JoinPath([self.Dir(), note.Id() + ".md"]), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
+        const got = values.WritePrivateFile(values.JoinPath([self.Dir(), note.Id() + ".md"]), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
         const done = values.WriteFile(values.JoinPath([self.Dir(), note.Id() + ".deleted"]), values.OctetsOfText(format.I64(values.RealMicros() / 1000000))) else fault { return .Err(fault) }
         discard done
         self.EmitChanged()
@@ -394,14 +354,6 @@ struct Trash implements cells.Handle<Trash> {
             }
             if !failure.IsNone() break
             break
-        }
-        match failure {
-            Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                } else {
-                }
-            }
-            None: {}
         }
         list.Sort(fn(a TrashItem, b TrashItem) i32 {
             -1 if a.Deleted() > b.Deleted() else (1 if a.Deleted() < b.Deleted() else 0)
@@ -479,10 +431,9 @@ fn TrashKeepDays() i64 { 60 }
 
 fn TrashRemoveTree(path String) void {
     if !values.IsDirectory(path) return
-    var failure Option<values.Fault> = .None
     while true {
         const got = values.OpenFolder(path) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const d = got.Clone()
@@ -498,14 +449,6 @@ fn TrashRemoveTree(path String) void {
             }
         }
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.FileError") {
-            } else {
-            }
-        }
-        None: {}
     }
     discard values.RemoveFile(path)
 }

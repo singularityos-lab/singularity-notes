@@ -794,10 +794,9 @@ fn RichTextEnsureRegex() void {
 }
 
 fn RichTextAttr(attrs String, name String) String {
-    var failure Option<values.Fault> = .None
     while true {
         const got = platform.NewRegex(name + "=\"([^\"]*)\"", 0) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const re = got.Clone()
@@ -806,14 +805,6 @@ fn RichTextAttr(attrs String, name String) String {
         info = found.Clone()
         if found.Matches() return cells.OrEmpty(info.Fetch(1))
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.RegexError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return ""
 }

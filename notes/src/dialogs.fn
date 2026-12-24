@@ -102,6 +102,7 @@ struct TagSummary implements cells.Handle<TagSummary> {
             child = self.List().GetFirstChild()
             if !(!child.IsNone()) break
             self.List().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         const groups = cells.TextMap<cells.List<TagHit>>(fn(value cells.List<TagHit>) cells.List<TagHit> { value.Clone() }).Ordered(cells.CompareTexts)
         const titles = cells.TextTable()
@@ -344,6 +345,7 @@ struct LinkPicker implements cells.Handle<LinkPicker> {
             child = self.List().GetFirstChild()
             if !(!child.IsNone()) break
             self.List().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         const q = platform.CaseFold(cells.Strip(self.Entry().GetText()))
         var n = 0
@@ -484,6 +486,7 @@ struct TemplatePicker implements cells.Handle<TemplatePicker> {
             child = self.Grid().GetFirstChild()
             if !(!child.IsNone()) break
             self.Grid().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         for t in self.Templates().All().Items() {
             const b = sit.NewButton()

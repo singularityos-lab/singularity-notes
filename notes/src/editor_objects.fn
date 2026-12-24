@@ -223,6 +223,7 @@ fn MenusPopup(parent sit.WidgetRef, x f64, y f64, build Build) void {
         discard sit.AddIdle(200, fn() bool capture(menu) {
             if !menu.Popover.GetParent().IsNone() {
                 menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
             }
             return false
         })

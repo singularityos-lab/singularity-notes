@@ -1742,11 +1742,10 @@ struct OnePackageReader implements cells.Handle<OnePackageReader> {
         for key in table.Keys().Items() {
             const entry = table.At(key)
             if key == headerCell continue
-            var failure Option<values.Fault> = .None
             var failureContinue = false
             while true {
                 const got2 = self.ReadCell(entry) else fault {
-                    failure = .Some(fault)
+                    discard fault
                     break
                 }
                 const space = got2.Clone()
@@ -1942,10 +1941,9 @@ struct OnePackageReader implements cells.Handle<OnePackageReader> {
             const done = self.base.R().Need(p, size) else fault { return .Err(fault) }
             discard done
             const target = values.ValueOr<OneObject>(fresh.Get(key), NoOneObject())
-            var failure Option<values.Fault> = .None
             while true {
                 const got4 = self.base.ObjectAt(target.Jcid(), p, values.AddU64(p, size), cells.NullMap<u32, String>(), oids, cellsValue) else fault {
-                    failure = .Some(fault)
+                    discard fault
                     break
                 }
                 const parsed = got4.Clone()

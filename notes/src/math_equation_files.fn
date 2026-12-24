@@ -60,41 +60,23 @@ fn EquationFilesStem(png String) String {
 
 fn EquationFilesLoad(png String, alt String) mathobjects.Equation {
     var text Option<String> = .None
-    var failure Option<values.Fault> = .None
     while true {
         const got = values.ReadFile(EquationFilesStem(png) + ".mml") else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         text = .Some(values.TextFrom(got, 0))
-        if true && cells.Strip(cells.OrEmpty(text)) != "" return mathobjects.NewEquationFromMathml(cells.OrEmpty(text))
+        if cells.Strip(cells.OrEmpty(text)) != "" return mathobjects.NewEquationFromMathml(cells.OrEmpty(text))
         break
     }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.FileError") {
-            } else {
-            }
-        }
-        None: {}
-    }
-    var failure2 Option<values.Fault> = .None
     while true {
         const got = values.ReadFile(EquationFilesStem(png) + ".tex") else fault {
-            failure2 = .Some(fault)
+            discard fault
             break
         }
         text = .Some(values.TextFrom(got, 0))
-        if true && cells.Strip(cells.OrEmpty(text)) != "" return mathobjects.NewEquationFromLatex(cells.Strip(cells.OrEmpty(text)))
+        if cells.Strip(cells.OrEmpty(text)) != "" return mathobjects.NewEquationFromLatex(cells.Strip(cells.OrEmpty(text)))
         break
-    }
-    match failure2 {
-        Some(raised): {
-            if raised.Matches("GLib.FileError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return mathobjects.NewEquationFromLatex(alt)
 }
@@ -106,29 +88,20 @@ fn EquationFilesSave(eq mathobjects.Equation, notesDir String, noteId String) Op
         return .None
     }
     if !values.Must(eq.Texture()).SaveToPng(target) return .None
-    var failure Option<values.Fault> = .None
     while true {
         const done = values.WriteFile(EquationFilesStem(target) + ".mml", values.OctetsOfText(eq.Mathml())) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         discard done
         if eq.Latex() != "" {
             const done2 = values.WriteFile(EquationFilesStem(target) + ".tex", values.OctetsOfText(eq.Latex())) else fault {
-                failure = .Some(fault)
+                discard fault
                 break
             }
             discard done2
         }
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.FileError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return .Some(AttachmentsRelative(noteId, target))
 }

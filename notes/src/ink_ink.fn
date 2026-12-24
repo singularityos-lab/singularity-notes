@@ -171,6 +171,14 @@ struct InkTools implements cells.Handle<InkTools> {
         self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
     }
 
+    /// Calls the handler each time this property is set, any of them for an empty name, until the widget ends.
+    fn Follow(self, widget sit.Widget, name String, $handler fn() void) void {
+        const wanted = strings.Copy(name)
+        const id = self.OnNotice(fn(property String) void capture($handler, $wanted) { if wanted == "" || property == wanted { handler() } })
+        const tools = self.Clone()
+        discard widget.OnDestroy(fn() void capture($tools, id) { tools.DisconnectHandler(id) })
+    }
+
     fn DisconnectHandler(self, id u64) void {
         cells.Read(self.cell, fn(data inkToolsData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
     }
@@ -511,7 +519,7 @@ fn StrokeSegmentDistance(x f64, y f64, a InkPoint, b InkPoint) f64 {
 }
 
 fn StrokeNum(v f64) String {
-    return i18n.FormatFixed(numeric.Round(v * 10.0) / 10.0, 1)
+    return values.Fixed(numeric.Round(v * 10.0) / 10.0, 1)
 }
 
 struct inkDocData {
@@ -564,7 +572,7 @@ struct InkDoc implements cells.Handle<InkDoc> {
     fn Save(self, path String) Result<bool, values.Fault> {
         discard values.MakePrivateDirectories(values.DirectoryName(path))
         const text = self.ToSvg()
-        const got = values.WriteFile(path, values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
+        const got = values.WritePrivateFile(path, values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
         .Ok(true)
     }
 
@@ -676,11 +684,10 @@ fn InkDocLoad(path String) InkDoc {
 
 fn InkDocParse(text String) InkDoc {
     const doc = NewInkDoc()
-    var failure Option<values.Fault> = .None
     while true {
         var info = platform.NoMatchInfo()
         const got = platform.NewRegex("<svg[^>]*>", 0) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const svg = got.Clone()
@@ -698,7 +705,7 @@ fn InkDocParse(text String) InkDoc {
             }
         }
         const got2 = platform.NewRegex("<path\\s([^>]*)/>", 0) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const re = got2.Clone()
@@ -739,14 +746,6 @@ fn InkDocParse(text String) InkDoc {
             }
         }
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.RegexError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return doc
 }

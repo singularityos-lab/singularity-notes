@@ -224,7 +224,6 @@ fn AttachmentsDocumentPrintout(notesDir String, noteId String, docPath String) R
 
 fn AttachmentsPdfText(pdfPath String) String {
     const sb = cells.NewWriter()
-    var failure Option<values.Fault> = .None
     while true {
         const doc = poppler.OpenUri(gio.FilenameToUri(pdfPath), .None) else { break }
         var i = 0

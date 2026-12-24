@@ -408,6 +408,7 @@ struct CanvasView implements cells.Handle<CanvasView> {
     fn Load(self, doc PageDoc) void {
         for f in self.Frames().Items() {
             self.Fixed().Remove(f.base())
+            sit.ReleaseWidget(f.base())
         }
         self.Frames().Clear()
         self.SetHeightHint(numeric.MaxInt(1200, doc.Meta().CanvasHeight()))
@@ -485,6 +486,7 @@ struct CanvasView implements cells.Handle<CanvasView> {
 
     fn RemoveFrame(self, f ContainerFrame) void {
         self.Fixed().Remove(f.base())
+        sit.ReleaseWidget(f.base())
         discard self.Frames().Remove(f)
         self.EmitChanged()
     }
@@ -606,6 +608,7 @@ struct CanvasView implements cells.Handle<CanvasView> {
         self.MarkPage(false)
         for f in self.Frames().Items() {
             self.Fixed().Remove(f.base())
+            sit.ReleaseWidget(f.base())
         }
         self.Frames().Clear()
         self.Ink().Doc().Strokes().Clear()
@@ -714,7 +717,7 @@ fn NewCanvasView() CanvasView {
         }
     })
     const owner8 = made.Clone()
-    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner8) { discard owner8.SyncInkTarget() })
+    InkToolsGetDefault().Follow(made.base(), "tool", fn() void capture($owner8) { discard owner8.SyncInkTarget() })
     made.SyncInkTarget()
     made
 }

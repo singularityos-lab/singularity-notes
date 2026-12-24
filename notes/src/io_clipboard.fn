@@ -454,11 +454,10 @@ struct NoteClip implements cells.Handle<NoteClip> {
                 if moved.Has(rel) continue
                 const src = self.Resolve(rel)
                 if values.DirectoryName(src) == dir || !values.IsRegularFile(src) continue
-                var failure Option<values.Fault> = .None
                 while true {
                     discard values.MakePrivateDirectories(dir)
                     const got = NoteClipCopyAttachment(src, dir) else fault {
-                        failure = .Some(fault)
+                        discard fault
                         break
                     }
                     const name = strings.Copy(got)

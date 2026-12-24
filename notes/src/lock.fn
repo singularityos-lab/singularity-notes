@@ -361,11 +361,10 @@ struct LockedFiles implements cells.Handle<LockedFiles> {
                 discard self.Locks().DecryptFile(folder, sealedPath, cached)
             } else {
                 if values.IsRegularFile(plainPath) {
-                    var failure Option<values.Fault> = .None
                     while true {
                         discard values.MakePrivateDirectories(values.DirectoryName(cached))
                         const got = platform.CopyFile(platform.FileForPath(plainPath), platform.FileForPath(cached), 1) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         break

@@ -1533,7 +1533,7 @@ fn NewPageView() PageView {
     made.base().SetSpacing(0)
     made.base().AddCssClass("notes-page")
     const owner = made.Clone()
-    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner) { discard owner.EnsureInkSpace() })
+    InkToolsGetDefault().Follow(made.base(), "tool", fn() void capture($owner) { discard owner.EnsureInkSpace() })
     made.SetFindBar(sinty.NewFindReplaceBar())
     const owner2 = made.Clone()
     discard made.FindBar().OnFindNext(fn(q String) void capture($owner2) {

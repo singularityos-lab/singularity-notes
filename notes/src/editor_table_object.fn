@@ -79,6 +79,7 @@ struct TableObject implements cells.Handle<TableObject> {
             child = self.Grid().GetFirstChild()
             if !(!child.IsNone()) break
             self.Grid().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.Cells().Clear()
         self.Data().Normalize()

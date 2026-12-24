@@ -51,7 +51,7 @@ fn rowFor(node jsondoc.Node) notes.NoteRow {
 
 fn addRow(list sit.ListBox, row notes.NoteRow) i32 {
     if row.IsNull() return 0
-    list.Append(row.base())
+    list.Append(row.Row())
     1
 }
 

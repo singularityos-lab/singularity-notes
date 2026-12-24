@@ -290,11 +290,10 @@ struct Notebooks implements cells.Handle<Notebooks> {
         self.Infos().Clear()
         self.CustomTags().Clear()
         self.CustomTagLabels().Clear()
-        var failure Option<values.Fault> = .None
         while true {
             const parser = jsondoc.NewParser()
             const got = parser.LoadFromFile(self.PathOfFile()) else fault {
-                failure = .Some(fault)
+                discard fault
                 break
             }
             const root = parser.GetRoot()
@@ -396,7 +395,7 @@ struct Notebooks implements cells.Handle<Notebooks> {
         while true {
             discard values.MakePrivateDirectories(self.Dir())
             const text = jsondoc.ToString(node, true)
-            const got = values.WriteFile(self.PathOfFile(), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault {
+            const got = values.WritePrivateFile(self.PathOfFile(), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -647,11 +646,10 @@ fn NotebooksDepthOf(path String) i32 {
 
 fn NotebooksParseObject(text String) jsondoc.Object {
     if cells.Strip(text) == "" return jsondoc.NoObject()
-    var failure Option<values.Fault> = .None
     while true {
         const parser = jsondoc.NewParser()
         const got = parser.LoadFromData(text) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const root = parser.GetRoot()

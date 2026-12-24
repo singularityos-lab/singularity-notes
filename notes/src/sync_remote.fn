@@ -188,10 +188,9 @@ fn NoteAttachmentsPropfindNames() String { "<?xml version=\"1.0\" encoding=\"utf
 
 fn NoteAttachmentsLinks(content String) cells.List<String> {
     const list = cells.Texts()
-    var failure Option<values.Fault> = .None
     while true {
         const got = platform.NewRegex("!\\[[^\\]]*\\]\\(([^)\\s]+)\\)", 0) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const re = got.Clone()
@@ -208,7 +207,7 @@ fn NoteAttachmentsLinks(content String) cells.List<String> {
             }
         }
         const got2 = platform.NewRegex("(?:\\]\\(|src=\"|ink=|locked=)((?:attachments/|\\.attachments\\.)[^)\\s\"]+)", 0) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const more = got2.Clone()
@@ -224,14 +223,6 @@ fn NoteAttachmentsLinks(content String) cells.List<String> {
             }
         }
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.RegexError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return list
 }
@@ -420,18 +411,17 @@ struct NextcloudNotesRemote implements cells.Handle<NextcloudNotesRemote> {
     fn FolderPath(self, category String, cancellable streams.Cancellable) String {
         if self.NotesPath().IsNone() {
             self.SetNotesPath(.Some("Notes"))
-            var failure Option<values.Fault> = .None
             while true {
                 const headers = cells.TextTable()
                 headers.Set("Accept", "application/json")
                 const got = self.Http().Send("GET", self.Root() + "settings", .None, values.NoOctets(), headers, cancellable) else fault {
-                    failure = .Some(fault)
+                    discard fault
                     break
                 }
                 const response = got.Clone()
                 if response.Ok() {
                     const got2 = NextcloudNotesRemoteParse(response) else fault {
-                        failure = .Some(fault)
+                        discard fault
                         break
                     }
                     const node = got2.Clone()
@@ -1255,8 +1245,18 @@ struct notesRemoteData {
     made bool
 }
 
+/// What a service of notes outside this package does.
+struct NotesRemoteCalls {
+    Kind fn() String
+    List fn(cells.Map<String, String>, streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault>
+    Create fn(String, NoteState, i64, streams.Cancellable) Result<RemoteNote, values.Fault>
+    Update fn(String, String, NoteState, i64, streams.Cancellable) Result<RemoteNote, values.Fault>
+    Remove fn(String, String, streams.Cancellable) Result<bool, values.Fault>
+}
+
 enum notesRemoteSort {
     Plain
+    Outside(cells.Cell<NotesRemoteCalls>)
     NextcloudNotesRemote(cells.Cell<nextcloudNotesRemoteData>)
     WebDavNotesRemote(cells.Cell<webDavNotesRemoteData>)
 }
@@ -1265,8 +1265,16 @@ methods notesRemoteSort {
     fn Clone(self) notesRemoteSort {
         match self {
             Plain: .Plain
+            Outside(held): .Outside(held.Clone())
             NextcloudNotesRemote(held): .NextcloudNotesRemote(held.Clone())
             WebDavNotesRemote(held): .WebDavNotesRemote(held.Clone())
+        }
+    }
+
+    fn outside(self) Option<cells.Cell<NotesRemoteCalls>> {
+        match self {
+            Outside(held): .Some(held.Clone())
+            _: .None
         }
     }
 
@@ -1299,6 +1307,19 @@ methods notesRemoteSort {
     }
 }
 
+fn callKind(call fn() String) String { call() }
+
+fn callList(call fn(cells.Map<String, String>, streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault>, knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> { call(knownEtags, cancellable) }
+
+fn callCreate(call fn(String, NoteState, i64, streams.Cancellable) Result<RemoteNote, values.Fault>, localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> { call(localId, stateValue, modified, cancellable) }
+
+fn callUpdate(call fn(String, String, NoteState, i64, streams.Cancellable) Result<RemoteNote, values.Fault>, remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> { call(remoteId, etag, stateValue, modified, cancellable) }
+
+fn callRemove(call fn(String, String, streams.Cancellable) Result<bool, values.Fault>, remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> { call(remoteId, etag, cancellable) }
+
+/// Makes a service of notes from what another package does.
+fn NewNotesRemote($calls NotesRemoteCalls) NotesRemote { NotesRemote { cell = cells.NewCell(notesRemoteFields()) sort = .Outside(cells.NewCell<NotesRemoteCalls>($calls)) } }
+
 struct NotesRemote implements cells.Handle<NotesRemote> {
     cell cells.Cell<notesRemoteData>
     sort notesRemoteSort
@@ -1314,31 +1335,36 @@ struct NotesRemote implements cells.Handle<NotesRemote> {
     fn Kind(self) String {
         if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Kind()
         if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Kind()
-        panic("abstract")
+        const held = self.sort.outside() else { panic("abstract") }
+        return cells.Read(held, fn(calls NotesRemoteCalls) String { callKind(calls.Kind) })
     }
 
     fn List(self, knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> {
         if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().List(knownEtags, cancellable)
         if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().List(knownEtags, cancellable)
-        panic("abstract")
+        const held = self.sort.outside() else { panic("abstract") }
+        return cells.Read(held, fn(calls NotesRemoteCalls) Result<cells.List<RemoteNote>, values.Fault> capture(knownEtags, cancellable) { callList(calls.List, knownEtags, cancellable) })
     }
 
     fn Create(self, localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
         if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Create(localId, stateValue, modified, cancellable)
         if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Create(localId, stateValue, modified, cancellable)
-        panic("abstract")
+        const held = self.sort.outside() else { panic("abstract") }
+        return cells.Read(held, fn(calls NotesRemoteCalls) Result<RemoteNote, values.Fault> capture(localId, stateValue, modified, cancellable) { callCreate(calls.Create, localId, stateValue, modified, cancellable) })
     }
 
     fn Update(self, remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> {
         if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Update(remoteId, etag, stateValue, modified, cancellable)
         if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Update(remoteId, etag, stateValue, modified, cancellable)
-        panic("abstract")
+        const held = self.sort.outside() else { panic("abstract") }
+        return cells.Read(held, fn(calls NotesRemoteCalls) Result<RemoteNote, values.Fault> capture(remoteId, etag, stateValue, modified, cancellable) { callUpdate(calls.Update, remoteId, etag, stateValue, modified, cancellable) })
     }
 
     fn Remove(self, remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if self.IsWebDavNotesRemote() return self.AsWebDavNotesRemote().Remove(remoteId, etag, cancellable)
         if self.IsNextcloudNotesRemote() return self.AsNextcloudNotesRemote().Remove(remoteId, etag, cancellable)
-        panic("abstract")
+        const held = self.sort.outside() else { panic("abstract") }
+        return cells.Read(held, fn(calls NotesRemoteCalls) Result<bool, values.Fault> capture(remoteId, etag, cancellable) { callRemove(calls.Remove, remoteId, etag, cancellable) })
     }
 
     fn Localize(self, remoteId String, localId String, stateValue NoteState, notesDir String, cancellable streams.Cancellable) Result<String, values.Fault> {

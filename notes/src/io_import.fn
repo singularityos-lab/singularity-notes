@@ -184,7 +184,6 @@ fn ClipperFetchImages(conv HtmlConverter, notesDir String, noteId String, sessio
     for img in conv.Images().Items() {
         if n >= 60 break
         const src = img.Src()
-        var failure Option<values.Fault> = .None
         var failureContinue = false
         while true {
             if strings.StartsWith(src, "data:") {
@@ -196,7 +195,7 @@ fn ClipperFetchImages(conv HtmlConverter, notesDir String, noteId String, sessio
                 const data = values.DecodeBase64(cells.Substring(src, comma + 1, -1))
                 const ext = "jpg" if strings.StartsWith(src, "data:image/jpeg") else ("gif" if strings.StartsWith(src, "data:image/gif") else ("svg" if strings.StartsWith(src, "data:image/svg") else "png"))
                 const got = ClipperSaveBytes(data.Copy(), "picture." + ext, notesDir, noteId) else fault {
-                    failure = .Some(fault)
+                    discard fault
                     break
                 }
                 img.Block().SetImage(strings.Copy(got))
@@ -208,7 +207,7 @@ fn ClipperFetchImages(conv HtmlConverter, notesDir String, noteId String, sessio
                         break
                     }
                     const got = AttachmentsImportFile(notesDir, noteId, platform.FileForPath(cells.OrEmpty(path)), .None) else fault {
-                        failure = .Some(fault)
+                        discard fault
                         break
                     }
                     img.Block().SetImage(strings.Copy(got))
@@ -220,7 +219,7 @@ fn ClipperFetchImages(conv HtmlConverter, notesDir String, noteId String, sessio
                             break
                         }
                         const got = appcore.ReadBody(s, msg, i64.From(32 * 1024 * 1024)) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         const bytes = got.Clone()
@@ -234,7 +233,7 @@ fn ClipperFetchImages(conv HtmlConverter, notesDir String, noteId String, sessio
                             break
                         }
                         const got2 = ClipperSaveBytes(bytes, src, notesDir, noteId) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         img.Block().SetImage(strings.Copy(got2))
@@ -330,10 +329,9 @@ fn ImporterImportFile(file platform.File, store sinty.NoteStore, folder String) 
         conv.Convert(values.ValidText(values.TextFrom(data, 0)), false)
         for img in conv.Images().Items() {
             if strings.StartsWith(img.Src(), "file://") {
-                var failure Option<values.Fault> = .None
                 while true {
                     const got2 = AttachmentsImportFile(store.Dir(), note.Id(), platform.FileForUri(img.Src()), .None) else fault {
-                        failure = .Some(fault)
+                        discard fault
                         break
                     }
                     img.Block().SetImage(strings.Copy(got2))
@@ -368,10 +366,9 @@ fn ImporterImportFile(file platform.File, store sinty.NoteStore, folder String) 
                     if strings.Contains(target, "://") continue
                     const src = strings.Copy(target) if strings.StartsWith(target, "/") else values.JoinPath([strings.Copy(baseDir), cells.OrEmpty(values.EitherText(platform.UriUnescape(target, ""), .Some(strings.Copy(target))))])
                     if !values.IsRegularFile(src) continue
-                    var failure Option<values.Fault> = .None
                     while true {
                         const got2 = AttachmentsImportFile(store.Dir(), note.Id(), platform.FileForPath(src), .None) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         const rel = strings.Copy(got2)
@@ -803,11 +800,10 @@ fn ImporterOdtWalk(node xmldoc.Node, lines cells.List<String>, depth i32, zip Zi
                         im = im.Next()
                         continue
                     }
-                    var failure Option<values.Fault> = .None
                     var failureContinue = false
                     while true {
                         const got = zip.Read(cells.OrEmpty(href)) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         const raw = got.Clone()
@@ -819,7 +815,7 @@ fn ImporterOdtWalk(node xmldoc.Node, lines cells.List<String>, depth i32, zip Zi
                         discard values.MakePrivateDirectories(dir)
                         const target = AttachmentsUniquePath(dir, values.BaseName(cells.OrEmpty(href)))
                         const done = values.WriteFile(target, raw) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         discard done

@@ -800,6 +800,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             child = self.Sidebar().Content.GetFirstChild()
             if !(!child.IsNone()) break
             self.Sidebar().Content.Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.ViewRows().Clear()
         var pinned = 0
@@ -1217,6 +1218,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const owner = self.SyncRow()
         discard values.Must(owner).Button.OnDestroy(fn() void capture(popover) {
             popover.Unparent()
+            sit.ReleaseWidget(popover)
         })
         discard values.Must(self.SyncRow()).Button.OnClicked(fn() void capture(popover) {
             popover.Popup()
@@ -1872,6 +1874,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
             child = self.List().GetFirstChild()
             if !(!child.IsNone()) break
             self.List().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         if self.View() == NotesWindowTrash() && self.Query() == "" {
             const items = self.App().Trash().Items()
@@ -2560,6 +2563,7 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
         const update = NewSourceFunc(fn() bool capture($pic2, qrBox, signBox, $web2, renew, addr, pinLabel, dialog, $owner) {
             if !pic2.Get().IsNone() {
                 qrBox.Remove(values.Must(pic2.Get()))
+                sit.ReleaseWidget(values.Must(pic2.Get()))
             }
             pic2.Set(.None)
             signBox.SetOpacity(1.0 if web2.Running() else 0.0)
@@ -3423,11 +3427,10 @@ struct NotesWindow implements cells.Handle<NotesWindow> {
                 const cached = values.JoinPath([self.App().LockedFiles().Root(), strings.Copy(target)])
                 const plain = values.JoinPath([self.Store().Dir(), strings.Copy(target)])
                 if !values.FileExists(cached) && values.IsRegularFile(plain) {
-                    var failure Option<values.Fault> = .None
                     while true {
                         discard values.MakePrivateDirectories(values.DirectoryName(cached))
                         const got = platform.CopyFile(platform.FileForPath(plain), platform.FileForPath(cached), 1) else fault {
-                            failure = .Some(fault)
+                            discard fault
                             break
                         }
                         break
@@ -3747,17 +3750,17 @@ fn NewNotesWindow(app NotesApp) NotesWindow {
     discard made.Page().OnLiveEnded(fn(reason String) void capture($ending) { ending.liveEnded(reason) })
     made.followSyncAction(app.Sync().ChosenId())
     const clearing = made.Clone()
-    discard made.Store().ConnectChanged(fn() void capture($clearing) {
+    const storeCleared = made.Store().ConnectChanged(fn() void capture($clearing) {
         clearing.PlainCache().Clear()
         clearing.QueueRefresh()
     })
     const following = made.Clone()
-    discard made.Store().ConnectChanged(fn() void capture($following) { following.FollowStore() })
+    const storeFollowed = made.Store().ConnectChanged(fn() void capture($following) { following.FollowStore() })
     const owner7 = made.Clone()
-    discard app.Notebooks().OnChanged(fn() void capture($owner7) { owner7.QueueRefresh() })
+    const notebooksChanged = app.Notebooks().OnChanged(fn() void capture($owner7) { owner7.QueueRefresh() })
     const owner8 = made.Clone()
     const app2 = app.Clone()
-    discard app.Locks().OnChanged(fn() void capture($owner8, $app2) {
+    const locksChanged = app.Locks().OnChanged(fn() void capture($owner8, $app2) {
         owner8.PlainCache().Clear()
         app2.LockedFiles().Wipe()
         const curNote = owner8.Store().Lookup(owner8.CurrentId())
@@ -3774,10 +3777,10 @@ fn NewNotesWindow(app NotesApp) NotesWindow {
         }
     })
     const owner9 = made.Clone()
-    discard app.Trash().OnChanged(fn() void capture($owner9) { owner9.QueueRefresh() })
+    const trashChanged = app.Trash().OnChanged(fn() void capture($owner9) { owner9.QueueRefresh() })
     const owner10 = made.Clone()
     const app3 = app.Clone()
-    discard app.Sync().OnChanged(fn() void capture($owner10, $app3) {
+    const syncChanged = app.Sync().OnChanged(fn() void capture($owner10, $app3) {
         owner10.UpdateSyncRow()
         owner10.followSyncAction(app3.Sync().ChosenId())
         if app3.Sync().Status() == SyncStatus.Done && app3.Sync().Message() != "" {
@@ -3785,12 +3788,25 @@ fn NewNotesWindow(app NotesApp) NotesWindow {
         }
     })
     const owner11 = made.Clone()
-    discard app.Sync().OnAccountsChanged(fn() void capture($owner11) { owner11.QueueRefresh() })
+    const accountsChanged = app.Sync().OnAccountsChanged(fn() void capture($owner11) { owner11.QueueRefresh() })
     const owner12 = made.Clone()
-    discard app.Sync().OnPresenceChanged(fn() void capture($owner12) { owner12.UpdatePresence() })
+    const presenceChanged = app.Sync().OnPresenceChanged(fn() void capture($owner12) { owner12.UpdatePresence() })
     const owner13 = made.Clone()
-    discard OcrIndexGetDefault().OnIndexed(fn(path String) void capture($owner13) {
+    const textFound = OcrIndexGetDefault().OnIndexed(fn(path String) void capture($owner13) {
         owner13.PlainCache().Clear()
+    })
+    const closing = app.Clone()
+    const store = made.Store()
+    discard made.base().Window.OnDestroy(fn() void capture($closing, $store, storeCleared, storeFollowed, notebooksChanged, locksChanged, trashChanged, syncChanged, accountsChanged, presenceChanged, textFound) {
+        store.DisconnectChanged(storeCleared)
+        store.DisconnectChanged(storeFollowed)
+        closing.Notebooks().DisconnectHandler(notebooksChanged)
+        closing.Locks().DisconnectHandler(locksChanged)
+        closing.Trash().DisconnectHandler(trashChanged)
+        closing.Sync().DisconnectHandler(syncChanged)
+        closing.Sync().DisconnectHandler(accountsChanged)
+        closing.Sync().DisconnectHandler(presenceChanged)
+        OcrIndexGetDefault().DisconnectHandler(textFound)
     })
     made.SetView(app.Settings().GetString("last-view") if !app.Settings().IsNull() else NotesWindowAll())
     if !made.ValidView(made.View()) {
@@ -3908,26 +3924,17 @@ fn NotesWindowOutlineOf(title String, body String) String {
 
 fn NotesWindowPlain(text String) String {
     var s = values.Replaced(values.Replaced(values.Replaced(text, "**", ""), "__", ""), "`", "")
-    var failure Option<values.Fault> = .None
     while true {
         const got = platform.NewRegex("\\[([^\\]]*)\\]\\([^)]*\\)", 0) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const got2 = got.Replace(s, 0, "\\1") else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         s = strings.Copy(got2)
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.RegexError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return cells.Strip(s)
 }
@@ -3942,10 +3949,9 @@ fn NotesWindowSorted(items cells.Set<String>) cells.List<String> {
 }
 
 fn NotesWindowCollect(dir platform.File, found cells.List<String>) void {
-    var failure Option<values.Fault> = .None
     while true {
         const got = platform.EnumerateChildren(dir, false) else fault {
-            failure = .Some(fault)
+            discard fault
             break
         }
         const e = got.Clone()

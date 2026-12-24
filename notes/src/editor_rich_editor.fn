@@ -827,9 +827,11 @@ struct RichEditor implements cells.Handle<RichEditor> {
             for w in each.Items() {
                 if isWidget(w.GetParent(), self.View().base()) {
                     self.View().base().Remove(w)
+                    sit.ReleaseWidget(w)
                 }
             }
         }
+        for o in self.Objects().Values().Items() { sit.ReleaseWidget(o.base()) }
     }
 
     fn Load(self, markdown String) void {

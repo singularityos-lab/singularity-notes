@@ -223,46 +223,15 @@ fn OcrIndexCachePath(file String) String {
 }
 
 fn OcrIndexCachedText(file String) Option<String> {
-    var text Option<String> = .None
-    var failure Option<values.Fault> = .None
-    while true {
-        const got = values.ReadFile(OcrIndexCachePath(file)) else fault {
-            failure = .Some(fault)
-            break
-        }
-        text = .Some(values.TextFrom(got, 0))
-        if true return text
-        break
+    const got = values.ReadFile(OcrIndexCachePath(file)) else fault {
+        discard fault
+        return .None
     }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.FileError") {
-            } else {
-            }
-        }
-        None: {}
-    }
-    return .None
+    .Some(values.TextFrom(got, 0))
 }
 
 fn OcrIndexStore(file String, text String) void {
-    var failure Option<values.Fault> = .None
-    while true {
-        const done = values.WriteFile(OcrIndexCachePath(file), values.OctetsOfText(text)) else fault {
-            failure = .Some(fault)
-            break
-        }
-        discard done
-        break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.FileError") {
-            } else {
-            }
-        }
-        None: {}
-    }
+    discard values.WriteFile(OcrIndexCachePath(file), values.OctetsOfText(text))
 }
 
 fn OcrIndexMediaText(notesDir String, body String) String {

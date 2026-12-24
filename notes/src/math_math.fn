@@ -713,14 +713,6 @@ fn MathParserNormalize(text String) String {
         t = strings.Copy(got5)
         break
     }
-    match failure {
-        Some(raised): {
-            if raised.Matches("GLib.RegexError") {
-            } else {
-            }
-        }
-        None: {}
-    }
     t = values.Replaced(values.Replaced(values.Replaced(t, "{", "("), "}", ")"), "\\", "")
     return t
 }
@@ -1028,14 +1020,6 @@ fn MathSolverPolynomial(f MathNode, &coef cells.List<f64>) i32 {
         }
         if !failure.IsNone() break
         break
-    }
-    match failure {
-        Some(raised): {
-            if raised.Matches("Singularity.Apps.Notes.MathError") {
-            } else {
-            }
-        }
-        None: {}
     }
     return -1
 }

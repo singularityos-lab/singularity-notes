@@ -199,11 +199,10 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
 
     fn LoadState(self) void {
         self.Items().Clear()
-        var failure Option<values.Fault> = .None
         while true {
             const parser = jsondoc.NewParser()
             const got = parser.LoadFromFile(self.StatePath()) else fault {
-                failure = .Some(fault)
+                discard fault
                 break
             }
             const root = parser.GetRoot()
@@ -242,7 +241,7 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
         node.SetObject(root)
         discard values.MakePrivateDirectories(values.DirectoryName(self.StatePath()))
         const text = jsondoc.ToString(node, true)
-        const got = values.WriteFile(self.StatePath(), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
+        const got = values.WritePrivateFile(self.StatePath(), values.OctetsOfText(cells.Substring(text, 0, cells.Length(text)))) else fault { return .Err(fault) }
         .Ok(true)
     }
 
@@ -398,7 +397,7 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
         if cells.Strip(cells.OrEmpty(local)) == "" && (remoteText.IsNone() || cells.Strip(cells.OrEmpty(remoteText)) == "") return .Ok(true)
         const merged = NotebooksMergeJson(cells.OrEmpty(local), cells.Or(remoteText, ""))
         if !cells.IsText(local, merged) {
-            const got2 = values.WriteFile(path, values.OctetsOfText(cells.Substring(merged, 0, cells.Length(merged)))) else fault { return .Err(fault) }
+            const got2 = values.WritePrivateFile(path, values.OctetsOfText(cells.Substring(merged, 0, cells.Length(merged)))) else fault { return .Err(fault) }
             self.SetMetaChanged(true)
         }
         if remoteText.IsNone() || !cells.IsText(remoteText, merged) {

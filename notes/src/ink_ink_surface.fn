@@ -724,15 +724,15 @@ fn NewInkSurface(doc InkDoc) InkSurface {
     const opened = made.Clone()
     MenusRegister(made.base.AsWidget(), NewOpener(fn(w sit.WidgetRef, x f64, y f64) void capture($opened) { opened.OpenMenu(x, y) }))
     const owner6 = made.Clone()
-    discard InkToolsGetDefault().OnNotify("ruler", fn() void capture($owner6) {
+    InkToolsGetDefault().Follow(made.base, "ruler", fn() void capture($owner6) {
         owner6.base.QueueDraw()
     })
     const owner7 = made.Clone()
-    discard InkToolsGetDefault().OnNotify("ruler-angle", fn() void capture($owner7) {
+    InkToolsGetDefault().Follow(made.base, "ruler-angle", fn() void capture($owner7) {
         owner7.base.QueueDraw()
     })
     const owner8 = made.Clone()
-    discard InkToolsGetDefault().OnNotify("tool", fn() void capture($owner8) {
+    InkToolsGetDefault().Follow(made.base, "tool", fn() void capture($owner8) {
         if !InkToolsGetDefault().Drawing() || InkToolsGetDefault().Tool() != InkTool.Lasso {
             owner8.Selection().Clear()
             owner8.base.QueueDraw()

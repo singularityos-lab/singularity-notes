@@ -99,7 +99,11 @@ fn capacity(size sinty.WidgetSize) i32 { if size.W >= 4 || size.H >= 2 { 3 } els
 
 fn refresh(shown pinnedView) void {
     if !shown.box.IsAlive() return
-    sinty.ClearBox(shown.notes)
+    while true {
+        const child = shown.notes.GetFirstChild() else { break }
+        shown.notes.Remove(child)
+        sit.ReleaseWidget(child)
+    }
     const all = sinty.DefaultNoteStore().All()
     const most = capacity(shown.size)
     var count = 0

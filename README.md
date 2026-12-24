@@ -23,7 +23,7 @@ meson install -C build
 
 ## Third-party code
 
-- `legacy/tests/onenote_test.vala`: the ink test fixture comes from [onenote.rs](https://github.com/msiemens/onenote.rs), Mozilla Public License 2.0.
+- `notes/tests/onenote_test.fn`, `legacy/tests/onenote_test.vala`: the ink test fixture comes from [onenote.rs](https://github.com/msiemens/onenote.rs), Mozilla Public License 2.0.
 
 ## License
 
