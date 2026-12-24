@@ -490,15 +490,15 @@ fn checkWebAccess() void {
     h.KeepCookies()
     h.Run("GET", web.Link(), .None)
     values.Assert(h.Status() == 200 && strings.Contains(h.Body(), "Shopping"))
-    h.Run("GET", baseUrl + "/page?id=" + values.Must(page).Id(), .None)
+    h.Run("GET", baseUrl + "/page?id=" + noteOf(page).Id(), .None)
     values.Assert(h.Status() == 200)
     values.Assert(strings.Contains(h.Body(), "<strong>Bold</strong>") && strings.Contains(h.Body(), "checkbox"))
     h.Run("GET", baseUrl + "/?q=milk", .None)
     values.Assert(strings.Contains(h.Body(), "Shopping") && !strings.Contains(h.Body(), "Diary"))
-    const base64 = values.EncodeBase64(values.OctetsOfText(values.Must(page).Body()))
-    const mine = values.Replaced(values.Must(page).Body(), "Milk", "Oat milk")
-    const remote = values.Must(page).Copy()
-    remote.SetBody(values.Must(page).Body() + "\nAdded on the computer\n")
+    const base64 = values.EncodeBase64(values.OctetsOfText(noteOf(page).Body()))
+    const mine = values.Replaced(noteOf(page).Body(), "Milk", "Oat milk")
+    const remote = noteOf(page).Copy()
+    remote.SetBody(noteOf(page).Body() + "\nAdded on the computer\n")
     var failure4 Option<values.Fault> = .None
     while true {
         mustSave(store, remote)
@@ -510,11 +510,11 @@ fn checkWebAccess() void {
         }
         None: {}
     }
-    h.Run("POST", baseUrl + "/edit?id=" + values.Must(page).Id(), .Some("base=" + platform.UriEscape(base64, "", false) + "&body=" + platform.UriEscape(mine, "", false)))
+    h.Run("POST", baseUrl + "/edit?id=" + noteOf(page).Id(), .Some("base=" + platform.UriEscape(base64, "", false) + "&body=" + platform.UriEscape(mine, "", false)))
     values.Assert(h.Status() == 200)
-    const saved = store.Lookup(values.Must(page).Id())
-    values.Assert(strings.Contains(values.Must(saved).Body(), "Oat milk"))
-    values.Assert(strings.Contains(values.Must(saved).Body(), "Added on the computer"))
+    const saved = store.Lookup(noteOf(page).Id())
+    values.Assert(strings.Contains(noteOf(saved).Body(), "Oat milk"))
+    values.Assert(strings.Contains(noteOf(saved).Body(), "Added on the computer"))
     const found = store.All()
     const each = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
     for at in range(0, found.Len(), 1) {

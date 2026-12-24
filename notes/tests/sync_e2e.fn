@@ -1,0 +1,329 @@
+package notes
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+fn e2eCheck(failures values.Var<i32>, ok bool, what String) void {
+    if ok {
+        values.Print("ok   " + what + "\n")
+        return
+    }
+    values.Print("FAIL " + what + "\n")
+    failures.Set(failures.Get() + 1)
+}
+
+fn writeSmallPng(path String, red f64, green f64, blue f64) void {
+    discard values.MakeDirectories(values.DirectoryName(path))
+    const surface = drawing.NewPictureOf(sit.SurfaceFormat.Rgb24, 24, 12)
+    const canvas = surface.Canvas()
+    canvas.SetSourceRgb(red, green, blue)
+    canvas.Paint()
+    discard drawing.StatusOf(surface.WritePng(path))
+}
+
+fn writeTextFile(path String, content String) void {
+    const done = values.WriteFile(path, values.OctetsOfText(content)) else fault { panic(fault.Message) }
+    values.Assert(done)
+}
+
+fn plainTitle(note sinty.Note, locks SectionLocks) String {
+    const body = note.Body()
+    if locks.IsNull() || !SectionLocksIsLockedBody(body) return PageDocTitleOf(body)
+    PageDocTitleOf(cells.Or(locks.Decrypt(note.Folder(), body), body))
+}
+
+fn noteByTitle(store sinty.NoteStore, title String, locks SectionLocks) Option<sinty.Note> {
+    for note in allNotes(store).Items() {
+        if plainTitle(note, locks) == title return .Some(note.Clone())
+    }
+    .None
+}
+
+fn storedNote(store sinty.NoteStore, id String) sinty.Note { keptNote(store.Lookup(id)) }
+
+fn freshNote(store sinty.NoteStore, body String, folder String) sinty.Note {
+    const made = createNote(store, body, folder) else fault { panic(fault.Message) }
+    made
+}
+
+fn accountRemote(account sinty.Account) NotesRemote {
+    if account.HasCapability(sinty.AccountsCapability.Notes) && !account.GetEndpoint("notes").IsNone() return NewNextcloudNotesRemote(account).base.Clone()
+    NewWebDavNotesRemote(account, "Notes").base.Clone()
+}
+
+fn fillLaunchPlan(store sinty.NoteStore, folder String, plan sinty.Note) void {
+    const files = AttachmentsDirFor(folder, plan.Id())
+    writeSmallPng(values.JoinPath([strings.Copy(files), "chart.png"]), 0.2, 0.4, 0.9)
+    const ink = NewInkDoc()
+    const stroke = NewStroke()
+    stroke.Points().Add(NewInkPoint(1.0, 1.0))
+    stroke.Points().Add(NewInkPoint(40.0, 30.0))
+    ink.Strokes().Add(stroke.Clone())
+    const drawn = ink.Save(values.JoinPath([strings.Copy(files), "ink-e2e.svg"])) else fault { panic(fault.Message) }
+    values.Assert(drawn)
+    const recording = values.JoinPath([strings.Copy(files), "recording-e2e.ogg"])
+    writeTextFile(recording, "OggS fake audio payload")
+    const info = NewRecordingInfo()
+    info.SetPath(recording)
+    info.Mark(2.5, "Line written while recording")
+    info.SetTranscript(.Some("hello from the recording"))
+    info.Save()
+    writeSmallPng(values.JoinPath([strings.Copy(files), "equation-e2e.png"]), 1.0, 1.0, 1.0)
+    writeTextFile(values.JoinPath([strings.Copy(files), "equation-e2e.mml"]), "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi><mo>=</mo><mn>1</mn></math>")
+    writeTextFile(values.JoinPath([strings.Copy(files), "brief.pdf"]), "%PDF-1.4 fake")
+    const link = "](attachments/" + plan.Id() + "/"
+    plan.SetBody("# Launch plan\n[!important] Ship the **beta**\nLine written while recording\n- [ ] book call\n| A | B |\n| --- | --- |\n| 1 | 2 |\n" +
+        "![Chart" + link + "chart.png)\n![Drawing" + link + "ink-e2e.svg)\n[Audio recording" + link + "recording-e2e.ogg)\n![x=1" + link + "equation-e2e.png)\n[brief.pdf" + link +
+        "brief.pdf)\n<!-- page order=1 -->")
+    mustSave(store, plan)
+}
+
+fn linkedFile(links cells.List<String>, folder String, part String) String {
+    var found = ""
+    for link in links.Items() {
+        if strings.Contains(link, part) { found = values.JoinPath([strings.Copy(folder), strings.Copy(link)]) }
+    }
+    found
+}
+
+fn checkPlanFiles(failures values.Var<i32>, folder String, plan sinty.Note) void {
+    const links = NoteAttachmentsLinks(plan.Body())
+    var present = 0
+    for link in links.Items() {
+        if values.IsRegularFile(values.JoinPath([strings.Copy(folder), strings.Copy(link)])) { present += 1 }
+    }
+    e2eCheck(failures, links.Size() == 5 && present == 5, "picture, drawing, recording, equation and file reach device B (" + format.I32(present) + "/" + format.I32(links.Size()) + ")")
+    const recording = RecordingInfoLoad(linkedFile(links, folder, "recording-"))
+    e2eCheck(failures, cells.IsText(recording.Transcript(), "hello from the recording") && recording.TimeOf("Line written while recording") == 2.5,
+        "recording marks and transcript reach device B")
+    e2eCheck(failures, values.IsRegularFile(EquationFilesStem(linkedFile(links, folder, "equation-")) + ".mml"), "equation MathML reaches device B")
+    e2eCheck(failures, InkDocLoad(linkedFile(links, folder, "ink-")).Strokes().Size() == 1, "drawing strokes readable on device B")
+    e2eCheck(failures, PageDocParse(plan.Body()).Meta().Order() == 1.0 && strings.Contains(plan.Body(), "[!important]"), "tags and page order survive the trip")
+}
+
+fn replaceInNote(store sinty.NoteStore, id String, before String, after String) void {
+    const note = storedNote(store, id)
+    note.SetBody(values.Replaced(note.Body(), before, after))
+    mustSave(store, note)
+}
+
+fn checkTwoDevices(failures values.Var<i32>, accountId String, root String) Result<bool, values.Fault> {
+    const account = sinty.AccountsManagerDefault().GetAccount(accountId) else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no account " + accountId)) }
+    const remote = accountRemote(account)
+    values.Print("remote " + remote.Kind() + " for " + account.DisplayName() + "\n")
+    const none = streams.NoCancellable()
+    const folderA = values.JoinPath([strings.Copy(root), "device-a"])
+    const folderB = values.JoinPath([strings.Copy(root), "device-b"])
+    const a = openStore(folderA)
+    const b = openStore(folderB)
+    const notebooksA = NewNotebooks(folderA)
+    notebooksA.Info("Work/Launch").SetKindId("section")
+    notebooksA.Info("Work/Launch").SetColor("#e01b24")
+    notebooksA.CustomTags().Add("custom-follow-up")
+    notebooksA.CustomTagLabels().Set("custom-follow-up", "Follow up")
+    notebooksA.Save()
+    const locksA = NewSectionLocks(notebooksA)
+    locksA.SetPassword("Private", "sesame")
+    const plan = freshNote(a, "", "Work/Launch")
+    fillLaunchPlan(a, folderA, plan)
+    const secret = freshNote(a, cells.Or(locksA.Encrypt("Private", "# Diary\nsecret words"), ""), "Private")
+    const gone = freshNote(a, "# To be deleted\nbye", "Work/Launch")
+
+    const engineA = NewSyncEngine(a, remote, values.JoinPath([strings.Copy(root), "state-a.json"]))
+    const first = engineA.Sync(none) else fault { return .Err(fault) }
+    values.Print("device A first sync: " + first.Describe() + "\n")
+    e2eCheck(failures, first.Uploaded() == 3, "device A uploads three pages")
+    const engineB = NewSyncEngine(b, remote, values.JoinPath([strings.Copy(root), "state-b.json"]))
+    const second = engineB.Sync(none) else fault { return .Err(fault) }
+    values.Print("device B first sync: " + second.Describe() + "\n")
+    e2eCheck(failures, second.Downloaded() >= 3, "device B downloads the three pages")
+    const notebooksB = NewNotebooks(folderB)
+    e2eCheck(failures, !notebooksB.Peek("Work/Launch").IsNull() && notebooksB.Peek("Work/Launch").Color() == "#e01b24", "section color reaches device B")
+    e2eCheck(failures, notebooksB.CustomTags().Contains("custom-follow-up"), "custom tag reaches device B")
+    e2eCheck(failures, !notebooksB.Peek("Private").IsNull() && notebooksB.Peek("Private").LockCheck() != "", "section lock reaches device B")
+    const locksB = NewSectionLocks(notebooksB)
+    e2eCheck(failures, !locksB.Unlock("Private", "wrong"), "wrong password refused on device B")
+    e2eCheck(failures, locksB.Unlock("Private", "sesame"), "password unlocks on device B")
+    const secretB = noteByTitle(b, "Diary", locksB)
+    e2eCheck(failures, !secretB.IsNone() && !strings.Contains(keptNote(secretB).Body(), "secret words") &&
+        cells.IsText(locksB.Decrypt(keptNote(secretB).Folder(), keptNote(secretB).Body()), "# Diary\nsecret words"),
+        "locked page stays encrypted on the server and opens on device B")
+
+    const planB = noteByTitle(b, "Launch plan", NoSectionLocks())
+    e2eCheck(failures, !planB.IsNone() && keptNote(planB).Folder() == "Work/Launch", "page and section reach device B")
+    if !planB.IsNone() {
+        const planId = keptNote(planB).Id()
+        checkPlanFiles(failures, folderB, keptNote(planB))
+        replaceInNote(b, planId, "- [ ] book call", "- [x] book call")
+        const pushed = engineB.Sync(none) else fault { return .Err(fault) }
+        values.Print("device B edit: " + pushed.Describe() + "\n")
+        const pulled = engineA.Sync(none) else fault { return .Err(fault) }
+        values.Print("device A pull: " + pulled.Describe() + "\n")
+        e2eCheck(failures, strings.Contains(storedNote(a, plan.Id()).Body(), "- [x] book call"), "edit on device B reaches device A")
+        replaceInNote(a, plan.Id(), "Ship the **beta**", "Ship the **beta** in October")
+        replaceInNote(b, planId, "| 1 | 2 |", "| 1 | 3 |")
+        match engineA.Sync(none) {
+            Ok(_): {}
+            Err(fault): { return .Err(fault) }
+        }
+        const merged = engineB.Sync(none) else fault { return .Err(fault) }
+        values.Print("concurrent edits: " + merged.Describe() + "\n")
+        const both = storedNote(b, planId).Body()
+        e2eCheck(failures, strings.Contains(both, "in October") && strings.Contains(both, "| 1 | 3 |"), "edits of different lines merge on device B")
+        match engineA.Sync(none) {
+            Ok(_): {}
+            Err(fault): { return .Err(fault) }
+        }
+        e2eCheck(failures, strings.Contains(storedNote(a, plan.Id()).Body(), "| 1 | 3 |"), "merged page reaches device A")
+    }
+
+    values.Assert(a.Remove(gone.Id()))
+    match engineA.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    match engineB.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    e2eCheck(failures, noteByTitle(b, "To be deleted", NoSectionLocks()).IsNone(), "deletion on device A reaches device B")
+
+    const secretA = storedNote(a, secret.Id())
+    secretA.SetBody(cells.Or(locksA.Encrypt("Private", "# Diary\nsecret words\nmore from A"), ""))
+    mustSave(a, secretA)
+    const secretAgain = keptNote(noteByTitle(b, "Diary", locksB))
+    secretAgain.SetBody(cells.Or(locksB.Encrypt("Private", "# Diary\nsecret words\nmore from B"), ""))
+    mustSave(b, secretAgain)
+    match engineA.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    const clash = engineB.Sync(none) else fault { return .Err(fault) }
+    values.Print("locked conflict: " + clash.Describe() + "\n")
+    var diaries = 0
+    for note in allNotes(b).Items() {
+        const plain = cells.Or(locksB.Decrypt(note.Folder(), note.Body()), note.Body())
+        if strings.Contains(plain, "more from A") || strings.Contains(plain, "more from B") { diaries += 1 }
+    }
+    e2eCheck(failures, clash.Conflicts() >= 1 && diaries >= 1, "conflicting edits of a locked page keep a copy instead of mixing ciphertext")
+    .Ok(true)
+}
+
+fn teamEngine(store sinty.NoteStore, account sinty.Account, state String) SyncEngine {
+    const engine = NewSyncEngine(store, NewWebDavNotesRemote(account, "Shared Notebooks/Team").base, state)
+    engine.SetIncludePrefix("Team")
+    engine.SetSyncNotebooks(false)
+    engine
+}
+
+fn checkSharedNotebook(failures values.Var<i32>, accountId String, root String) Result<bool, values.Fault> {
+    const account = sinty.AccountsManagerDefault().GetAccount(accountId) else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no account " + accountId)) }
+    const none = streams.NoCancellable()
+    const a = openStore(values.JoinPath([strings.Copy(root), "shared-a"]))
+    const c = openStore(values.JoinPath([strings.Copy(root), "shared-c"]))
+    const mine = freshNote(a, "# Private idea\nonly mine", "Personal")
+    const team = freshNote(a, "# Team agenda\n- [ ] budget\n- [ ] hiring", "Team/Planning")
+    const mainA = NewSyncEngine(a, NewWebDavNotesRemote(account, "Notes").base, values.JoinPath([strings.Copy(root), "shared-main-a.json"]))
+    mainA.SetExcludePrefixes(cells.TextsOf(["Team"]))
+    const shareA = teamEngine(a, account, values.JoinPath([strings.Copy(root), "shared-team-a.json"]))
+    match mainA.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    const sent = shareA.Sync(none) else fault { return .Err(fault) }
+    e2eCheck(failures, sent.Uploaded() == 1, "shared notebook uploads only its own page")
+    const shareC = teamEngine(c, account, values.JoinPath([strings.Copy(root), "shared-team-c.json"]))
+    const opened = shareC.Sync(none) else fault { return .Err(fault) }
+    const got = noteByTitle(c, "Team agenda", NoSectionLocks())
+    e2eCheck(failures, opened.Downloaded() == 1 && !got.IsNone() && keptNote(got).Folder() == "Team/Planning", "a second person opens the shared notebook")
+    e2eCheck(failures, noteByTitle(c, "Private idea", NoSectionLocks()).IsNone(), "private pages stay out of the shared notebook")
+    const agenda = keptNote(got).Id()
+    replaceInNote(c, agenda, "- [ ] budget", "- [x] budget")
+    pauseMicros(1100000)
+    match shareC.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    match shareA.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    e2eCheck(failures, strings.Contains(storedNote(a, team.Id()).Body(), "- [x] budget"), "an edit by the second person reaches the owner")
+    const moved = storedNote(a, mine.Id())
+    moved.SetFolder("Team/Planning")
+    mustSave(a, moved)
+    match mainA.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    match shareA.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    match shareC.Sync(none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    e2eCheck(failures, !noteByTitle(c, "Private idea", NoSectionLocks()).IsNone(), "a page moved into the shared notebook reaches the second person")
+    const remoteA = NewWebDavNotesRemote(account, "Shared Notebooks/Team")
+    const remoteC = NewWebDavNotesRemote(account, "Shared Notebooks/Team")
+    match remoteA.PutPresence("Anna Rossi", team.Id(), none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    match remoteC.PutPresence("Luca Bianchi", agenda, none) {
+        Ok(_): {}
+        Err(fault): { return .Err(fault) }
+    }
+    const seen = remoteC.ListPresence(none) else fault { return .Err(fault) }
+    var anna = false
+    for person in seen.Items() {
+        if person.Name() == "Anna Rossi" && person.Page() == team.Id() && values.RealMicros() / 1000000 - person.Time() < 60 { anna = true }
+    }
+    e2eCheck(failures, anna && seen.Size() == 2, "presence: the second person sees who is on which page")
+    .Ok(true)
+}
+
+fn runWithAccount(failures values.Var<i32>, accountId String, root String) Result<bool, values.Fault> {
+    const done = checkTwoDevices(failures, accountId, root) else fault { return .Err(fault) }
+    if !cells.IsText(values.EnvironmentText("NOTES_E2E_SHARED"), "1") return .Ok(done)
+    checkSharedNotebook(failures, accountId, root)
+}
+
+test "notes sync with a real account" {
+    const accountId = cells.Or(values.EnvironmentText("NOTES_E2E_ACCOUNT"), "")
+    const root = cells.Or(values.EnvironmentText("NOTES_E2E_DIR"), "")
+    if accountId == "" || root == "" {
+        skipped("set NOTES_E2E_ACCOUNT and NOTES_E2E_DIR")
+        return
+    }
+    const failures = values.NewIntVar(0)
+    const loop = fibers.NewMainLoop()
+    const counted = failures.Clone()
+    const running = loop.Clone()
+    sinty.AccountsManagerDefault().Load(fn() void capture($counted, $running, $accountId, $root) {
+        const counting = counted.Clone()
+        const ending = running.Clone()
+        const id = strings.Copy(accountId)
+        const folder = strings.Copy(root)
+        fibers.Start(fn() void capture($counting, $ending, $id, $folder) {
+            match runWithAccount(counting, id, folder) {
+                Ok(_): {}
+                Err(fault): {
+                    values.Print("ERROR " + fault.Message + "\n")
+                    counting.Set(counting.Get() + 1)
+                }
+            }
+            ending.Quit()
+        })
+    })
+    loop.Run()
+    values.Assert(failures.Get() == 0)
+}

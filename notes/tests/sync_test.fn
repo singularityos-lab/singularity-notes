@@ -40,10 +40,6 @@ struct MemoryRemote implements cells.Handle<MemoryRemote> {
 
     fn SetFetches(self, value i32) void { self.cell.Edit(fn(&data memoryRemoteData) void capture(value) { data.fetches = value }) }
 
-    fn Kind(self) String {
-        return "memory"
-    }
-
     fn NewEtag(self) String {
         return cells.Substring(values.NewUuid(), 0, 8)
     }
@@ -112,9 +108,22 @@ fn memoryRemoteFields() memoryRemoteData {
     }
 }
 
+fn memoryRemoteOf(cell cells.Cell<memoryRemoteData>) MemoryRemote { MemoryRemote { base = NoNotesRemote() cell = cell.Clone() } }
+
 fn freshMemoryRemote() MemoryRemote {
     const cell0 = cells.NewCell(memoryRemoteFields())
-    MemoryRemote { base = NotesRemote { cell = cells.NewCell(notesRemoteFields()) sort = .MemoryRemote(cell0.Clone()) } cell = cell0 }
+    const listing = memoryRemoteOf(cell0)
+    const creating = memoryRemoteOf(cell0)
+    const updating = memoryRemoteOf(cell0)
+    const removing = memoryRemoteOf(cell0)
+    const base = NewNotesRemote(NotesRemoteCalls {
+        Kind = fn() String { "memory" }
+        List = fn(knownEtags cells.Map<String, String>, cancellable streams.Cancellable) Result<cells.List<RemoteNote>, values.Fault> capture($listing) { listing.List(knownEtags, cancellable) }
+        Create = fn(localId String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> capture($creating) { creating.Create(localId, stateValue, modified, cancellable) }
+        Update = fn(remoteId String, etag String, stateValue NoteState, modified i64, cancellable streams.Cancellable) Result<RemoteNote, values.Fault> capture($updating) { updating.Update(remoteId, etag, stateValue, modified, cancellable) }
+        Remove = fn(remoteId String, etag String, cancellable streams.Cancellable) Result<bool, values.Fault> capture($removing) { removing.Remove(remoteId, etag, cancellable) }
+    })
+    MemoryRemote { base = base cell = cell0 }
 }
 
 fn NewMemoryRemote() MemoryRemote {
@@ -275,14 +284,14 @@ fn checkEngineRoundTrip() void {
             localIdeas = .Some(n)
         }
     }
-    values.Assert(!localIdeas.IsNone() && values.Must(localIdeas).Folder() == "Work" && values.Must(localIdeas).Pinned())
+    values.Assert(!localIdeas.IsNone() && noteOf(localIdeas).Folder() == "Work" && noteOf(localIdeas).Pinned())
     const r2 = RunSync(NewSyncEngine(store, remote.base, statePath))
     values.Assert(r2.Describe() == "up=0 down=0 del-local=0 del-remote=0 merged=0 conflicts=0")
     remote.Edit(ideas.RemoteId(), St("Ideas\nfirst\nsecond from server", "Work", true))
-    values.Must(localIdeas).SetBody("Ideas renamed\nfirst")
+    noteOf(localIdeas).SetBody("Ideas renamed\nfirst")
     var failure3 Option<values.Fault> = .None
     while true {
-        mustSave(store, localIdeas)
+        mustSave(store, noteOf(localIdeas))
         break
     }
     match failure3 {
@@ -293,14 +302,14 @@ fn checkEngineRoundTrip() void {
     }
     const r3 = RunSync(engine)
     values.Assert(r3.Merged() == 1 && r3.Conflicts() == 0)
-    values.Assert(values.Must(store.Lookup(values.Must(localIdeas).Id())).Body() == "Ideas renamed\nfirst\nsecond from server")
+    values.Assert(values.Must(store.Lookup(noteOf(localIdeas).Id())).Body() == "Ideas renamed\nfirst\nsecond from server")
     values.Assert(values.ValueOr<RemoteNote>(remote.Notes().Get(ideas.RemoteId()), NoRemoteNote()).State().Content() == "Ideas renamed\nfirst\nsecond from server")
     remote.Edit(ideas.RemoteId(), St("Ideas renamed\nserver wins\nsecond from server", "Work", true))
-    const mine = store.Lookup(values.Must(localIdeas).Id())
-    values.Must(mine).SetBody("Ideas renamed\nlocal wins\nsecond from server")
+    const mine = store.Lookup(noteOf(localIdeas).Id())
+    noteOf(mine).SetBody("Ideas renamed\nlocal wins\nsecond from server")
     var failure4 Option<values.Fault> = .None
     while true {
-        mustSave(store, mine)
+        mustSave(store, noteOf(mine))
         break
     }
     match failure4 {
@@ -312,7 +321,7 @@ fn checkEngineRoundTrip() void {
     const before = remote.Notes().Size()
     const r4 = RunSync(engine)
     values.Assert(r4.Conflicts() == 1)
-    values.Assert(values.Must(store.Lookup(values.Must(localIdeas).Id())).Body() == "Ideas renamed\nserver wins\nsecond from server")
+    values.Assert(values.Must(store.Lookup(noteOf(localIdeas).Id())).Body() == "Ideas renamed\nserver wins\nsecond from server")
     var copyFound = false
     const found2 = store.All()
     const each2 = cells.NewList<sinty.Note>(fn(value sinty.Note) sinty.Note { value.Clone() }, fn(left sinty.Note, right sinty.Note) bool { false })
@@ -328,7 +337,7 @@ fn checkEngineRoundTrip() void {
     values.Assert(remote.Notes().Size() == before + 1)
     var failure5 Option<values.Fault> = .None
     while true {
-        discard store.Remove(values.Must(localNote).Id())
+        discard store.Remove(noteOf(localNote).Id())
         break
     }
     match failure5 {

@@ -10,7 +10,7 @@ import sit
 extern c fn forkWriter() i32 as fork
 extern c fn endWriter(status i32) void as _exit
 extern c fn napMicros(amount u32) i32 as usleep
-extern c fn waitWriter(process i32, &status i32, options i32) i32 as waitpid
+extern c fn waitWriter(process i32, status *i32, options i32) i32 as waitpid
 
 @threadlocal
 var chanceKept platform.Rand = platform.NoRand()
@@ -41,9 +41,17 @@ fn openStore(folder String) sinty.NoteStore {
     store
 }
 
+/// The note that a search must have found.
+fn noteOf(found Option<sinty.Note>) sinty.Note {
+    match found {
+        Some(note): note.Clone()
+        None: panic("the note is missing")
+    }
+}
+
 fn skipped(reason String) void { values.Print("skipped: " + reason + "\n") }
 
-fn secondsSince(start i64) f64 { f64.From(values.MonotonicMicros() - start) / 1000000.0 }
+fn secondsSince(start i64) f64 { values.RealOfI64(values.MonotonicMicros() - start) / 1000000.0 }
 
 fn mustSave(store sinty.NoteStore, note sinty.Note) void {
     const saved = saveNote(store, note, true) else fault { panic(fault.Message) }

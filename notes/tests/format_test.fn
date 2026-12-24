@@ -11,7 +11,6 @@ import sinty.poppler
 import sinty.streams
 import sinty.values
 import sinty.xmldoc
-import sinty.zip
 import sit
 import std.format
 import std.text as strings
@@ -420,8 +419,7 @@ fn checkHistoryAndTrash() void {
             failure = .Some(fault)
             break
         }
-        const restored = got.Clone()
-        values.Assert(!restored.IsNone() && !store.Lookup(n.Id()).IsNone() && trash.Items().Size() == 0)
+        values.Assert(!got.IsNone() && !store.Lookup(n.Id()).IsNone() && trash.Items().Size() == 0)
         const done2 = trash.Put(values.Must(store.Lookup(n.Id()))) else fault {
             failure = .Some(fault)
             break
@@ -684,10 +682,11 @@ fn checkImportRealFiles() void {
     const got3 = got.Clone()
     const err2 = err.Clone()
     const loop2 = loop.Clone()
-    fibers.Start(fn() void capture(store, $got3, $err2, $loop2) {
+    const kept = store.Clone()
+    fibers.Start(fn() void capture($kept, $got3, $err2, $loop2) {
         var failure Option<values.Fault> = .None
         while true {
-            const outcome = ImporterImportFile(platform.FileForPath(Fixture("sample.enex")), store, "Imported")
+            const outcome = ImporterImportFile(platform.FileForPath(Fixture("sample.enex")), kept, "Imported")
             const got2 = outcome else fault {
                 failure = .Some(fault)
                 break
@@ -719,14 +718,14 @@ fn checkImportRealFiles() void {
             trip = .Some(n)
         }
     }
-    values.Assert(!trip.IsNone() && values.Must(trip).Folder() == "Imported")
-    values.Assert(strings.Contains(values.Must(trip).Body(), "- [x] Book the hotel") && strings.Contains(values.Must(trip).Body(), "- [ ] Pack the **charger**"))
-    values.Assert(strings.Contains(values.Must(trip).Body(), "[the map](https://example.org/map)"))
-    values.Assert(strings.Contains(values.Must(trip).Body(), "![") && strings.Contains(values.Must(trip).Body(), "attachments/" + values.Must(trip).Id() + "/red.png"))
-    values.Assert(values.FileExists(values.JoinPath([strings.Copy(dir), "attachments", values.Must(trip).Id(), "red.png"])))
-    values.Assert(strings.Contains(values.Must(trip).Body(), "| Day | City |"))
-    values.Assert(strings.Contains(values.Must(trip).Body(), "Tags: travel, todo"))
-    values.Assert(platform.DateTimeFromUnixUtc(values.Must(trip).Created()).GetDayOfMonth() == 10)
+    values.Assert(!trip.IsNone() && noteOf(trip).Folder() == "Imported")
+    values.Assert(strings.Contains(noteOf(trip).Body(), "- [x] Book the hotel") && strings.Contains(noteOf(trip).Body(), "- [ ] Pack the **charger**"))
+    values.Assert(strings.Contains(noteOf(trip).Body(), "[the map](https://example.org/map)"))
+    values.Assert(strings.Contains(noteOf(trip).Body(), "![") && strings.Contains(noteOf(trip).Body(), "attachments/" + noteOf(trip).Id() + "/red.png"))
+    values.Assert(values.FileExists(values.JoinPath([strings.Copy(dir), "attachments", noteOf(trip).Id(), "red.png"])))
+    values.Assert(strings.Contains(noteOf(trip).Body(), "| Day | City |"))
+    values.Assert(strings.Contains(noteOf(trip).Body(), "Tags: travel, todo"))
+    values.Assert(platform.DateTimeFromUnixUtc(noteOf(trip).Created()).GetDayOfMonth() == 10)
     var data = values.NoOctets()
     var failure Option<values.Fault> = .None
     while true {

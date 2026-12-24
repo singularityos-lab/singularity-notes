@@ -62,7 +62,7 @@ fn checkStoreSaveLoadSearch() void {
         values.Assert(notesOf(again.Search("EGGS")).Size() == 1)
         values.Assert(notesOf(again.SearchFolder("", "Work")).Size() == 1)
         const folders = again.Folders()
-        values.Assert(folders.Size() == 3)
+        values.Assert(folders.Len() == 3)
         values.Assert(folders.At(0) == "Empty" && folders.At(1) == "Home" && folders.At(2) == "Work")
         discard again.Remove(a.Id())
         values.Assert(!values.FileExists(store.PathFor(a.Id())))
@@ -134,10 +134,10 @@ fn checkLegacyImport() void {
     store.Load()
     const quick = store.Lookup(sinty.QuickNoteId())
     values.Assert(!quick.IsNone())
-    values.Assert(values.Must(quick).Body() == "Call the plumber\nTuesday")
-    values.Assert(values.Must(quick).Pinned())
+    values.Assert(noteOf(quick).Body() == "Call the plumber\nTuesday")
+    values.Assert(noteOf(quick).Pinned())
     const sticky = store.Lookup("widget-w42")
-    values.Assert(!sticky.IsNone() && values.Must(sticky).Body() == "Sticky from the desktop")
+    values.Assert(!sticky.IsNone() && noteOf(sticky).Body() == "Sticky from the desktop")
     values.Assert(allNotes(store).Size() == 2)
     values.Assert(values.FileExists(data + "/quick-notes.txt"))
     values.Assert(store.ImportLegacy() == 0)
@@ -211,7 +211,7 @@ fn checkConcurrentSavesMerge() void {
         values.Assert(mine.Folder() == "Work")
         const fresh = openStore(dir)
         const back = fresh.Lookup(created.Id())
-        values.Assert(values.Must(back).Body() == "Plan\nFIRST\nsecond\nTHIRD" && values.Must(back).Pinned() && values.Must(back).Folder() == "Work")
+        values.Assert(noteOf(back).Body() == "Plan\nFIRST\nsecond\nTHIRD" && noteOf(back).Pinned() && noteOf(back).Folder() == "Work")
         values.Assert(allNotes(fresh).Size() == 1)
         break
     }
@@ -332,7 +332,7 @@ fn writerEnded(process i32) bool {
     if process <= 0 return false
     var status = -1
     // SAFETY: the process was started by this test and is waited for once.
-    unsafe { return waitWriter(process, &status, 0) == process && status == 0 }
+    unsafe { return waitWriter(process, addressOf(status), 0) == process && status == 0 }
 }
 
 fn checkTwoProcessesKeepEveryEdit() void {
@@ -350,8 +350,8 @@ fn checkTwoProcessesKeepEveryEdit() void {
     var failure Option<values.Fault> = .None
     while true {
         created = .Some(values.Must(store.Create(body.Text(), "")))
-        const first = startWriter(dir, values.Must(created).Id(), "a", "A")
-        const second = startWriter(dir, values.Must(created).Id(), "b", "B")
+        const first = startWriter(dir, noteOf(created).Id(), "a", "A")
+        const second = startWriter(dir, noteOf(created).Id(), "b", "B")
         values.Assert(writerEnded(first) && writerEnded(second))
         break
     }
@@ -362,7 +362,7 @@ fn checkTwoProcessesKeepEveryEdit() void {
         None: {}
     }
     const fresh = openStore(dir)
-    const result = values.Must(fresh.Lookup(values.Must(created).Id())).Body()
+    const result = values.Must(fresh.Lookup(noteOf(created).Id())).Body()
     for i in range(0, 40, 1) {
         if !strings.Contains(result + "\n", "\nA" + format.I32(i) + "\n") {
             panic("lost A" + format.I32(i) + ":\n" + result)

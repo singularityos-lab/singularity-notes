@@ -265,10 +265,11 @@ fn checkImportIntoStore() void {
     const got3 = got.Clone()
     const err2 = err.Clone()
     const loop2 = loop.Clone()
-    fibers.Start(fn() void capture(store, $got3, $err2, $loop2) {
+    const kept = store.Clone()
+    fibers.Start(fn() void capture($kept, $got3, $err2, $loop2) {
         var failure Option<values.Fault> = .None
         while true {
-            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("tika1.one")), store, "OneNote")
+            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("tika1.one")), kept, "OneNote")
             const got2 = outcome else fault {
                 failure = .Some(fault)
                 break
@@ -306,11 +307,11 @@ fn checkImportIntoStore() void {
     }
     values.Assert(notes == 2)
     values.Assert(!first.IsNone())
-    values.Assert(values.Must(first).Created() == 1336059427)
-    values.Assert(values.Must(first).Modified() == 1446572147)
-    const prefix = "attachments/" + values.Must(first).Id() + "/"
-    values.Assert(strings.Contains(values.Must(first).Body(), prefix))
-    const blocks = RichTextParse(PageDocParse(values.Must(first).Body()).Body())
+    values.Assert(noteOf(first).Created() == 1336059427)
+    values.Assert(noteOf(first).Modified() == 1446572147)
+    const prefix = "attachments/" + noteOf(first).Id() + "/"
+    values.Assert(strings.Contains(noteOf(first).Body(), prefix))
+    const blocks = RichTextParse(PageDocParse(noteOf(first).Body()).Body())
     var loaded = 0
     for b in blocks.Items() {
         if b.Kind() != BlockKind.Image continue
@@ -347,10 +348,11 @@ fn checkImportIntoStore() void {
     const word2 = word.Clone()
     const err3 = err.Clone()
     const loop222 = loop22.Clone()
-    fibers.Start(fn() void capture(store, $word2, $err3, $loop222) {
+    const kept2 = store.Clone()
+    fibers.Start(fn() void capture($kept2, $word2, $err3, $loop222) {
         var failure Option<values.Fault> = .None
         while true {
-            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("testOneNoteEmbeddedWordDoc.one")), store, "OneNote")
+            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("testOneNoteEmbeddedWordDoc.one")), kept2, "OneNote")
             const got4 = outcome else fault {
                 failure = .Some(fault)
                 break
@@ -512,10 +514,11 @@ fn checkInkImportRoundTrip() void {
     const err = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
     const err2 = err.Clone()
     const loop2 = loop.Clone()
-    fibers.Start(fn() void capture(store, $err2, $loop2) {
+    const kept3 = store.Clone()
+    fibers.Start(fn() void capture($kept3, $err2, $loop2) {
         var failure Option<values.Fault> = .None
         while true {
-            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("onenote-rs-handwriting.one")), store, "Ink")
+            const outcome = ImporterImportFile(platform.FileForPath(oneFixture("onenote-rs-handwriting.one")), kept3, "Ink")
             const got = outcome else fault {
                 failure = .Some(fault)
                 break
@@ -547,7 +550,7 @@ fn checkInkImportRoundTrip() void {
         }
     }
     values.Assert(!note.IsNone())
-    const blocks = RichTextParse(PageDocParse(values.Must(note).Body()).Body())
+    const blocks = RichTextParse(PageDocParse(noteOf(note).Body()).Body())
     var ink = NoBlock()
     for b in blocks.Items() {
         if b.Kind() == BlockKind.Ink {
@@ -555,7 +558,7 @@ fn checkInkImportRoundTrip() void {
         }
     }
     values.Assert(!ink.IsNull())
-    values.Assert(strings.StartsWith(ink.Image(), "attachments/" + values.Must(note).Id() + "/ink-") && strings.EndsWith(ink.Image(), ".svg"))
+    values.Assert(strings.StartsWith(ink.Image(), "attachments/" + noteOf(note).Id() + "/ink-") && strings.EndsWith(ink.Image(), ".svg"))
     const original = HandwritingPage()
     var source = NoInkDoc()
     const table = original.Inks()

@@ -570,19 +570,19 @@ fn checkNetParity() void {
             strokes.Add(st.Clone())
         }
         var width = 0
-        const img = HwNetRender(strokes, &width)
+        const img = HwNetRender(strokes, &width) else { panic("nothing was drawn") }
         var ink = 0.0
-        for v in img.Items() {
-            ink += v
+        for at in range(0, img.Len(), 1) {
+            ink += img.At(at)
         }
         values.Assert(width == values.IntOfI64(o.GetIntMember("width")))
         values.Assert(numeric.Abs(ink - o.GetDoubleMember("ink")) < 0.5)
         var t = 0
-        const lp = net.Forward(img, width, &t)
+        const lp = net.Forward(img, width, &t) else { panic("the network gave no answer") }
         values.Assert(t == values.IntOfI64(o.GetIntMember("steps")))
         const want = o.GetArrayMember("logprob")
-        values.Assert(want.GetLength() == values.UintOfI32(lp.Size()))
-        for i in range(0, lp.Size(), 1) {
+        values.Assert(want.GetLength() == values.UintOfI32(lp.Len()))
+        for i in range(0, lp.Len(), 1) {
             worst = numeric.Max(worst, numeric.Abs(lp.At(i) - want.GetDoubleElement(values.UintOfI32(i))))
         }
         values.Assert(net.Greedy(lp, t) == o.GetStringMember("greedy"))
