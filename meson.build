@@ -160,6 +160,7 @@ if get_option('legacy_vala')
 else
   foundation_binary = get_option('foundation_binary')
   if foundation_binary == ''
+    run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-notes', check: true)
     custom_target('singularity-notes',
       output: 'singularity-notes',
       command: [find_program('foundationc'), 'build', meson.current_source_dir() / 'singularity-notes',
@@ -183,6 +184,7 @@ else
   ]
   foreach module : modules
     if module[4] == ''
+      run_command('foundation', 'package', 'prepare', meson.current_source_dir(), check: true)
       bundle = custom_target(module[0] + '-bundle',
         output: module[0] + '-bundle',
         command: [find_program('foundationc'), 'build-library', meson.current_source_dir() / module[1],
