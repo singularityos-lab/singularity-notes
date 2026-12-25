@@ -5,6 +5,7 @@ import sinty.drawing
 import sinty.i18n
 import sinty.numeric
 import sinty.platform
+import sinty.scan
 import sinty.values
 import sit
 import std.text as strings
@@ -472,7 +473,7 @@ fn NewFuncNode(name String, arg MathNode) FuncNode {
 }
 
 struct mathParserData {
-    s String
+    s scan.Text
     i i32
 }
 
@@ -487,16 +488,16 @@ struct MathParser implements cells.Handle<MathParser> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn S(self) String { cells.Read(self.cell, fn(data mathParserData) String { strings.Copy(data.s) }) }
+    fn S(self) scan.Text { cells.Read(self.cell, fn(data mathParserData) scan.Text { data.s.Clone() }) }
 
-    fn SetS(self, value String) void { self.cell.Edit(fn(&data mathParserData) void capture(value) { data.s = strings.Copy(value) }) }
+    fn SetS(self, value String) void { self.cell.Edit(fn(&data mathParserData) void capture(value) { data.s = scan.NewText(strings.Copy(value)) }) }
 
     fn I(self) i32 { cells.Read(self.cell, fn(data mathParserData) i32 { data.i }) }
 
     fn SetI(self, value i32) void { self.cell.Edit(fn(&data mathParserData) void capture(value) { data.i = value }) }
 
     fn Skip(self) void {
-        while self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 32 || cells.ByteAt(self.S(), self.I()) == 9) {
+        while self.I() < self.S().Len() && (self.S().ByteAt(self.I()) == 32 || self.S().ByteAt(self.I()) == 9) {
             self.SetI(self.I() + 1)
         }
     }
@@ -506,10 +507,10 @@ struct MathParser implements cells.Handle<MathParser> {
         var left = got.Clone()
         while true {
             self.Skip()
-            if self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 43 || cells.ByteAt(self.S(), self.I()) == 45) {
+            if self.I() < self.S().Len() && (self.S().ByteAt(self.I()) == 43 || self.S().ByteAt(self.I()) == 45) {
                 const before = self.I()
                 self.SetI(self.I() + 1)
-                const op = cells.ByteAt(self.S(), before)
+                const op = self.S().ByteAt(before)
                 const got2 = self.ParseProduct() else fault { return .Err(fault) }
                 left = NewBinNode(op, left, got2).base.Clone()
             } else {
@@ -524,14 +525,14 @@ struct MathParser implements cells.Handle<MathParser> {
         var left = got.Clone()
         while true {
             self.Skip()
-            if self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 42 || cells.ByteAt(self.S(), self.I()) == 47) {
+            if self.I() < self.S().Len() && (self.S().ByteAt(self.I()) == 42 || self.S().ByteAt(self.I()) == 47) {
                 const before = self.I()
                 self.SetI(self.I() + 1)
-                const op = cells.ByteAt(self.S(), before)
+                const op = self.S().ByteAt(before)
                 const got2 = self.ParseUnary() else fault { return .Err(fault) }
                 left = NewBinNode(op, left, got2).base.Clone()
             } else {
-                if self.I() < cells.Length(self.S()) && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) || cells.ByteAt(self.S(), self.I()) == 40 || cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) || cells.ByteAt(self.S(), self.I()) == 46) {
+                if self.I() < self.S().Len() && (cells.IsLetter(values.UintOfI8(values.SmallOfU8(self.S().ByteAt(self.I())))) || self.S().ByteAt(self.I()) == 40 || cells.IsDigit(values.UintOfI8(values.SmallOfU8(self.S().ByteAt(self.I())))) || self.S().ByteAt(self.I()) == 46) {
                     const got2 = self.ParsePower() else fault { return .Err(fault) }
                     left = NewBinNode(42, left, got2).base.Clone()
                 } else {
@@ -544,12 +545,12 @@ struct MathParser implements cells.Handle<MathParser> {
 
     fn ParseUnary(self) Result<MathNode, values.Fault> {
         self.Skip()
-        if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 45 {
+        if self.I() < self.S().Len() && self.S().ByteAt(self.I()) == 45 {
             self.SetI(self.I() + 1)
             const got = self.ParseUnary() else fault { return .Err(fault) }
             return .Ok(NewNegNode(got).base.Clone())
         }
-        if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 43 {
+        if self.I() < self.S().Len() && self.S().ByteAt(self.I()) == 43 {
             self.SetI(self.I() + 1)
             const got = self.ParseUnary() else fault { return .Err(fault) }
             return .Ok(got.Clone())
@@ -562,7 +563,7 @@ struct MathParser implements cells.Handle<MathParser> {
         const got = self.ParseAtom() else fault { return .Err(fault) }
         const b = got.Clone()
         self.Skip()
-        if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 94 {
+        if self.I() < self.S().Len() && self.S().ByteAt(self.I()) == 94 {
             self.SetI(self.I() + 1)
             const got2 = self.ParseUnary() else fault { return .Err(fault) }
             return .Ok(NewBinNode(94, b, got2).base.Clone())
@@ -572,16 +573,16 @@ struct MathParser implements cells.Handle<MathParser> {
 
     fn ParseAtom(self) Result<MathNode, values.Fault> {
         self.Skip()
-        if self.I() >= cells.Length(self.S()) {
+        if self.I() >= self.S().Len() {
             return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.TrIn("singularity-notes", "The expression ends too early")))
         }
-        const c = cells.ByteAt(self.S(), self.I())
+        const c = self.S().ByteAt(self.I())
         if c == 40 {
             self.SetI(self.I() + 1)
             const got = self.ParseSum() else fault { return .Err(fault) }
             const n = got.Clone()
             self.Skip()
-            if self.I() >= cells.Length(self.S()) || cells.ByteAt(self.S(), self.I()) != 41 {
+            if self.I() >= self.S().Len() || self.S().ByteAt(self.I()) != 41 {
                 return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.TrIn("singularity-notes", "A closing parenthesis is missing")))
             }
             self.SetI(self.I() + 1)
@@ -589,26 +590,26 @@ struct MathParser implements cells.Handle<MathParser> {
         }
         if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 {
             const start = self.I()
-            while self.I() < cells.Length(self.S()) && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) || cells.ByteAt(self.S(), self.I()) == 46 || cells.ByteAt(self.S(), self.I()) == 44) {
+            while self.I() < self.S().Len() && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(self.S().ByteAt(self.I())))) || self.S().ByteAt(self.I()) == 46 || self.S().ByteAt(self.I()) == 44) {
                 self.SetI(self.I() + 1)
             }
-            if self.I() < cells.Length(self.S()) && (cells.ByteAt(self.S(), self.I()) == 101 || cells.ByteAt(self.S(), self.I()) == 69) && self.I() + 1 < cells.Length(self.S()) && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I() + 1)))) || cells.ByteAt(self.S(), self.I() + 1) == 45) {
+            if self.I() < self.S().Len() && (self.S().ByteAt(self.I()) == 101 || self.S().ByteAt(self.I()) == 69) && self.I() + 1 < self.S().Len() && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(self.S().ByteAt(self.I() + 1)))) || self.S().ByteAt(self.I() + 1) == 45) {
                 self.SetI(self.I() + 1)
-                if cells.ByteAt(self.S(), self.I()) == 45 {
+                if self.S().ByteAt(self.I()) == 45 {
                     self.SetI(self.I() + 1)
                 }
-                while self.I() < cells.Length(self.S()) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) {
+                while self.I() < self.S().Len() && cells.IsDigit(values.UintOfI8(values.SmallOfU8(self.S().ByteAt(self.I())))) {
                     self.SetI(self.I() + 1)
                 }
             }
-            return .Ok(NewNumNode(values.ParseReal(values.Replaced(cells.Substring(self.S(), start, self.I() - start), ",", "."))).base.Clone())
+            return .Ok(NewNumNode(values.ParseReal(values.Replaced(self.S().Substring(start, self.I() - start), ",", "."))).base.Clone())
         }
         if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) {
             const start = self.I()
-            while self.I() < cells.Length(self.S()) && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.S(), self.I())))) {
+            while self.I() < self.S().Len() && cells.IsLetter(values.UintOfI8(values.SmallOfU8(self.S().ByteAt(self.I())))) {
                 self.SetI(self.I() + 1)
             }
-            const name = values.Down(cells.Substring(self.S(), start, self.I() - start))
+            const name = values.Down(self.S().Substring(start, self.I() - start))
             if name == "x" return .Ok(NewVarNode().base.Clone())
             if name == "pi" return .Ok(NewNumNode(numeric.Pi()).base.Clone())
             if name == "e" return .Ok(NewNumNode(2.718281828459045).base.Clone())
@@ -616,7 +617,7 @@ struct MathParser implements cells.Handle<MathParser> {
             if funcs.Contains(name) {
                 self.Skip()
                 var arg = NoMathNode()
-                if self.I() < cells.Length(self.S()) && cells.ByteAt(self.S(), self.I()) == 40 {
+                if self.I() < self.S().Len() && self.S().ByteAt(self.I()) == 40 {
                     const got = self.ParseAtom() else fault { return .Err(fault) }
                     arg = got.Clone()
                 } else {
@@ -640,7 +641,7 @@ fn NoMathParser() MathParser { MathParser { cell = cells.NullCell<mathParserData
 fn mathParserFields() mathParserData {
 
     mathParserData {
-        s = ""
+        s = scan.NewText("")
         i = 0
     }
 }
@@ -662,8 +663,8 @@ fn MathParserParse(text String) Result<MathNode, values.Fault> {
     const got = p.ParseSum() else fault { return .Err(fault) }
     const n = got.Clone()
     p.Skip()
-    if p.I() < cells.Length(p.S()) {
-        return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-notes", "Unexpected “%s”"), cells.Substring(p.S(), p.I(), 1))))
+    if p.I() < p.S().Len() {
+        return .Err(values.NewFault("Singularity.Apps.Notes.MathError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-notes", "Unexpected “%s”"), p.S().Substring(p.I(), 1))))
     }
     return .Ok(n)
 }

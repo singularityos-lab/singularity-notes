@@ -44,3 +44,4 @@ dependency sinty.websocket ^0.1.0 registry foundation
 dependency sinty.xmldoc ^0.1.0 registry foundation
 dependency sinty.zip ^0.1.0 registry foundation
 dependency texts ^0.1.15 registry foundation
+dependency sinty.scan ^0.1.0 registry foundation
