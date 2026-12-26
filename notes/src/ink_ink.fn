@@ -671,11 +671,7 @@ fn InkDocLoad(path String) InkDoc {
     }
     match failure {
         Some(raised): {
-            if raised.Matches("GLib.FileError") {
-                const e = raised.Clone()
-                return doc
-            } else {
-            }
+            return doc
         }
         None: {}
     }

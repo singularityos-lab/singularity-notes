@@ -660,11 +660,7 @@ fn NoteClipEncodeImage(file String, &width i32, &height i32, &mime Option<String
     }
     match failure {
         Some(raised): {
-            if raised.Matches("GLib.FileError") {
-                const e = raised.Clone()
-                return values.NoOctets()
-            } else {
-            }
+            return values.NoOctets()
         }
         None: {}
     }

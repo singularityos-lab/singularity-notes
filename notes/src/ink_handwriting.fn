@@ -1101,11 +1101,7 @@ struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
         }
         match failure {
             Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                    const e = raised.Clone()
-                    return
-                } else {
-                }
+                return
             }
             None: {}
         }

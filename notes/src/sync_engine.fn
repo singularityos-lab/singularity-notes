@@ -383,12 +383,7 @@ struct SyncEngine implements cells.Handle<SyncEngine> {
         }
         match failure {
             Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                    const e = raised.Clone()
-                    local = .Some("")
-                } else {
-                    return .Err(raised.Clone())
-                }
+                local = .Some("")
             }
             None: {}
         }

@@ -339,13 +339,7 @@ struct Trash implements cells.Handle<Trash> {
                 }
                 match failure2 {
                     Some(raised): {
-                        if raised.Matches("GLib.FileError") {
-                            const e = raised.Clone()
-                            continue
-                        } else {
-                            failure = .Some(raised.Clone())
-                            break
-                        }
+                        continue
                     }
                     None: {}
                 }

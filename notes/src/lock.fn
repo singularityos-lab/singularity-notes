@@ -71,11 +71,7 @@ struct SectionLocks implements cells.Handle<SectionLocks> {
         }
         match failure {
             Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                    const e = raised.Clone()
-                    return false
-                } else {
-                }
+                return false
             }
             None: {}
         }
@@ -106,11 +102,7 @@ struct SectionLocks implements cells.Handle<SectionLocks> {
         }
         match failure {
             Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                    const e = raised.Clone()
-                    return false
-                } else {
-                }
+                return false
             }
             None: {}
         }

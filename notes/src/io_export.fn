@@ -421,11 +421,7 @@ struct Exporter implements cells.Handle<Exporter> {
         }
         match failure {
             Some(raised): {
-                if raised.Matches("GLib.FileError") {
-                    const e = raised.Clone()
-                    return ""
-                } else {
-                }
+                return ""
             }
             None: {}
         }
