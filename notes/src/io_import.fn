@@ -164,7 +164,7 @@ fn ClipperClip(url String, notesDir String, noteId String, cancellable streams.C
 }
 
 fn ClipperSaveBytes(bytes values.Octets, url String, notesDir String, noteId String) Result<String, values.Fault> {
-    var name = values.BaseName(cells.Split(url, "?", 0).At(0))
+    var name = values.BaseName(cells.Substring(url, 0, cells.IndexOf(url, "?", 0)))
     if name == "" || !strings.Contains(name, ".") {
         name = "picture.png"
     }

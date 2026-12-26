@@ -1033,7 +1033,7 @@ struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
         self.SetDictLoaded(true)
         const names = cells.Texts()
         for l in values.LanguageNames().Items() {
-            const baseName = cells.Split(cells.Split(l, ".", 0).At(0), "@", 0).At(0)
+            const baseName = cells.Split(cells.Substring(l, 0, cells.IndexOf(l, ".", 0)) + "@", "@", 2).At(0)
             if baseName == "C" || baseName == "POSIX" continue
             if !names.Contains(baseName) {
                 names.Add(strings.Copy(baseName))
@@ -1125,7 +1125,7 @@ struct HandwritingRecognizer implements cells.Handle<HandwritingRecognizer> {
                 const r = NewHwAffix()
                 r.SetSuffix(f.At(0) == "SFX")
                 r.SetStrip("" if f.At(2) == "0" else f.At(2))
-                const add = cells.Split(f.At(3), "/", 0).At(0)
+                const add = cells.Split(f.At(3) + "/", "/", 2).At(0)
                 r.SetAdd("" if add == "0" else strings.Copy(add))
                 HandwritingRecognizerParseCondition(r, f.At(4))
                 if !rules.Has(f.At(1)) {

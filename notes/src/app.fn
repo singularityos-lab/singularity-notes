@@ -387,7 +387,7 @@ struct NotesApp implements cells.Handle<NotesApp> {
             return
         }
         const d = NewPageDoc()
-        const first = cells.Strip(cells.Split(t, "\n", 0).At(0))
+        const first = cells.Strip(cells.Substring(t, 0, cells.IndexOf(t, "\n", 0)))
         d.SetTitle(cells.Substring(first, 0, cells.CharOffset(first, 80)) if cells.Length(first) > 80 else strings.Copy(first))
         d.SetBody(strings.Copy(t))
         self.Window().NewNote(d.Serialize())

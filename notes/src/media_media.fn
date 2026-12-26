@@ -142,7 +142,7 @@ struct RecordingObject implements cells.Handle<RecordingObject> {
     fn Transcribe(self) void {
         self.base.EmitStatus(i18n.TrIn("singularity-notes", "Transcribing the recording…"))
         const path = self.base.Resolve(self.Block().Image())
-        const lang = values.NewTextVar(cells.Split(values.LanguageNames().At(0), "_", 0).At(0))
+        const lang = values.NewTextVar(cells.Split(values.LanguageNames().At(0) + "_", "_", 2).At(0))
         if lang.Get() == "C" {
             lang.Set("")
         }
