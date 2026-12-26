@@ -2912,9 +2912,7 @@ fn HandwritingRecognizerRenderText(text String, desc String, size f64) Bitmap {
     l2.SetText(text)
     cr.MoveTo(f64.From(2 - ink.X), f64.From(2 - ink.Y))
     l2.Show(cr)
-    const rows = surface.Rows()
-    const data = rows
-    const stride = data.Size() / h
+    const pixels = surface.Load()
     const bm = NewBitmap()
     bm.SetW(w)
     bm.SetH(h)
@@ -2922,7 +2920,7 @@ fn HandwritingRecognizerRenderText(text String, desc String, size f64) Bitmap {
     bm.SetBaseline(2 - ink.Y + layout.Baseline() / 1024)
     for y in range(0, h, 1) {
         for x in range(0, w, 1) {
-            bm.Grid().Set(y * w + x, i32.From(data.At(y * stride + x)) > 110)
+            bm.Grid().Set(y * w + x, pixels.At(x, y) >> 24 > 110)
         }
     }
     return bm

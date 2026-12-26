@@ -267,13 +267,18 @@ fn checkDiff() void {
 
 fn SpinUntil(done SourceFunc, ms i32) bool {
     const end = values.MonotonicMicros() + i64.From(ms * 1000)
-    while !done.Call() {
-        if values.MonotonicMicros() > end return false
-        discard sit.Iterate(false)
-        pauseMicros(1000)
+    const ticking = sit.AddTimeout(0, 5, fn() bool { true })
+    var met = done.Call()
+    while !met && values.MonotonicMicros() < end {
+        discard sit.Iterate(true)
+        met = done.Call()
     }
-    return true
+    discard sit.RemoveSource(ticking)
+    met
 }
+
+/// Lets the connections that were just closed finish.
+fn settle() void { discard SpinUntil(NewSourceFunc(fn() bool { false }), 300) }
 
 fn checkLiveSession() void {
     const server = NewCollabServer(.Some("secret"))
@@ -421,6 +426,7 @@ fn checkLiveSession() void {
         c.DisconnectLive()
     }
     server.Stop()
+    settle()
 }
 
 fn checkWebAccess() void {
@@ -533,6 +539,7 @@ fn checkWebAccess() void {
     values.Assert(h.Status() == 200 && strings.Contains(h.Body(), "textarea"))
     values.Assert(allNotes(store).Size() == before + 1)
     web.Stop()
+    settle()
 }
 
 fn RunBot(link String, name String, typed String, seconds i32) i32 {
