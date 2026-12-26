@@ -14,10 +14,11 @@ import sinty.services
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct passwordDoneData {
-    run fn(String, String) bool
+    run shared.Shared<fn(String, String) bool>
 }
 
 struct PasswordDone implements cells.Handle<PasswordDone> {
@@ -31,17 +32,21 @@ struct PasswordDone implements cells.Handle<PasswordDone> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, password String, oldPassword String) bool { cells.Read(self.cell, fn(data passwordDoneData) bool capture(password, oldPassword) { runPasswordDone(data.run, password, oldPassword) }) }
+    fn Call(self, password String, oldPassword String) bool {
+        const held = cells.Read(self.cell, fn(data passwordDoneData) shared.Shared<fn(String, String) bool> { data.run.Clone() })
+        var given Option<bool> = .None
+        held.With(fn(run fn(String, String) bool) void capture(password, oldPassword, &given) { given = .Some(run(password, oldPassword)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoPasswordDone() PasswordDone { PasswordDone { cell = cells.NullCell<passwordDoneData>() } }
 
-fn NewPasswordDone($run fn(String, String) bool) PasswordDone { PasswordDone { cell = cells.NewCell<passwordDoneData>(passwordDoneData { run = run }) } }
-
-fn runPasswordDone(call fn(String, String) bool, password String, oldPassword String) bool { call(password, oldPassword) }
+fn NewPasswordDone($run fn(String, String) bool) PasswordDone { PasswordDone { cell = cells.NewCell<passwordDoneData>(passwordDoneData { run = shared.New<fn(String, String) bool>($run) }) } }
 
 struct checkerData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Checker implements cells.Handle<Checker> {
@@ -55,14 +60,15 @@ struct Checker implements cells.Handle<Checker> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data checkerData) void { runChecker(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data checkerData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoChecker() Checker { Checker { cell = cells.NullCell<checkerData>() } }
 
-fn NewChecker($run fn() void) Checker { Checker { cell = cells.NewCell<checkerData>(checkerData { run = run }) } }
-
-fn runChecker(call fn() void) void { call() }
+fn NewChecker($run fn() void) Checker { Checker { cell = cells.NewCell<checkerData>(checkerData { run = shared.New<fn() void>($run) }) } }
 
 struct notesWindowData {
     app NotesApp

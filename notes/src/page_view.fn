@@ -11,10 +11,11 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct fileChosenData {
-    run fn(platform.File) void
+    run shared.Shared<fn(platform.File) void>
 }
 
 struct FileChosen implements cells.Handle<FileChosen> {
@@ -28,14 +29,15 @@ struct FileChosen implements cells.Handle<FileChosen> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, f platform.File) void { self.cell.With(fn(data fileChosenData) void capture(f) { runFileChosen(data.run, f) }) }
+    fn Call(self, f platform.File) void {
+        const held = cells.Read(self.cell, fn(data fileChosenData) shared.Shared<fn(platform.File) void> { data.run.Clone() })
+        held.With(fn(run fn(platform.File) void) void capture(f) { run(f) })
+    }
 }
 
 fn NoFileChosen() FileChosen { FileChosen { cell = cells.NullCell<fileChosenData>() } }
 
-fn NewFileChosen($run fn(platform.File) void) FileChosen { FileChosen { cell = cells.NewCell<fileChosenData>(fileChosenData { run = run }) } }
-
-fn runFileChosen(call fn(platform.File) void, f platform.File) void { call(f) }
+fn NewFileChosen($run fn(platform.File) void) FileChosen { FileChosen { cell = cells.NewCell<fileChosenData>(fileChosenData { run = shared.New<fn(platform.File) void>($run) }) } }
 
 struct pageViewData {
     titleEntry Option<sit.Entry>

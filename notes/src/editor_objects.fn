@@ -11,6 +11,7 @@ import sinty.platform
 import sinty.values
 import sit
 import sit.gio
+import std.shared
 import std.text as strings
 
 struct menuHookData {
@@ -54,7 +55,7 @@ fn NewMenuHook(open Opener) MenuHook {
 }
 
 struct buildData {
-    run fn(sinty.ContextMenu) void
+    run shared.Shared<fn(sinty.ContextMenu) void>
 }
 
 struct Build implements cells.Handle<Build> {
@@ -68,17 +69,18 @@ struct Build implements cells.Handle<Build> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data buildData) void capture(menu) { runBuild(data.run, menu) }) }
+    fn Call(self, menu sinty.ContextMenu) void {
+        const held = cells.Read(self.cell, fn(data buildData) shared.Shared<fn(sinty.ContextMenu) void> { data.run.Clone() })
+        held.With(fn(run fn(sinty.ContextMenu) void) void capture(menu) { run(menu) })
+    }
 }
 
 fn NoBuild() Build { Build { cell = cells.NullCell<buildData>() } }
 
-fn NewBuild($run fn(sinty.ContextMenu) void) Build { Build { cell = cells.NewCell<buildData>(buildData { run = run }) } }
-
-fn runBuild(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
+fn NewBuild($run fn(sinty.ContextMenu) void) Build { Build { cell = cells.NewCell<buildData>(buildData { run = shared.New<fn(sinty.ContextMenu) void>($run) }) } }
 
 struct openerData {
-    run fn(sit.WidgetRef, f64, f64) void
+    run shared.Shared<fn(sit.WidgetRef, f64, f64) void>
 }
 
 struct Opener implements cells.Handle<Opener> {
@@ -92,14 +94,15 @@ struct Opener implements cells.Handle<Opener> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, w sit.WidgetRef, x f64, y f64) void { self.cell.With(fn(data openerData) void capture(w, x, y) { runOpener(data.run, w, x, y) }) }
+    fn Call(self, w sit.WidgetRef, x f64, y f64) void {
+        const held = cells.Read(self.cell, fn(data openerData) shared.Shared<fn(sit.WidgetRef, f64, f64) void> { data.run.Clone() })
+        held.With(fn(run fn(sit.WidgetRef, f64, f64) void) void capture(w, x, y) { run(w, x, y) })
+    }
 }
 
 fn NoOpener() Opener { Opener { cell = cells.NullCell<openerData>() } }
 
-fn NewOpener($run fn(sit.WidgetRef, f64, f64) void) Opener { Opener { cell = cells.NewCell<openerData>(openerData { run = run }) } }
-
-fn runOpener(call fn(sit.WidgetRef, f64, f64) void, w sit.WidgetRef, x f64, y f64) void { call(w, x, y) }
+fn NewOpener($run fn(sit.WidgetRef, f64, f64) void) Opener { Opener { cell = cells.NewCell<openerData>(openerData { run = shared.New<fn(sit.WidgetRef, f64, f64) void>($run) }) } }
 
 struct menusData {
     made bool

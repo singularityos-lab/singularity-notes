@@ -6,9 +6,10 @@ import sinty.drawing
 import sinty.i18n
 import sinty.values
 import sit
+import std.shared
 
 struct runnerData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Runner implements cells.Handle<Runner> {
@@ -22,14 +23,15 @@ struct Runner implements cells.Handle<Runner> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data runnerData) void { runRunner(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data runnerData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoRunner() Runner { Runner { cell = cells.NullCell<runnerData>() } }
 
-fn NewRunner($run fn() void) Runner { Runner { cell = cells.NewCell<runnerData>(runnerData { run = run }) } }
-
-fn runRunner(call fn() void) void { call() }
+fn NewRunner($run fn() void) Runner { Runner { cell = cells.NewCell<runnerData>(runnerData { run = shared.New<fn() void>($run) }) } }
 
 struct mathAssistantData {
     made bool

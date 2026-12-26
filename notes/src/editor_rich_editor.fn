@@ -13,6 +13,7 @@ import sinty.streams
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct richEditorPrintoutRequested {
@@ -394,7 +395,7 @@ fn NewLineStyle() LineStyle {
 }
 
 struct clipSourceData {
-    run fn() NoteClip
+    run shared.Shared<fn() NoteClip>
 }
 
 struct ClipSource implements cells.Handle<ClipSource> {
@@ -408,17 +409,21 @@ struct ClipSource implements cells.Handle<ClipSource> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) NoteClip { cells.Read(self.cell, fn(data clipSourceData) NoteClip { runClipSource(data.run) }) }
+    fn Call(self) NoteClip {
+        const held = cells.Read(self.cell, fn(data clipSourceData) shared.Shared<fn() NoteClip> { data.run.Clone() })
+        var given Option<NoteClip> = .None
+        held.With(fn(run fn() NoteClip) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoClipSource() ClipSource { ClipSource { cell = cells.NullCell<clipSourceData>() } }
 
-fn NewClipSource($run fn() NoteClip) ClipSource { ClipSource { cell = cells.NewCell<clipSourceData>(clipSourceData { run = run }) } }
-
-fn runClipSource(call fn() NoteClip) NoteClip { call() }
+fn NewClipSource($run fn() NoteClip) ClipSource { ClipSource { cell = cells.NewCell<clipSourceData>(clipSourceData { run = shared.New<fn() NoteClip>($run) }) } }
 
 struct linkTitleData {
-    run fn(String) String
+    run shared.Shared<fn(String) String>
 }
 
 struct LinkTitle implements cells.Handle<LinkTitle> {
@@ -432,17 +437,21 @@ struct LinkTitle implements cells.Handle<LinkTitle> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, href String) String { cells.Read(self.cell, fn(data linkTitleData) String capture(href) { runLinkTitle(data.run, href) }) }
+    fn Call(self, href String) String {
+        const held = cells.Read(self.cell, fn(data linkTitleData) shared.Shared<fn(String) String> { data.run.Clone() })
+        var given Option<String> = .None
+        held.With(fn(run fn(String) String) void capture(href, &given) { given = .Some(run(href)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoLinkTitle() LinkTitle { LinkTitle { cell = cells.NullCell<linkTitleData>() } }
 
-fn NewLinkTitle($run fn(String) String) LinkTitle { LinkTitle { cell = cells.NewCell<linkTitleData>(linkTitleData { run = run }) } }
-
-fn runLinkTitle(call fn(String) String, href String) String { call(href) }
+fn NewLinkTitle($run fn(String) String) LinkTitle { LinkTitle { cell = cells.NewCell<linkTitleData>(linkTitleData { run = shared.New<fn(String) String>($run) }) } }
 
 struct textHandlerData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct TextHandler implements cells.Handle<TextHandler> {
@@ -456,14 +465,15 @@ struct TextHandler implements cells.Handle<TextHandler> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String) void { self.cell.With(fn(data textHandlerData) void capture(text) { runTextHandler(data.run, text) }) }
+    fn Call(self, text String) void {
+        const held = cells.Read(self.cell, fn(data textHandlerData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(text) { run(text) })
+    }
 }
 
 fn NoTextHandler() TextHandler { TextHandler { cell = cells.NullCell<textHandlerData>() } }
 
-fn NewTextHandler($run fn(String) void) TextHandler { TextHandler { cell = cells.NewCell<textHandlerData>(textHandlerData { run = run }) } }
-
-fn runTextHandler(call fn(String) void, text String) void { call(text) }
+fn NewTextHandler($run fn(String) void) TextHandler { TextHandler { cell = cells.NewCell<textHandlerData>(textHandlerData { run = shared.New<fn(String) void>($run) }) } }
 
 struct weakRichEditor {
     cell cells.Weak<richEditorData>

@@ -7,10 +7,11 @@ import sinty.i18n
 import sinty.numeric
 import sinty.values
 import sit
+import std.shared
 import std.text as strings
 
 struct handwritingReplaceData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct HandwritingReplace implements cells.Handle<HandwritingReplace> {
@@ -24,14 +25,15 @@ struct HandwritingReplace implements cells.Handle<HandwritingReplace> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String) void { self.cell.With(fn(data handwritingReplaceData) void capture(text) { runHandwritingReplace(data.run, text) }) }
+    fn Call(self, text String) void {
+        const held = cells.Read(self.cell, fn(data handwritingReplaceData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(text) { run(text) })
+    }
 }
 
 fn NoHandwritingReplace() HandwritingReplace { HandwritingReplace { cell = cells.NullCell<handwritingReplaceData>() } }
 
-fn NewHandwritingReplace($run fn(String) void) HandwritingReplace { HandwritingReplace { cell = cells.NewCell<handwritingReplaceData>(handwritingReplaceData { run = run }) } }
-
-fn runHandwritingReplace(call fn(String) void, text String) void { call(text) }
+fn NewHandwritingReplace($run fn(String) void) HandwritingReplace { HandwritingReplace { cell = cells.NewCell<handwritingReplaceData>(handwritingReplaceData { run = shared.New<fn(String) void>($run) }) } }
 
 struct handwritingCorrectionData {
     strokes cells.List<Stroke>

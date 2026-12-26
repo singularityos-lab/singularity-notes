@@ -7,6 +7,7 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct linkPickerChosen {
@@ -15,7 +16,7 @@ struct linkPickerChosen {
 }
 
 struct plainFuncData {
-    run fn(String) String
+    run shared.Shared<fn(String) String>
 }
 
 struct PlainFunc implements cells.Handle<PlainFunc> {
@@ -29,14 +30,18 @@ struct PlainFunc implements cells.Handle<PlainFunc> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String) String { cells.Read(self.cell, fn(data plainFuncData) String capture(text) { runPlainFunc(data.run, text) }) }
+    fn Call(self, text String) String {
+        const held = cells.Read(self.cell, fn(data plainFuncData) shared.Shared<fn(String) String> { data.run.Clone() })
+        var given Option<String> = .None
+        held.With(fn(run fn(String) String) void capture(text, &given) { given = .Some(run(text)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoPlainFunc() PlainFunc { PlainFunc { cell = cells.NullCell<plainFuncData>() } }
 
-fn NewPlainFunc($run fn(String) String) PlainFunc { PlainFunc { cell = cells.NewCell<plainFuncData>(plainFuncData { run = run }) } }
-
-fn runPlainFunc(call fn(String) String, text String) String { call(text) }
+fn NewPlainFunc($run fn(String) String) PlainFunc { PlainFunc { cell = cells.NewCell<plainFuncData>(plainFuncData { run = shared.New<fn(String) String>($run) }) } }
 
 struct tagSummaryData {
     store Option<sinty.NoteStore>

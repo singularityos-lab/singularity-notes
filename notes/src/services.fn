@@ -11,10 +11,11 @@ import sinty.streams
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct closureData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Closure implements cells.Handle<Closure> {
@@ -28,14 +29,15 @@ struct Closure implements cells.Handle<Closure> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data closureData) void { runClosure(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data closureData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoClosure() Closure { Closure { cell = cells.NullCell<closureData>() } }
 
-fn NewClosure($run fn() void) Closure { Closure { cell = cells.NewCell<closureData>(closureData { run = run }) } }
-
-fn runClosure(call fn() void) void { call() }
+fn NewClosure($run fn() void) Closure { Closure { cell = cells.NewCell<closureData>(closureData { run = shared.New<fn() void>($run) }) } }
 
 struct taskBridgeData {
     made bool
@@ -338,7 +340,7 @@ fn LinkedTasksSyncFromTasks(store sinty.NoteStore) void {
 }
 
 struct applyData {
-    run fn(String, bool) void
+    run shared.Shared<fn(String, bool) void>
 }
 
 struct Apply implements cells.Handle<Apply> {
@@ -352,17 +354,18 @@ struct Apply implements cells.Handle<Apply> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String, replaceValue bool) void { self.cell.With(fn(data applyData) void capture(text, replaceValue) { runApply(data.run, text, replaceValue) }) }
+    fn Call(self, text String, replaceValue bool) void {
+        const held = cells.Read(self.cell, fn(data applyData) shared.Shared<fn(String, bool) void> { data.run.Clone() })
+        held.With(fn(run fn(String, bool) void) void capture(text, replaceValue) { run(text, replaceValue) })
+    }
 }
 
 fn NoApply() Apply { Apply { cell = cells.NullCell<applyData>() } }
 
-fn NewApply($run fn(String, bool) void) Apply { Apply { cell = cells.NewCell<applyData>(applyData { run = run }) } }
-
-fn runApply(call fn(String, bool) void, text String, replaceValue bool) void { call(text, replaceValue) }
+fn NewApply($run fn(String, bool) void) Apply { Apply { cell = cells.NewCell<applyData>(applyData { run = shared.New<fn(String, bool) void>($run) }) } }
 
 struct translateBridgeRunnerData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct TranslateBridgeRunner implements cells.Handle<TranslateBridgeRunner> {
@@ -376,14 +379,15 @@ struct TranslateBridgeRunner implements cells.Handle<TranslateBridgeRunner> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data translateBridgeRunnerData) void { runTranslateBridgeRunner(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data translateBridgeRunnerData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoTranslateBridgeRunner() TranslateBridgeRunner { TranslateBridgeRunner { cell = cells.NullCell<translateBridgeRunnerData>() } }
 
-fn NewTranslateBridgeRunner($run fn() void) TranslateBridgeRunner { TranslateBridgeRunner { cell = cells.NewCell<translateBridgeRunnerData>(translateBridgeRunnerData { run = run }) } }
-
-fn runTranslateBridgeRunner(call fn() void) void { call() }
+fn NewTranslateBridgeRunner($run fn() void) TranslateBridgeRunner { TranslateBridgeRunner { cell = cells.NewCell<translateBridgeRunnerData>(translateBridgeRunnerData { run = shared.New<fn() void>($run) }) } }
 
 struct translateBridgeData {
     made bool
