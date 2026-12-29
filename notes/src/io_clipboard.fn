@@ -340,7 +340,7 @@ struct NoteClip implements cells.Handle<NoteClip> {
     fn Html(self) String {
         const fragment = self.HtmlFragment()
         const style = NoteClipCheckStyle() if strings.StartsWith(fragment, NoteClipCheckStyle()) else ""
-        return "<html><head><meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"><meta name=\"generator\" content=\"Singularity Notes\">" + style + "</head><body>\n<!--StartFragment-->" + fragment + "<!--EndFragment-->\n</body></html>\n"
+        return "<html><head><meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"><meta name=\"generator\" content=\"Sinty Notes\">" + style + "</head><body>\n<!--StartFragment-->" + fragment + "<!--EndFragment-->\n</body></html>\n"
     }
 
     fn FileHtml(self, b Block) String {
