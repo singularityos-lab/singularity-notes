@@ -1,0 +1,2217 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-notes\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid " on %s"
+msgstr " il %s"
+
+msgid "%A, %e %B %Y   %H:%M"
+msgstr "%A %e %B %Y   %H:%M"
+
+#, c-format
+msgid "%d note changed on both sides; your version was kept as a copy"
+msgid_plural "%d notes changed on both sides; your versions were kept as copies"
+msgstr[0] "%d nota cambiata da entrambe le parti; la tua versione è stata conservata come copia"
+msgstr[1] "%d note cambiate da entrambe le parti; le tue versioni sono state conservate come copie"
+
+#, c-format
+msgid "%d page"
+msgid_plural "%d pages"
+msgstr[0] "%d pagina"
+msgstr[1] "%d pagine"
+
+#, c-format
+msgid "%d page imported"
+msgid_plural "%d pages imported"
+msgstr[0] "%d pagina importata"
+msgstr[1] "%d pagine importate"
+
+#, c-format
+msgid "%d page inserted"
+msgid_plural "%d pages inserted"
+msgstr[0] "%d pagina inserita"
+msgstr[1] "%d pagine inserite"
+
+#, c-format
+msgid "%d page, kept for 60 days"
+msgid_plural "%d pages, kept for 60 days"
+msgstr[0] "%d pagina, conservata per 60 giorni"
+msgstr[1] "%d pagine, conservate per 60 giorni"
+
+#, c-format
+msgid "%d replacement"
+msgid_plural "%d replacements"
+msgstr[0] "%d sostituzione"
+msgstr[1] "%d sostituzioni"
+
+#, c-format
+msgid "%d stroke turned into a shape"
+msgid_plural "%d strokes turned into shapes"
+msgstr[0] "%d tratto trasformato in forma"
+msgstr[1] "%d tratti trasformati in forme"
+
+#, c-format
+msgid "%d × %d"
+msgstr "%d × %d"
+
+#, c-format
+msgid "%s (paragraph)"
+msgstr "%s (paragrafo)"
+
+#, c-format
+msgid "%s joined the page"
+msgstr "%s è entrato nella pagina"
+
+#, c-format
+msgid "%s left the page"
+msgstr "%s è uscito dalla pagina"
+
+#, c-format
+msgid "%s, page %d"
+msgstr "%s, pagina %d"
+
+msgid "(empty paragraph)"
+msgstr "(paragrafo vuoto)"
+
+msgid "A closing parenthesis is missing"
+msgstr "Manca una parentesi chiusa"
+
+msgid "A free-form page to place ideas anywhere"
+msgstr "Una pagina libera dove mettere idee ovunque"
+
+msgid "A page for today"
+msgstr "Una pagina per oggi"
+
+msgid "Action Items"
+msgstr "Azioni"
+
+msgid "Add Link"
+msgstr "Aggiungi link"
+
+msgid "Add Page"
+msgstr "Aggiungi pagina"
+
+msgid "Add Picture"
+msgstr "Aggiungi immagine"
+
+msgid "Add Task"
+msgstr "Aggiungi attività"
+
+msgid "Add a note container to the free-form page"
+msgstr "Aggiungi un riquadro di note alla pagina libera"
+
+msgid "Add an account with Files in Online Accounts to share notebooks"
+msgstr "Aggiungi un account con File in Account online per condividere i blocchi note"
+
+msgid "Add to Tasks"
+msgstr "Aggiungi alle attività"
+
+msgid "Add to Tasks…"
+msgstr "Aggiungi ad Attività…"
+
+msgid "Address"
+msgstr "Indirizzo"
+
+msgid "Agenda"
+msgstr "Ordine del giorno"
+
+msgid "Align Column"
+msgstr "Allinea colonna"
+
+msgid "All Pages"
+msgstr "Tutte le pagine"
+
+msgid "All deleted pages and their attachments are removed for good."
+msgstr "Tutte le pagine eliminate e i loro allegati vengono rimossi per sempre."
+
+msgid "Allow Access"
+msgstr "Consenti accesso"
+
+#, c-format
+msgid "Also on this page: %s"
+msgstr "In questa pagina ci sono anche: %s"
+
+msgid "Alt Text"
+msgstr "Testo alternativo"
+
+msgid "Alt Text…"
+msgstr "Testo alternativo…"
+
+msgid "Arrow"
+msgstr "Freccia"
+
+msgid "Attach File"
+msgstr "Allega file"
+
+msgid "Attach a file"
+msgstr "Allega un file"
+
+msgid "Attachment"
+msgstr "Allegato"
+
+#, c-format
+msgid "Attachment: %s"
+msgstr "Allegato: %s"
+
+msgid "Attendees"
+msgstr "Partecipanti"
+
+msgid "Attendees, agenda, decisions and action items"
+msgstr "Partecipanti, ordine del giorno, decisioni e azioni"
+
+msgid "Audio"
+msgstr "Audio"
+
+#, c-format
+msgid "Audio recording, %s"
+msgstr "Registrazione audio, %s"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Black"
+msgstr "Nero"
+
+msgid "Blank Page"
+msgstr "Pagina vuota"
+
+msgid "Blue"
+msgstr "Blu"
+
+msgid "Body"
+msgstr "Corpo"
+
+msgid "Bold"
+msgstr "Grassetto"
+
+msgid "Book to Read"
+msgstr "Libro da leggere"
+
+msgid "Brainstorm"
+msgstr "Brainstorming"
+
+msgid "Brown"
+msgstr "Marrone"
+
+msgid "Bulleted List"
+msgstr "Elenco puntato"
+
+msgid "By Page"
+msgstr "Per pagina"
+
+msgid "By Section"
+msgstr "Per sezione"
+
+msgid "By Tag"
+msgstr "Per etichetta"
+
+msgid "Call Back"
+msgstr "Richiama"
+
+#, c-format
+msgid "Can't import %s: %s"
+msgstr "Impossibile importare %s: %s"
+
+#, c-format
+msgid "Can't reach the live session: %s"
+msgstr "Impossibile raggiungere la sessione dal vivo: %s"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Change"
+msgstr "Cambia"
+
+msgid "Change Password"
+msgstr "Cambia password"
+
+msgid "Change Password…"
+msgstr "Cambia password…"
+
+msgid "Change the date and time of this page"
+msgstr "Cambia la data e l'ora di questa pagina"
+
+msgid "Choose a Date"
+msgstr "Scegli una data"
+
+msgid "Choose a new name."
+msgstr "Scegli un nuovo nome."
+
+msgid "Choose when this page was written."
+msgstr "Scegli quando è stata scritta questa pagina."
+
+msgid "Clear Drawing"
+msgstr "Cancella disegno"
+
+msgid "Clear Formatting"
+msgstr "Cancella formattazione"
+
+msgid "Client Request"
+msgstr "Richiesta del cliente"
+
+msgid "Clipped from "
+msgstr "Ritagliato da "
+
+msgid "Clipping the page…"
+msgstr "Ritaglio della pagina…"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+msgid "Code"
+msgstr "Codice"
+
+msgid "Collapse"
+msgstr "Comprimi"
+
+msgid "Color"
+msgstr "Colore"
+
+msgid "Confirm Password"
+msgstr "Conferma password"
+
+msgid "Cons"
+msgstr "Contro"
+
+msgid "Contact"
+msgstr "Contatto"
+
+msgid "Contacts"
+msgstr "Contatti"
+
+msgid "Container"
+msgstr "Riquadro"
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Copy Equation"
+msgstr "Copia equazione"
+
+msgid "Copy Link"
+msgstr "Copia link"
+
+msgid "Copy Link to Page"
+msgstr "Copia link alla pagina"
+
+msgid "Copy Link to Paragraph"
+msgstr "Copia link al paragrafo"
+
+msgid "Copy Link to Section"
+msgstr "Copia link alla sezione"
+
+msgid "Copy Text from Picture"
+msgstr "Copia testo dall'immagine"
+
+msgid "Copy To"
+msgstr "Copia in"
+
+msgid "Copy as Spreadsheet Data"
+msgstr "Copia come dati per foglio di calcolo"
+
+msgid "Cornell layout with cues and a summary"
+msgstr "Metodo Cornell con spunti e riassunto"
+
+msgid "Correct"
+msgstr "Correggi"
+
+msgid "Correct Recognized Text"
+msgstr "Correggi il testo riconosciuto"
+
+msgid "Couldn't add the drawing space"
+msgstr "Impossibile aggiungere l'area di disegno"
+
+msgid "Couldn't export the table"
+msgstr "Impossibile esportare la tabella"
+
+msgid "Couldn't open the link"
+msgstr "Impossibile aprire il link"
+
+msgid "Couldn't read the Evernote file"
+msgstr "Impossibile leggere il file di Evernote"
+
+msgid "Couldn't read the clipboard"
+msgstr "Impossibile leggere gli appunti"
+
+msgid "Couldn't save the drawing"
+msgstr "Impossibile salvare il disegno"
+
+msgid "Couldn't save the picture"
+msgstr "Impossibile salvare l'immagine"
+
+msgid "Couldn't write the picture"
+msgstr "Impossibile scrivere l'immagine"
+
+msgid "Create"
+msgstr "Crea"
+
+msgid "Create Presentation"
+msgstr "Crea presentazione"
+
+msgid "Critical"
+msgstr "Critico"
+
+#, c-format
+msgid "Ctrl+click to open %s"
+msgstr "Ctrl+clic per aprire %s"
+
+msgid "Cues and Questions"
+msgstr "Spunti e domande"
+
+msgid "Current Password"
+msgstr "Password attuale"
+
+#, c-format
+msgid "Current version, %s"
+msgstr "Versione attuale, %s"
+
+msgid "Dark"
+msgstr "Scuro"
+
+msgid "Date"
+msgstr "Data"
+
+msgid "Date and Time"
+msgstr "Data e ora"
+
+msgid "Day"
+msgstr "Giorno"
+
+msgid "Decision"
+msgstr "Decisione"
+
+msgid "Decrease Indent"
+msgstr "Riduci rientro"
+
+msgid "Default Font"
+msgstr "Font predefinito"
+
+msgid "Default Language"
+msgstr "Lingua predefinita"
+
+msgid "Default Size"
+msgstr "Dimensione predefinita"
+
+msgid "Definition"
+msgstr "Definizione"
+
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "Delete Column"
+msgstr "Elimina colonna"
+
+msgid "Delete Container"
+msgstr "Elimina riquadro"
+
+msgid "Delete Forever"
+msgstr "Elimina per sempre"
+
+msgid "Delete Forever?"
+msgstr "Eliminare per sempre?"
+
+msgid "Delete Page"
+msgstr "Elimina pagina"
+
+msgid "Delete Row"
+msgstr "Elimina riga"
+
+msgid "Delete Table"
+msgstr "Elimina tabella"
+
+msgid "Delete Template"
+msgstr "Elimina modello"
+
+#, c-format
+msgid "Delete “%s”?"
+msgstr "Eliminare “%s”?"
+
+msgid "Deleted pages stay here for 60 days"
+msgstr "Le pagine eliminate restano qui per 60 giorni"
+
+msgid "Delete…"
+msgstr "Elimina…"
+
+msgid "Describe the picture for people who cannot see it."
+msgstr "Descrivi l'immagine per chi non può vederla."
+
+#, c-format
+msgid "Discriminant: Δ = b² - 4ac = %s"
+msgstr "Discriminante: Δ = b² - 4ac = %s"
+
+msgid "Discuss Later"
+msgstr "Da discutere"
+
+#, c-format
+msgid "Divide both sides by %s"
+msgstr "Dividi entrambi i lati per %s"
+
+msgid "Division by zero"
+msgstr "Divisione per zero"
+
+msgid "Documents"
+msgstr "Documenti"
+
+msgid "Double-click to edit the equation"
+msgstr "Doppio clic per modificare l'equazione"
+
+msgid "Double-click to open"
+msgstr "Doppio clic per aprire"
+
+msgid "Drag to change the width"
+msgstr "Trascina per cambiare la larghezza"
+
+msgid "Drag to make the drawing space taller or shorter"
+msgstr "Trascina per rendere l'area di disegno più alta o più bassa"
+
+msgid "Drag to move this note container"
+msgstr "Trascina per spostare questo riquadro di note"
+
+msgid "Drag to resize"
+msgstr "Trascina per ridimensionare"
+
+msgid "Draw"
+msgstr "Disegna"
+
+msgid "Drawing"
+msgstr "Disegno"
+
+msgid "Drawing Space"
+msgstr "Area di disegno"
+
+msgid "Drawing equations requires Formula."
+msgstr "Per disegnare le equazioni serve Formula."
+
+msgid "Due"
+msgstr "Scadenza"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Edit Equation"
+msgstr "Modifica equazione"
+
+#, c-format
+msgid "Editing live with %s"
+msgstr "Modifica dal vivo con %s"
+
+msgid "Ellipse"
+msgstr "Ellisse"
+
+msgid "Empty"
+msgstr "Vuoto"
+
+msgid "Empty Recycle Bin"
+msgstr "Svuota cestino"
+
+msgid "Empty the Recycle Bin?"
+msgstr "Svuotare il cestino?"
+
+msgid "End Session"
+msgstr "Termina sessione"
+
+msgid "Enter the code shown in Notes on your computer."
+msgstr "Inserisci il codice mostrato in Note sul tuo computer."
+
+msgid "Enter the current password and a new one."
+msgstr "Inserisci la password attuale e una nuova."
+
+msgid "Enter the password of this section."
+msgstr "Inserisci la password di questa sezione."
+
+msgid "Enter the password to see its pages"
+msgstr "Inserisci la password per vederne le pagine"
+
+msgid "Equation"
+msgstr "Equazione"
+
+msgid "Equation copied"
+msgstr "Equazione copiata"
+
+#, c-format
+msgid "Equation: %s = %s"
+msgstr "Equazione: %s = %s"
+
+msgid "Equation…"
+msgstr "Equazione…"
+
+msgid "Eraser"
+msgstr "Gomma"
+
+#, c-format
+msgid "Evaluate: %s"
+msgstr "Calcola: %s"
+
+msgid "Every tagged paragraph and to-do of your notebooks is listed on the right"
+msgstr "A destra sono elencati tutti i paragrafi etichettati e le cose da fare dei tuoi blocchi note"
+
+msgid "Expand"
+msgstr "Espandi"
+
+msgid "Export Page…"
+msgstr "Esporta pagina…"
+
+msgid "Export Section…"
+msgstr "Esporta sezione…"
+
+#, c-format
+msgid "Export “%s”"
+msgstr "Esporta “%s”"
+
+#, c-format
+msgid "Exported to %s"
+msgstr "Esportato in %s"
+
+msgid "Export…"
+msgstr "Esporta…"
+
+msgid "Extra Fine"
+msgstr "Molto sottile"
+
+msgid "Extra Thick"
+msgstr "Molto spesso"
+
+msgid "Faster"
+msgstr "Più veloce"
+
+msgid "File"
+msgstr "File"
+
+msgid "File not found"
+msgstr "File non trovato"
+
+msgid "Filter tags and text"
+msgstr "Filtra etichette e testo"
+
+msgid "Find"
+msgstr "Trova"
+
+msgid "Find Tags…"
+msgstr "Trova etichette…"
+
+msgid "Find in Page"
+msgstr "Trova nella pagina"
+
+msgid "Find in Page (Ctrl+F)"
+msgstr "Trova nella pagina (Ctrl+F)"
+
+msgid "Fine"
+msgstr "Sottile"
+
+msgid "Fix what Notes read. Notes learns your handwriting from each correction."
+msgstr "Correggi ciò che Note ha letto. Note impara la tua scrittura da ogni correzione."
+
+msgid "Folder in the Cloud"
+msgstr "Cartella nel cloud"
+
+msgid "Font"
+msgstr "Font"
+
+msgid "Font Size"
+msgstr "Dimensione del font"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Free-Form Page"
+msgstr "Pagina libera"
+
+msgid "Friday"
+msgstr "Venerdì"
+
+#, c-format
+msgid "Function: y = %s"
+msgstr "Funzione: y = %s"
+
+msgid "Give it a name."
+msgstr "Dagli un nome."
+
+msgid "Give the tag a name. It is available in every page."
+msgstr "Dai un nome all'etichetta. Sarà disponibile in ogni pagina."
+
+msgid "Goals"
+msgstr "Obiettivi"
+
+msgid "Goals, milestones, risks and contacts"
+msgstr "Obiettivi, traguardi, rischi e contatti"
+
+msgid "Gold"
+msgstr "Oro"
+
+#, c-format
+msgid "Graph of %s"
+msgstr "Grafico di %s"
+
+#, c-format
+msgid "Graph of y = %s"
+msgstr "Grafico di y = %s"
+
+msgid "Grateful For"
+msgstr "Grato per"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Grey"
+msgstr "Grigio"
+
+msgid "Grid"
+msgstr "Griglia"
+
+msgid "Handwriting"
+msgstr "Scrittura a mano"
+
+msgid "Handwriting converted to text"
+msgstr "Scrittura a mano convertita in testo"
+
+#, c-format
+msgid "Heading %d"
+msgstr "Titolo %d"
+
+msgid "Hide Ruler"
+msgstr "Nascondi righello"
+
+msgid "Hide Subpages"
+msgstr "Nascondi sottopagine"
+
+msgid "Highlight"
+msgstr "Evidenzia"
+
+msgid "Highlight (Ctrl+Shift+H)"
+msgstr "Evidenzia (Ctrl+Maiusc+H)"
+
+msgid "Highlighter"
+msgstr "Evidenziatore"
+
+msgid "Home"
+msgstr "Home"
+
+msgid "Horizontal Line"
+msgstr "Linea orizzontale"
+
+msgid "Idea"
+msgstr "Idea"
+
+msgid "Ideas"
+msgstr "Idee"
+
+msgid "If you forget the password nobody can recover these pages."
+msgstr "Se dimentichi la password nessuno può recuperare queste pagine."
+
+msgid "Immersive Reader"
+msgstr "Lettura immersiva"
+
+msgid "Import Notes"
+msgstr "Importa note"
+
+msgid "Important"
+msgstr "Importante"
+
+msgid "Import…"
+msgstr "Importa…"
+
+#, c-format
+msgid "In this notebook now: %s"
+msgstr "Ora in questo blocco note: %s"
+
+msgid "Increase Indent"
+msgstr "Aumenta rientro"
+
+msgid "Ink to Math"
+msgstr "Da inchiostro a formula"
+
+msgid "Ink to Shape"
+msgstr "Da inchiostro a forma"
+
+msgid "Ink to Text"
+msgstr "Da inchiostro a testo"
+
+msgid "Inline Code"
+msgstr "Codice nel testo"
+
+msgid "Insert"
+msgstr "Inserisci"
+
+msgid "Insert Below"
+msgstr "Inserisci sotto"
+
+msgid "Insert Column Left"
+msgstr "Inserisci colonna a sinistra"
+
+msgid "Insert Column Right"
+msgstr "Inserisci colonna a destra"
+
+msgid "Insert Graph"
+msgstr "Inserisci grafico"
+
+msgid "Insert Printout"
+msgstr "Inserisci stampa"
+
+msgid "Insert Row Above"
+msgstr "Inserisci riga sopra"
+
+msgid "Insert Row Below"
+msgstr "Inserisci riga sotto"
+
+msgid "Insert Solution"
+msgstr "Inserisci soluzione"
+
+msgid "Insert Table"
+msgstr "Inserisci tabella"
+
+msgid "Insert Text from Picture"
+msgstr "Inserisci testo dall'immagine"
+
+msgid "Insert Transcript in Page"
+msgstr "Inserisci la trascrizione nella pagina"
+
+msgid "Insert a drawing space"
+msgstr "Inserisci un'area di disegno"
+
+msgid "Insert a drawing space in the page"
+msgstr "Inserisci un'area di disegno nella pagina"
+
+msgid "Insert a link to a web address."
+msgstr "Inserisci un link a un indirizzo web."
+
+msgid "Insert a picture"
+msgstr "Inserisci un'immagine"
+
+msgid "Insert as Printout"
+msgstr "Inserisci come stampa"
+
+msgid "Insert the pages of a PDF"
+msgstr "Inserisci le pagine di un PDF"
+
+msgid "Install a speech synthesizer such as espeak-ng to read aloud"
+msgstr "Installa un sintetizzatore vocale come espeak-ng per la lettura ad alta voce"
+
+msgid "Install the Formula app to write equations"
+msgstr "Installa l'app Formula per scrivere equazioni"
+
+msgid "Invalid attachment name"
+msgstr "Nome dell'allegato non valido"
+
+#, c-format
+msgid "Invitation sent to %s"
+msgstr "Invito inviato a %s"
+
+msgid "Invite More People…"
+msgstr "Invita altre persone…"
+
+msgid "It has no pages."
+msgstr "Non ha pagine."
+
+#, c-format
+msgid "It is created in “%s”."
+msgstr "Viene creata in “%s”."
+
+msgid "Italic"
+msgstr "Corsivo"
+
+#, c-format
+msgid "Its %d page moves to the Recycle Bin."
+msgid_plural "Its %d pages move to the Recycle Bin."
+msgstr[0] "La sua pagina (%d) va nel cestino."
+msgstr[1] "Le sue %d pagine vanno nel cestino."
+
+msgid "Join"
+msgstr "Partecipa"
+
+msgid "Join Live Session"
+msgstr "Entra in una sessione dal vivo"
+
+msgid "Join Live Session…"
+msgstr "Entra in una sessione dal vivo…"
+
+msgid "Journal"
+msgstr "Diario"
+
+msgid "Keep Notes on This Computer"
+msgstr "Tieni le note su questo computer"
+
+msgid "Larger Text"
+msgstr "Testo più grande"
+
+msgid "Lasso Select"
+msgstr "Selezione a lazo"
+
+msgid "Later"
+msgstr "Più tardi"
+
+msgid "Leave Live Session"
+msgstr "Esci dalla sessione dal vivo"
+
+msgid "Leave the live page before moving Notes"
+msgstr "Esci dalla pagina dal vivo prima di spostare Note"
+
+msgid "Lecture"
+msgstr "Lezione"
+
+msgid "Lecture Notes"
+msgstr "Appunti di lezione"
+
+msgid "Left"
+msgstr "Sinistra"
+
+msgid "Light"
+msgstr "Chiaro"
+
+msgid "Line"
+msgstr "Riga"
+
+#, c-format
+msgid "Linear form: %s = 0"
+msgstr "Forma lineare: %s = 0"
+
+msgid "Link copied"
+msgstr "Link copiato"
+
+msgid "Link copied. Paste it in any page."
+msgstr "Link copiato. Incollalo in una pagina qualsiasi."
+
+msgid "Link the selected text to a web address."
+msgstr "Collega il testo selezionato a un indirizzo web."
+
+msgid "Link to a Page"
+msgstr "Link a una pagina"
+
+msgid "Link to a Page or Section"
+msgstr "Collega a una pagina o sezione"
+
+msgid "Link to a Page or Section…"
+msgstr "Link a una pagina o sezione…"
+
+msgid "Link to a Page, Section or Paragraph ([[)"
+msgstr "Link a una pagina, una sezione o un paragrafo ([[)"
+
+msgid "Linked page deleted"
+msgstr "Pagina collegata eliminata"
+
+msgid "Linked paragraph"
+msgstr "Paragrafo collegato"
+
+msgid "Linked section deleted"
+msgstr "Sezione collegata eliminata"
+
+msgid "Live Session"
+msgstr "Sessione dal vivo"
+
+msgid "Live session: waiting for others to join"
+msgstr "Sessione dal vivo: in attesa di altri partecipanti"
+
+msgid "Local Network"
+msgstr "Rete locale"
+
+msgid "Lock Now"
+msgstr "Blocca ora"
+
+msgid "Lock Protected Sections"
+msgstr "Blocca sezioni protette"
+
+msgid "Locked Page"
+msgstr "Pagina bloccata"
+
+msgid "Logarithm of a non-positive number"
+msgstr "Logaritmo di un numero non positivo"
+
+msgid "Make Subpage"
+msgstr "Rendi sottopagina"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Math"
+msgstr "Matematica"
+
+msgid "Math Assistant"
+msgstr "Assistente matematico"
+
+msgid "Math Assistant: solve and graph"
+msgstr "Assistente matematico: risolvi e disegna grafici"
+
+msgid "Medium"
+msgstr "Medio"
+
+msgid "Meeting"
+msgstr "Riunione"
+
+msgid "Meeting Notes"
+msgstr "Note di riunione"
+
+msgid "Meeting notes, to-do lists, lecture notes and more"
+msgstr "Note di riunione, cose da fare, appunti di lezione e altro"
+
+msgid "Mention this page in the task"
+msgstr "Cita questa pagina nell'attività"
+
+msgid "Milestone"
+msgstr "Traguardo"
+
+msgid "Milestones"
+msgstr "Traguardi"
+
+msgid "Monday"
+msgstr "Lunedì"
+
+msgid "Move Down"
+msgstr "Sposta in basso"
+
+msgid "Move Page Down"
+msgstr "Sposta pagina giù"
+
+msgid "Move Page Up"
+msgstr "Sposta pagina su"
+
+msgid "Move To"
+msgstr "Sposta in"
+
+msgid "Move Up"
+msgstr "Sposta in alto"
+
+#, c-format
+msgid "Move everything to one side: %s - (%s) = 0"
+msgstr "Porta tutto da un lato: %s - (%s) = 0"
+
+msgid "Movie to See"
+msgstr "Film da vedere"
+
+msgid "Music to Listen To"
+msgstr "Musica da ascoltare"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "New Code"
+msgstr "Nuovo codice"
+
+msgid "New Note"
+msgstr "Nuova nota"
+
+msgid "New Notebook"
+msgstr "Nuovo blocco note"
+
+msgid "New Notebook…"
+msgstr "Nuovo blocco note…"
+
+msgid "New Page"
+msgstr "Nuova pagina"
+
+msgid "New Page (Ctrl+N)"
+msgstr "Nuova pagina (Ctrl+N)"
+
+msgid "New Page from Template…"
+msgstr "Nuova pagina da modello…"
+
+msgid "New Page from a Template"
+msgstr "Nuova pagina da un modello"
+
+msgid "New Password"
+msgstr "Nuova password"
+
+msgid "New Section"
+msgstr "Nuova sezione"
+
+msgid "New Section Group"
+msgstr "Nuovo gruppo di sezioni"
+
+msgid "New Section Group…"
+msgstr "Nuovo gruppo di sezioni…"
+
+msgid "New Section…"
+msgstr "Nuova sezione…"
+
+msgid "New Subpage"
+msgstr "Nuova sottopagina"
+
+msgid "New Tag"
+msgstr "Nuova etichetta"
+
+msgid "New Tag…"
+msgstr "Nuova etichetta…"
+
+msgid "New pages can start from this one."
+msgstr "Le nuove pagine possono partire da questa."
+
+#, c-format
+msgid "New pages in “%s” start from %s"
+msgstr "Le nuove pagine in “%s” partono da %s"
+
+msgid "Next Sentence"
+msgstr "Frase successiva"
+
+msgid "Next Week"
+msgstr "Prossima settimana"
+
+msgid "Nextcloud Notes"
+msgstr "Nextcloud Notes"
+
+msgid "Nextcloud Notes or a WebDAV folder from Online Accounts"
+msgstr "Nextcloud Notes o una cartella WebDAV da Account online"
+
+msgid "No Due Date"
+msgstr "Nessuna scadenza"
+
+msgid "No Highlight"
+msgstr "Nessuna evidenziazione"
+
+msgid "No Page Selected"
+msgstr "Nessuna pagina selezionata"
+
+msgid "No Pages"
+msgstr "Nessuna pagina"
+
+msgid "No Pinned Pages"
+msgstr "Nessuna pagina fissata"
+
+msgid "No Results"
+msgstr "Nessun risultato"
+
+msgid "No Shading"
+msgstr "Nessuno sfondo"
+
+msgid "No additional text"
+msgstr "Nessun altro testo"
+
+msgid "No earlier versions yet. Versions are kept while you edit, every few minutes."
+msgstr "Ancora nessuna versione precedente. Le versioni si salvano mentre scrivi, ogni pochi minuti."
+
+msgid "No handwriting was recognized"
+msgstr "Nessuna scrittura riconosciuta"
+
+msgid "No notes match your search."
+msgstr "Nessuna nota corrisponde alla ricerca."
+
+#, c-format
+msgid "No page contains “%s”"
+msgstr "Nessuna pagina contiene “%s”"
+
+msgid "No pages"
+msgstr "Nessuna pagina"
+
+msgid "No pinned notes"
+msgstr "Nessuna nota fissata"
+
+msgid "No real solution found between -100 and 100"
+msgstr "Nessuna soluzione reale trovata tra -100 e 100"
+
+msgid "No shapes were recognized"
+msgstr "Nessuna forma riconosciuta"
+
+msgid "No speech recognition service is available. Turn on dictation in Settings or install a transcription engine."
+msgstr "Nessun servizio di riconoscimento vocale disponibile. Attiva la dettatura in Impostazioni o installa un motore di trascrizione."
+
+msgid "No speech was recognized"
+msgstr "Nessun parlato riconosciuto"
+
+msgid "No spreadsheet app is available"
+msgstr "Nessuna app per fogli di calcolo disponibile"
+
+msgid "No tagged paragraphs. Tag a paragraph from the Home tab or with Ctrl+1 to Ctrl+9."
+msgstr "Nessun paragrafo etichettato. Etichetta un paragrafo dalla scheda Home o con Ctrl+1 fino a Ctrl+9."
+
+msgid "No text was found in the picture"
+msgstr "Nessun testo trovato nell'immagine"
+
+msgid "None"
+msgstr "Nessuno"
+
+msgid "Not Synced"
+msgstr "Non sincronizzato"
+
+#, c-format
+msgid "Note received from %s"
+msgstr "Nota ricevuta da %s"
+
+msgid "Notebook Name"
+msgstr "Nome del blocco note"
+
+msgid "Notebook no longer shared"
+msgstr "Blocco note non più condiviso"
+
+msgid "Notebooks"
+msgstr "Blocchi note"
+
+msgid "Notebooks for ideas, lists, drawings and recordings, kept in sync with your accounts"
+msgstr "Blocchi note per idee, elenchi, disegni e registrazioni, sincronizzati con i tuoi account"
+
+msgid "Notes"
+msgstr "Note"
+
+msgid "Notes and Documents"
+msgstr "Note e documenti"
+
+msgid "Notes folder on WebDAV"
+msgstr "Cartella di note su WebDAV"
+
+msgid "Notes stay on this computer"
+msgstr "Le note restano su questo computer"
+
+msgid "Nothing was recorded while this line was written"
+msgstr "Non si stava registrando quando è stata scritta questa riga"
+
+msgid "Numbered List"
+msgstr "Elenco numerato"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "One file with the pictures inside"
+msgstr "Un file con le immagini dentro"
+
+msgid "One picture for each printed page"
+msgstr "Un'immagine per ogni pagina stampata"
+
+msgid "Online Accounts…"
+msgstr "Account online…"
+
+msgid "Only open to-dos"
+msgstr "Solo cose da fare aperte"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Open Notes"
+msgstr "Apri Note"
+
+msgid "Open a Shared Notebook"
+msgstr "Apri un blocco note condiviso"
+
+msgid "Open a Shared Notebook…"
+msgstr "Apri un blocco note condiviso…"
+
+msgid "Open a page to start a live session"
+msgstr "Apri una pagina per avviare una sessione dal vivo"
+
+msgid "Open in Spreadsheet"
+msgstr "Apri in Foglio di calcolo"
+
+msgid "OpenDocument Text"
+msgstr "Testo OpenDocument"
+
+msgid "Opening the shared notebook…"
+msgstr "Apertura del blocco note condiviso…"
+
+msgid "Opens in Word and Write"
+msgstr "Si apre in Word e Write"
+
+msgid "Opens in Write and LibreOffice"
+msgstr "Si apre in Write e LibreOffice"
+
+msgid "Option"
+msgstr "Opzione"
+
+msgid "Options"
+msgstr "Opzioni"
+
+msgid "Options, pros and cons, outcome"
+msgstr "Opzioni, pro e contro, esito"
+
+msgid "Orange"
+msgstr "Arancione"
+
+msgid "Original Size"
+msgstr "Dimensioni originali"
+
+msgid "Other Color…"
+msgstr "Altro colore…"
+
+msgid "Other Font…"
+msgstr "Altro font…"
+
+msgid "Outcome"
+msgstr "Esito"
+
+msgid "Owner"
+msgstr "Proprietario"
+
+msgid "PDF Document"
+msgstr "Documento PDF"
+
+msgid "PNG Pictures"
+msgstr "Immagini PNG"
+
+msgid "Page"
+msgstr "Pagina"
+
+msgid "Page Color"
+msgstr "Colore della pagina"
+
+msgid "Page Date and Time"
+msgstr "Data e ora della pagina"
+
+msgid "Page Title"
+msgstr "Titolo della pagina"
+
+msgid "Page Versions"
+msgstr "Versioni della pagina"
+
+msgid "Page Versions…"
+msgstr "Versioni della pagina…"
+
+msgid "Page copied"
+msgstr "Pagina copiata"
+
+msgid "Page moved to the Recycle Bin"
+msgstr "Pagina spostata nel cestino"
+
+msgid "Page no longer shared"
+msgstr "Pagina non più condivisa"
+
+msgid "Page version restored"
+msgstr "Versione della pagina ripristinata"
+
+msgid "Pages as they print"
+msgstr "Pagine come si stampano"
+
+msgid "Pages in locked sections stay on this device"
+msgstr "Le pagine nelle sezioni bloccate restano su questo dispositivo"
+
+msgid "Pages in password-protected sections cannot be edited live"
+msgstr "Le pagine nelle sezioni protette da password non si possono modificare dal vivo"
+
+msgid "Pages you write here appear in this list"
+msgstr "Le pagine che scrivi qui appaiono in questo elenco"
+
+#, c-format
+msgid "Parabola with vertex at (%s, %s)"
+msgstr "Parabola con vertice in (%s, %s)"
+
+msgid "Paragraph Style"
+msgstr "Stile del paragrafo"
+
+msgid "Password"
+msgstr "Password"
+
+#, c-format
+msgid "Password Protect “%s”"
+msgstr "Proteggi “%s” con password"
+
+msgid "Password Protect…"
+msgstr "Proteggi con password…"
+
+msgid "Password changed"
+msgstr "Password cambiata"
+
+msgid "Password protected"
+msgstr "Protetta da password"
+
+msgid "Paste the link that the host of the session copied for you."
+msgstr "Incolla il link che ti ha dato chi ospita la sessione."
+
+msgid "Pasted picture"
+msgstr "Immagine incollata"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Pen"
+msgstr "Penna"
+
+msgid "People on your network join with this link, in Notes under File, Join Live Session, or by scanning the code. Everyone edits this page at the same time and sees each other's cursor. The session ends when you leave it."
+msgstr "Le persone nella tua rete entrano con questo link, in Note da File, Entra in una sessione dal vivo, o scansionando il codice. Tutti modificano questa pagina insieme e vedono il cursore degli altri. La sessione termina quando esci."
+
+msgid "Permanently deletes the page and its attachments."
+msgstr "Elimina per sempre la pagina e i suoi allegati."
+
+msgid "Phone Number"
+msgstr "Numero di telefono"
+
+msgid "Phone and Browser Access"
+msgstr "Accesso da telefono e browser"
+
+msgid "Phone and Browser Access…"
+msgstr "Accesso da telefono e browser…"
+
+msgid "Pick a page from the list or start a new one"
+msgstr "Scegli una pagina dall'elenco o iniziane una nuova"
+
+msgid "Picture"
+msgstr "Immagine"
+
+msgid "Pictures"
+msgstr "Immagini"
+
+msgid "Pin"
+msgstr "Fissa"
+
+msgid "Pin Page"
+msgstr "Fissa pagina"
+
+msgid "Pin or Unpin"
+msgstr "Fissa o sblocca"
+
+msgid "Pin the pages you need often to keep them on top"
+msgstr "Fissa le pagine che ti servono spesso per tenerle in alto"
+
+msgid "Pink"
+msgstr "Rosa"
+
+msgid "Pinned"
+msgstr "Fissate"
+
+msgid "Pinned Notes"
+msgstr "Note fissate"
+
+msgid "Place note containers anywhere on the page instead of one flowing column"
+msgstr "Metti i riquadri di note ovunque nella pagina invece che in una sola colonna"
+
+msgid "Plain text with a folder of attachments"
+msgstr "Testo semplice con una cartella di allegati"
+
+msgid "Plans"
+msgstr "Piani"
+
+msgid "Play"
+msgstr "Riproduci"
+
+msgid "Play Here"
+msgstr "Riproduci qui"
+
+msgid "Play Recording from Here"
+msgstr "Riproduci la registrazione da qui"
+
+msgid "Play the recording from the moment this line was written"
+msgstr "Riproduci la registrazione dal momento in cui è stata scritta questa riga"
+
+msgid "Previous Sentence"
+msgstr "Frase precedente"
+
+msgid "Printout"
+msgstr "Stampa"
+
+msgid "Print…"
+msgstr "Stampa…"
+
+msgid "Priority 1"
+msgstr "Priorità 1"
+
+msgid "Priority 2"
+msgstr "Priorità 2"
+
+msgid "Project"
+msgstr "Progetto"
+
+msgid "Project A"
+msgstr "Progetto A"
+
+msgid "Project B"
+msgstr "Progetto B"
+
+msgid "Project Overview"
+msgstr "Panoramica del progetto"
+
+msgid "Promote Subpage"
+msgstr "Promuovi sottopagina"
+
+msgid "Pros"
+msgstr "Pro"
+
+msgid "Protected"
+msgstr "Protetta"
+
+msgid "Protected Page"
+msgstr "Pagina protetta"
+
+msgid "Protected Section"
+msgstr "Sezione protetta"
+
+msgid "Protected page"
+msgstr "Pagina protetta"
+
+msgid "Protected sections stay here"
+msgstr "Le sezioni protette restano qui"
+
+msgid "Purple"
+msgstr "Viola"
+
+#, c-format
+msgid "Quadratic form: %s = 0"
+msgstr "Forma quadratica: %s = 0"
+
+msgid "Question"
+msgstr "Domanda"
+
+msgid "Questions"
+msgstr "Domande"
+
+msgid "Quick Notes"
+msgstr "Note rapide"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Quote"
+msgstr "Citazione"
+
+msgid "Read Aloud"
+msgstr "Leggi ad alta voce"
+
+msgid "Read the page in a large, calm view and have it read aloud"
+msgstr "Leggi la pagina in una vista ampia e tranquilla e falla leggere ad alta voce"
+
+msgid "Read, search and edit your notes from a phone or any browser."
+msgstr "Leggi, cerca e modifica le tue note da un telefono o da qualsiasi browser."
+
+msgid "Reading the handwriting…"
+msgstr "Lettura della scrittura a mano…"
+
+msgid "Reading the text in the picture…"
+msgstr "Lettura del testo nell'immagine…"
+
+msgid "Recent Notes"
+msgstr "Note recenti"
+
+msgid "Record Audio"
+msgstr "Registra audio"
+
+msgid "Record Video"
+msgstr "Registra video"
+
+msgid "Record audio linked to your notes"
+msgstr "Registra audio collegato alle tue note"
+
+msgid "Record video linked to your notes"
+msgstr "Registra video collegato alle tue note"
+
+msgid "Recording added to the page"
+msgstr "Registrazione aggiunta alla pagina"
+
+#, c-format
+msgid "Recording audio %s"
+msgstr "Registrazione audio %s"
+
+msgid "Recording audio 0:00"
+msgstr "Registrazione audio 0:00"
+
+#, c-format
+msgid "Recording video %s"
+msgstr "Registrazione video %s"
+
+msgid "Recording video 0:00"
+msgstr "Registrazione video 0:00"
+
+msgid "Rectangle"
+msgstr "Rettangolo"
+
+msgid "Recycle Bin"
+msgstr "Cestino"
+
+msgid "Red"
+msgstr "Rosso"
+
+msgid "Redo"
+msgstr "Ripeti"
+
+msgid "Remember for Later"
+msgstr "Da ricordare"
+
+#, c-format
+msgid "Remove %s"
+msgstr "Rimuovi %s"
+
+msgid "Remove All Tags (Ctrl+0)"
+msgstr "Rimuovi tutte le etichette (Ctrl+0)"
+
+msgid "Remove Attachment"
+msgstr "Rimuovi allegato"
+
+msgid "Remove Equation"
+msgstr "Rimuovi equazione"
+
+msgid "Remove Line"
+msgstr "Rimuovi linea"
+
+msgid "Remove Password"
+msgstr "Rimuovi password"
+
+msgid "Remove Password…"
+msgstr "Rimuovi password…"
+
+msgid "Remove Picture"
+msgstr "Rimuovi immagine"
+
+msgid "Remove Recording"
+msgstr "Rimuovi registrazione"
+
+#, c-format
+msgid "Remove Tag “%s”"
+msgstr "Rimuovi etichetta “%s”"
+
+msgid "Rename"
+msgstr "Rinomina"
+
+#, c-format
+msgid "Rename “%s”"
+msgstr "Rinomina “%s”"
+
+msgid "Rename…"
+msgstr "Rinomina…"
+
+msgid "Replace"
+msgstr "Sostituisci"
+
+msgid "Restore"
+msgstr "Ripristina"
+
+msgid "Restore This Version"
+msgstr "Ripristina questa versione"
+
+msgid "Right"
+msgstr "Destra"
+
+msgid "Risks"
+msgstr "Rischi"
+
+msgid "Rotate Left"
+msgstr "Ruota a sinistra"
+
+msgid "Rotate Left 15°"
+msgstr "Ruota di 15° a sinistra"
+
+msgid "Rotate Right"
+msgstr "Ruota a destra"
+
+msgid "Rotate Right 15°"
+msgstr "Ruota di 15° a destra"
+
+msgid "Rule Lines"
+msgstr "Righe"
+
+msgid "Ruled Lines"
+msgstr "A righe"
+
+msgid "Ruler"
+msgstr "Righello"
+
+msgid "Ruler: draw straight lines along its edge; drag it to move, right-click to rotate"
+msgstr "Righello: traccia linee dritte lungo il bordo; trascinalo per spostarlo, clic destro per ruotarlo"
+
+msgid "Saturday"
+msgstr "Sabato"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save a Copy…"
+msgstr "Salva una copia…"
+
+msgid "Save as Template"
+msgstr "Salva come modello"
+
+msgid "Save as Template…"
+msgstr "Salva come modello…"
+
+msgid "Scan the code, or open"
+msgstr "Scansiona il codice, o apri"
+
+msgid "Schedule Meeting"
+msgstr "Fissa riunione"
+
+msgid "Search"
+msgstr "Cerca"
+
+msgid "Search All Notes"
+msgstr "Cerca in tutte le note"
+
+msgid "Search Notes"
+msgstr "Cerca in Note"
+
+msgid "Search notes"
+msgstr "Cerca nelle note"
+
+msgid "Search pages and sections"
+msgstr "Cerca pagine e sezioni"
+
+msgid "Search the solutions numerically"
+msgstr "Cerca le soluzioni numericamente"
+
+msgid "Section Color"
+msgstr "Colore della sezione"
+
+#, c-format
+msgid "Section in %s"
+msgstr "Sezione in %s"
+
+msgid "Sections and pages for a subject or a project"
+msgstr "Sezioni e pagine per una materia o un progetto"
+
+msgid "Send to…"
+msgstr "Invia a…"
+
+#, c-format
+msgid "Sent to %s"
+msgstr "Inviato a %s"
+
+msgid "Sepia"
+msgstr "Seppia"
+
+msgid "Settings are not available"
+msgstr "Impostazioni non disponibile"
+
+msgid "Seven days at a glance"
+msgstr "Sette giorni a colpo d'occhio"
+
+msgid "Shade the Whole Row"
+msgstr "Colora tutta la riga"
+
+msgid "Shading"
+msgstr "Sfondo"
+
+msgid "Share"
+msgstr "Condividi"
+
+msgid "Share Notebook…"
+msgstr "Condividi blocco note…"
+
+#, c-format
+msgid "Share “%s”"
+msgstr "Condividi “%s”"
+
+msgid "Share…"
+msgstr "Condividi…"
+
+msgid "Show Subpages"
+msgstr "Mostra sottopagine"
+
+msgid "Sign In Again"
+msgstr "Accedi di nuovo"
+
+msgid "Sign in again in Settings to keep syncing"
+msgstr "Accedi di nuovo in Impostazioni per continuare a sincronizzare"
+
+msgid "Slower"
+msgstr "Più lento"
+
+msgid "Smaller Text"
+msgstr "Testo più piccolo"
+
+msgid "Solve"
+msgstr "Risolvi"
+
+msgid "Solve with Math Assistant"
+msgstr "Risolvi con l'assistente matematico"
+
+msgid "Sort Ascending"
+msgstr "Ordine crescente"
+
+msgid "Sort Descending"
+msgstr "Ordine decrescente"
+
+msgid "Source for Article"
+msgstr "Fonte per articolo"
+
+msgid "Square root of a negative number"
+msgstr "Radice quadrata di un numero negativo"
+
+msgid "Start Live Session…"
+msgstr "Avvia sessione dal vivo…"
+
+msgid "Start a live session first"
+msgstr "Avvia prima una sessione dal vivo"
+
+msgid "Start writing right away"
+msgstr "Inizia subito a scrivere"
+
+msgid "Still reading the previous handwriting"
+msgstr "Sta ancora leggendo la scrittura precedente"
+
+msgid "Stop"
+msgstr "Ferma"
+
+msgid "Stop Recording"
+msgstr "Ferma registrazione"
+
+msgid "Stop Sharing"
+msgstr "Interrompi condivisione"
+
+msgid "Stop Working Together"
+msgstr "Smetti di lavorare insieme"
+
+#, c-format
+msgid "Straight line with slope %s and intercept %s"
+msgstr "Retta con pendenza %s e intercetta %s"
+
+msgid "Straighten"
+msgstr "Raddrizza"
+
+msgid "Strikethrough"
+msgstr "Barrato"
+
+#, c-format
+msgid "Subtract %s from both sides: %sx = %s"
+msgstr "Sottrai %s da entrambi i lati: %sx = %s"
+
+msgid "Summary"
+msgstr "Riassunto"
+
+msgid "Sunday"
+msgstr "Domenica"
+
+msgid "Sync"
+msgstr "Sincronizza"
+
+msgid "Sync Failed"
+msgstr "Sincronizzazione non riuscita"
+
+msgid "Sync Now"
+msgstr "Sincronizza ora"
+
+#, c-format
+msgid "Sync with %s"
+msgstr "Sincronizza con %s"
+
+msgid "Sync with an Account"
+msgstr "Sincronizza con un account"
+
+#, c-format
+msgid "Synced at %s"
+msgstr "Sincronizzato alle %s"
+
+msgid "Syncing…"
+msgstr "Sincronizzazione…"
+
+msgid "Table"
+msgstr "Tabella"
+
+msgid "Table copied"
+msgstr "Tabella copiata"
+
+msgid "Tag"
+msgstr "Etichetta"
+
+msgid "Tag Name"
+msgstr "Nome dell'etichetta"
+
+msgid "Tag Summary"
+msgstr "Riepilogo etichette"
+
+msgid "Tag the paragraph"
+msgstr "Etichetta il paragrafo"
+
+msgid "Tags"
+msgstr "Etichette"
+
+#, c-format
+msgid "Tags: %s"
+msgstr "Etichette: %s"
+
+msgid "Task added to Tasks"
+msgstr "Attività aggiunta ad Attività"
+
+msgid "Task in Tasks"
+msgstr "Attività in Attività"
+
+msgid "Tasks sorted by priority"
+msgstr "Attività in ordine di priorità"
+
+msgid "Template for New Pages"
+msgstr "Modello per le nuove pagine"
+
+msgid "Template saved"
+msgstr "Modello salvato"
+
+msgid "Text Color"
+msgstr "Colore del testo"
+
+msgid "Text copied"
+msgstr "Testo copiato"
+
+msgid "Text to show"
+msgstr "Testo da mostrare"
+
+msgid "That code is not right."
+msgstr "Quel codice non è corretto."
+
+msgid "The OneNote file is damaged"
+msgstr "Il file di OneNote è danneggiato"
+
+msgid "The Recycle Bin Is Empty"
+msgstr "Il cestino è vuoto"
+
+msgid "The account and folder shared with you. Pages stay in sync."
+msgstr "L'account e la cartella condivisi con te. Le pagine restano sincronizzate."
+
+msgid "The address is not valid"
+msgstr "L'indirizzo non è valido"
+
+msgid "The equation is always true"
+msgstr "L'equazione è sempre vera"
+
+msgid "The equation is never true"
+msgstr "L'equazione non è mai vera"
+
+#, c-format
+msgid "The export failed: %s"
+msgstr "Esportazione non riuscita: %s"
+
+msgid "The expression ends too early"
+msgstr "L'espressione finisce troppo presto"
+
+#, c-format
+msgid "The file could not be added: %s"
+msgstr "Impossibile aggiungere il file: %s"
+
+#, c-format
+msgid "The live session could not start: %s"
+msgstr "Impossibile avviare la sessione dal vivo: %s"
+
+msgid "The live session ended"
+msgstr "La sessione dal vivo è terminata"
+
+msgid "The live session link is not valid"
+msgstr "Il link della sessione dal vivo non è valido"
+
+msgid "The notebook is kept in this folder of your cloud. Share the folder with other people in your cloud; everyone who opens it in Notes edits the same pages, synced every 30 seconds."
+msgstr "Il blocco note è conservato in questa cartella del tuo cloud. Condividi la cartella con altre persone del tuo cloud; chi la apre in Note modifica le stesse pagine, sincronizzate ogni 30 secondi."
+
+#, c-format
+msgid "The notebook is shared through %s"
+msgstr "Il blocco note è condiviso tramite %s"
+
+#, c-format
+msgid "The page answered with error %u"
+msgstr "La pagina ha risposto con l'errore %u"
+
+#, c-format
+msgid "The page could not be clipped: %s"
+msgstr "Impossibile ritagliare la pagina: %s"
+
+#, c-format
+msgid "The page could not be created: %s"
+msgstr "Impossibile creare la pagina: %s"
+
+#, c-format
+msgid "The page could not be saved: %s"
+msgstr "Impossibile salvare la pagina: %s"
+
+msgid "The pages are encrypted with this password, here and on the sync server."
+msgstr "Le pagine sono cifrate con questa password, qui e sul server di sincronizzazione."
+
+msgid "The pages of this section are stored without encryption again."
+msgstr "Le pagine di questa sezione tornano a essere salvate senza cifratura."
+
+msgid "The password was removed"
+msgstr "La password è stata rimossa"
+
+msgid "The picture could not be pasted"
+msgstr "Impossibile incollare l'immagine"
+
+msgid "The picture could not be rotated"
+msgstr "Impossibile ruotare l'immagine"
+
+#, c-format
+msgid "The printout could not be made: %s"
+msgstr "Impossibile creare la stampa: %s"
+
+msgid "The recording could not start"
+msgstr "Impossibile avviare la registrazione"
+
+msgid "The recording failed"
+msgstr "Registrazione non riuscita"
+
+msgid "The section is protected"
+msgstr "La sezione è protetta"
+
+msgid "The server sent an unexpected answer"
+msgstr "Il server ha inviato una risposta inattesa"
+
+msgid "The speech engine stopped unexpectedly"
+msgstr "Il motore vocale si è fermato in modo imprevisto"
+
+msgid "The task appears in Tasks with its due date and reminder."
+msgstr "L'attività appare in Attività con scadenza e promemoria."
+
+msgid "There are no notes yet."
+msgstr "Non ci sono ancora note."
+
+#, c-format
+msgid "There is already a section named “%s” there"
+msgstr "Lì c'è già una sezione chiamata “%s”"
+
+msgid "Thick"
+msgstr "Spesso"
+
+msgid "Thickness"
+msgstr "Spessore"
+
+msgid "This OneNote section has no pages"
+msgstr "Questa sezione di OneNote non ha pagine"
+
+msgid "This Section Is Protected"
+msgstr "Questa sezione è protetta"
+
+msgid "This Week"
+msgstr "Questa settimana"
+
+msgid "This is not a OneNote file"
+msgstr "Questo non è un file di OneNote"
+
+msgid "This is not a Word document"
+msgstr "Questo non è un documento Word"
+
+msgid "This is not an OpenDocument text"
+msgstr "Questo non è un testo OpenDocument"
+
+msgid "This page changed on the computer while you were editing. Review your text and save again."
+msgstr "Questa pagina è cambiata sul computer mentre la modificavi. Rivedi il testo e salva di nuovo."
+
+msgid "This page does not exist."
+msgstr "Questa pagina non esiste."
+
+msgid "This page has no recordings"
+msgstr "Questa pagina non ha registrazioni"
+
+msgid "This page is in a password-protected section. Open it on the computer to read it."
+msgstr "Questa pagina è in una sezione protetta da password. Aprila sul computer per leggerla."
+
+msgid "This page is protected with a password. Restore it to its section and unlock the section to read it."
+msgstr "Questa pagina è protetta da password. Ripristinala nella sua sezione e sblocca la sezione per leggerla."
+
+msgid "Thursday"
+msgstr "Giovedì"
+
+msgid "Title"
+msgstr "Titolo"
+
+msgid "To Do"
+msgstr "Da fare"
+
+msgid "To link a paragraph, right-click it and choose Copy Link to Paragraph, then paste the link."
+msgstr "Per collegare un paragrafo, fai clic destro e scegli Copia link al paragrafo, poi incolla il link."
+
+msgid "To-Do List"
+msgstr "Elenco di cose da fare"
+
+msgid "Today"
+msgstr "Oggi"
+
+msgid "Tomorrow"
+msgstr "Domani"
+
+msgid "Top Level"
+msgstr "Primo livello"
+
+msgid "Transcribe"
+msgstr "Trascrivi"
+
+msgid "Transcribe Recordings"
+msgstr "Trascrivi registrazioni"
+
+msgid "Transcribing the recording…"
+msgstr "Trascrizione della registrazione…"
+
+msgid "Transcript ready"
+msgstr "Trascrizione pronta"
+
+#, c-format
+msgid "Transcription is not available: %s"
+msgstr "Trascrizione non disponibile: %s"
+
+msgid "Translate"
+msgstr "Traduci"
+
+msgid "Translate the selection or the page"
+msgstr "Traduci la selezione o la pagina"
+
+msgid "Translate…"
+msgstr "Traduci…"
+
+msgid "Translating…"
+msgstr "Traduzione in corso…"
+
+#, c-format
+msgid "Translation is not available: %s"
+msgstr "Traduzione non disponibile: %s"
+
+msgid "Triangle"
+msgstr "Triangolo"
+
+msgid "Tuesday"
+msgstr "Martedì"
+
+msgid "Turn the recordings of this page into text"
+msgstr "Trasforma in testo le registrazioni di questa pagina"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Type an expression, a function of x or an equation, for example 2x + 3 = 11, x^2 - 5x + 6 = 0 or sin(x)"
+msgstr "Scrivi un'espressione, una funzione di x o un'equazione, per esempio 2x + 3 = 11, x^2 - 5x + 6 = 0 o sin(x)"
+
+msgid "Underline"
+msgstr "Sottolineato"
+
+msgid "Undo"
+msgstr "Annulla"
+
+#, c-format
+msgid "Unexpected “%s”"
+msgstr "“%s” inatteso"
+
+msgid "Unfiled"
+msgstr "Non archiviate"
+
+#, c-format
+msgid "Unknown function %s"
+msgstr "Funzione sconosciuta %s"
+
+#, c-format
+msgid "Unknown name “%s”"
+msgstr "Nome sconosciuto “%s”"
+
+msgid "Unlock"
+msgstr "Sblocca"
+
+msgid "Unlock it to see its pages"
+msgstr "Sbloccala per vederne le pagine"
+
+msgid "Unlock the section first"
+msgstr "Sblocca prima la sezione"
+
+msgid "Unlock the section to read it"
+msgstr "Sblocca la sezione per leggerla"
+
+#, c-format
+msgid "Unlock “%s”"
+msgstr "Sblocca “%s”"
+
+msgid "Unlock…"
+msgstr "Sblocca…"
+
+msgid "Unpin"
+msgstr "Non fissare più"
+
+msgid "Unpin Page"
+msgstr "Sblocca pagina"
+
+msgid "Untitled"
+msgstr "Senza titolo"
+
+msgid "Untitled Note"
+msgstr "Nota senza titolo"
+
+msgid "Untitled Page"
+msgstr "Pagina senza titolo"
+
+msgid "Untitled page"
+msgstr "Pagina senza titolo"
+
+#, c-format
+msgid "Value at x = 0: y = %s"
+msgstr "Valore in x = 0: y = %s"
+
+msgid "Versions"
+msgstr "Versioni"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Video recording needs the VP8 and WebM GStreamer plugins"
+msgstr "Per registrare video servono i plugin GStreamer VP8 e WebM"
+
+#, c-format
+msgid "Video recording, %s"
+msgstr "Registrazione video, %s"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "Waiting to Sync"
+msgstr "In attesa di sincronizzare"
+
+msgid "Web Page"
+msgstr "Pagina web"
+
+msgid "Website to Visit"
+msgstr "Sito da visitare"
+
+msgid "Wednesday"
+msgstr "Mercoledì"
+
+msgid "Week of"
+msgstr "Settimana del"
+
+msgid "Weekly Planner"
+msgstr "Agenda settimanale"
+
+msgid "What Happened"
+msgstr "Cos'è successo"
+
+msgid "When off, only this computer"
+msgstr "Se disattivata, solo questo computer"
+
+msgid "White"
+msgstr "Bianco"
+
+msgid "Word Document"
+msgstr "Documento Word"
+
+msgid "Work Together…"
+msgstr "Lavora insieme…"
+
+msgid "Write an equation with Formula"
+msgstr "Scrivi un'equazione con Formula"
+
+msgid "Wrong password"
+msgstr "Password errata"
+
+msgid "Yellow"
+msgstr "Giallo"
+
+msgid "Yesterday"
+msgstr "Ieri"
+
+#, c-format
+msgid "You are working on %s with %s"
+msgstr "Stai lavorando a %s con %s"
+
+msgid "You joined the live session"
+msgstr "Hai partecipato alla sessione dal vivo"
+
+msgid "You left the live session"
+msgstr "Sei uscito dalla sessione dal vivo"
+
+msgid "Your template"
+msgstr "Il tuo modello"
+
+#, c-format
+msgid "Zeros: %s"
+msgstr "Zeri: %s"
+
+msgid "and type the code"
+msgstr "e scrivi il codice"
+
+msgid "the linked page"
+msgstr "la pagina collegata"
+
+msgid "the linked section"
+msgstr "la sezione collegata"
+
+msgid "undefined"
+msgstr "indefinito"
+
+msgid "x = (-b ± √Δ) / 2a"
+msgstr "x = (-b ± √Δ) / 2a"
+
+msgid "Δ < 0: no real solutions"
+msgstr "Δ < 0: nessuna soluzione reale"
+
+#, c-format
+msgid "“%s” restored"
+msgstr "“%s” ripristinata"

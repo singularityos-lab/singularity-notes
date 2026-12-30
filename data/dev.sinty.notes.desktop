@@ -1,6 +1,10 @@
 [Desktop Entry]
 Name=Notes
+Name[es]=Notas
+Name[it]=Note
 Comment=Notebooks with pages, drawings, tables, tags and recordings, synced with your accounts
+Comment[es]=Cuadernos con páginas, dibujos, tablas, etiquetas y grabaciones, sincronizados con tus cuentas
+Comment[it]=Blocchi note con pagine, disegni, tabelle, etichette e registrazioni, sincronizzati con i tuoi account
 Exec=singularity-notes
 Icon=dev.sinty.notes
 Terminal=false
@@ -8,9 +12,13 @@ Type=Application
 Categories=Office;Utility;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=note;notes;notebook;onenote;memo;checklist;list;ink;drawing;tags;nextcloud;
+Keywords[es]=nota;notas;cuaderno;onenote;recordatorio;lista;tinta;dibujo;etiquetas;nextcloud;
+Keywords[it]=nota;note;blocco note;onenote;promemoria;elenco;lista;inchiostro;disegno;etichette;nextcloud;
 StartupWMClass=dev.sinty.notes
 Actions=new-note;
 
 [Desktop Action new-note]
 Name=New Page
+Name[es]=Página nueva
+Name[it]=Nuova pagina
 Exec=singularity-notes --new-note
