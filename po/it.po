@@ -873,7 +873,7 @@ msgid "Light"
 msgstr "Chiaro"
 
 msgid "Line"
-msgstr "Riga"
+msgstr "Linea"
 
 #, c-format
 msgid "Linear form: %s = 0"
